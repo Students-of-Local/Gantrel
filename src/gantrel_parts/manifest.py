@@ -18,6 +18,7 @@ import json
 import math
 import os
 import re
+import secrets
 import stat
 from pathlib import Path
 from typing import Any
@@ -35,33 +36,33 @@ STUDIO_TIERS = ("engine", "collision")
 # ---------------------------------------------------------------- containment & O_NOFOLLOW IO
 
 
-def checked_job_dir(job: str | Path, *, workspace_root: Path | None = None) -> Path:
-    """Ensure `job` sits inside `workspace_root` (default cwd) with no `..` or symlinks."""
+def _resolve_rel_to_root(job: str | Path, workspace_root: Path | None) -> tuple[Path, Path]:
     raw = Path(job)
     if any(part == ".." for part in raw.parts):
         raise catalog.Refused(f"job path {job!r} must not contain '..'")
-    root = (workspace_root.resolve() if workspace_root is not None else Path.cwd().resolve())
+    root = workspace_root.resolve() if workspace_root is not None else Path.cwd().resolve()
 
     if not raw.is_absolute():
-        rel = raw
-    else:
-        # Handle OS-level root aliases (e.g. macOS /var -> /private/var) without trusting stale $PWD.
-        try:
-            rel = raw.relative_to(root)
-        except ValueError:
-            rel = None
-            raw_parts = raw.parts
-            for i in range(1, len(raw_parts) + 1):
-                prefix = Path(*raw_parts[:i])
-                try:
-                    if prefix.resolve() == root:
-                        rel = Path(*raw_parts[i:])
-                        break
-                except OSError:
-                    break
-            if rel is None:
-                raise catalog.Refused(f"job path {job!r} must be inside {root}") from None
+        return root, raw
 
+    # Handle OS-level root aliases (e.g. macOS /var -> /private/var) without trusting stale $PWD.
+    try:
+        return root, raw.relative_to(root)
+    except ValueError:
+        raw_parts = raw.parts
+        for i in range(1, len(raw_parts) + 1):
+            prefix = Path(*raw_parts[:i])
+            try:
+                if prefix.resolve() == root:
+                    return root, Path(*raw_parts[i:])
+            except OSError:
+                break
+        raise catalog.Refused(f"job path {job!r} must be inside {root}") from None
+
+
+def checked_job_dir(job: str | Path, *, workspace_root: Path | None = None) -> Path:
+    """Ensure `job` sits inside `workspace_root` (default cwd) with no `..` or symlinks."""
+    root, rel = _resolve_rel_to_root(job, workspace_root)
     cur = root
     for part in rel.parts:
         cur = cur / part
@@ -74,36 +75,60 @@ def checked_job_dir(job: str | Path, *, workspace_root: Path | None = None) -> P
     return cur
 
 
-def _read_manifest_raw(job_dir: Path) -> dict[str, Any] | None:
-    """Open `job_dir` and `components.json` with O_NOFOLLOW (race-safe) and parse JSON."""
-    if job_dir.is_symlink():
-        raise catalog.Refused(f"refused symlink job directory {job_dir}")
-    if not job_dir.exists():
-        return None
-    if not job_dir.is_dir():
-        raise catalog.Refused(f"job path {job_dir} is not a directory")
-
-    manifest_path = job_dir / "components.json"
+def _open_dir_chain(root: Path, rel: Path, *, create: bool) -> int | None:
+    """Walk `rel` beneath `root` using O_DIRECTORY | O_NOFOLLOW at every component."""
     dir_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
-    file_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-    dir_fd = -1
+    try:
+        cur_fd = os.open(root, dir_flags)
+    except OSError as exc:
+        if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+            raise catalog.Refused(f"refused symlink or non-directory {root}") from None
+        raise catalog.PartsError(f"could not open {root}: {exc}") from None
+
+    for part in rel.parts:
+        if part in ("", "."):
+            continue
+        if create:
+            try:
+                os.mkdir(part, 0o755, dir_fd=cur_fd)
+            except FileExistsError:
+                pass
+            except OSError as exc:
+                os.close(cur_fd)
+                raise catalog.PartsError(f"could not create directory {part!r}: {exc}") from None
+        try:
+            next_fd = os.open(part, dir_flags, dir_fd=cur_fd)
+        except OSError as exc:
+            os.close(cur_fd)
+            if exc.errno == errno.ENOENT and not create:
+                return None
+            if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+                raise catalog.Refused(f"refused symlink or non-directory component {part!r}") from None
+            raise catalog.PartsError(f"could not open directory {part!r}: {exc}") from None
+        os.close(cur_fd)
+        cur_fd = next_fd
+    return cur_fd
+
+
+def _read_manifest_raw(job: str | Path, *, workspace_root: Path | None = None) -> tuple[Path, dict[str, Any] | None]:
+    """Open `job` and `components.json` with O_NOFOLLOW + O_NONBLOCK (race-safe) and parse JSON."""
+    root, rel = _resolve_rel_to_root(job, workspace_root)
+    job_dir = checked_job_dir(job, workspace_root=workspace_root)
+    manifest_path = job_dir / "components.json"
+    file_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+
+    dir_fd = _open_dir_chain(root, rel, create=False)
+    if dir_fd is None:
+        return job_dir, None
     file_fd = -1
     try:
-        try:
-            dir_fd = os.open(job_dir, dir_flags)
-        except OSError as exc:
-            if exc.errno in (errno.ELOOP, errno.ENOTDIR):
-                raise catalog.Refused(f"refused symlink or non-directory {job_dir}") from None
-            if exc.errno == errno.ENOENT:
-                return None
-            raise catalog.PartsError(f"could not open {job_dir}: {exc}") from None
         try:
             file_fd = os.open("components.json", file_flags, dir_fd=dir_fd)
         except OSError as exc:
             if exc.errno == errno.ENOENT:
-                return None
-            if exc.errno == errno.ELOOP:
-                raise catalog.Refused(f"refused symlink {manifest_path}") from None
+                return job_dir, None
+            if exc.errno in (errno.ELOOP, errno.ENXIO):
+                raise catalog.Refused(f"refused symlink or special file {manifest_path}") from None
             raise catalog.PartsError(f"could not open {manifest_path}: {exc}") from None
         st = os.fstat(file_fd)
         if not stat.S_ISREG(st.st_mode):
@@ -114,8 +139,7 @@ def _read_manifest_raw(job_dir: Path) -> dict[str, Any] | None:
     finally:
         if file_fd >= 0:
             os.close(file_fd)
-        if dir_fd >= 0:
-            os.close(dir_fd)
+        os.close(dir_fd)
 
     try:
         data = json.loads(raw.decode("utf-8"))
@@ -123,15 +147,28 @@ def _read_manifest_raw(job_dir: Path) -> dict[str, Any] | None:
         raise catalog.PartsError(f"could not parse {manifest_path}: {exc}") from None
     if not isinstance(data, dict):
         raise catalog.PartsError(f"{manifest_path} must contain a JSON object")
-    return data
+    return job_dir, data
 
 
-def _write_placed(job_dir: Path, items: list[dict[str, Any]]) -> Path:
-    if job_dir.is_symlink():
-        raise catalog.Refused(f"refused symlink job directory {job_dir}")
-    manifest = job_dir / "components.json"
-    if manifest.is_symlink():
-        raise catalog.Refused(f"refused symlink {manifest}")
+def _validate_manifest_header(data: dict[str, Any], manifest_path: Path) -> list[Any]:
+    """Validate manifest schema_version, rotation_order, and components list type."""
+    sv = data.get("schema_version", SCHEMA_VERSION)
+    rot_order = data.get("rotation_order", ROTATION_ORDER)
+    if isinstance(sv, bool) or sv != SCHEMA_VERSION:
+        raise catalog.Refused(f"unsupported {manifest_path.name} schema_version {sv!r} (expected {SCHEMA_VERSION})")
+    if rot_order != ROTATION_ORDER:
+        raise catalog.Refused(f"unsupported {manifest_path.name} rotation_order {rot_order!r} (expected {ROTATION_ORDER!r})")
+    raw_items = data.get("components")
+    if not isinstance(raw_items, list):
+        raise catalog.Refused(f"{manifest_path.name} 'components' field must be a list")
+    return raw_items
+
+
+def _write_placed(job: str | Path, items: list[dict[str, Any]], *, workspace_root: Path | None = None) -> Path:
+    """Atomically write `<job>/components.json` through an O_DIRECTORY | O_NOFOLLOW dir_fd chain."""
+    root, rel = _resolve_rel_to_root(job, workspace_root)
+    job_dir = checked_job_dir(job, workspace_root=workspace_root)
+    manifest_path = job_dir / "components.json"
     payload = {
         "schema_version": SCHEMA_VERSION,
         "rotation_order": ROTATION_ORDER,
@@ -141,11 +178,47 @@ def _write_placed(job_dir: Path, items: list[dict[str, Any]]) -> Path:
         "attribution": pin.ATTRIBUTION,
         "components": items,
     }
+    encoded = (json.dumps(payload, indent=2) + "\n").encode("utf-8")
+
+    dir_fd = _open_dir_chain(root, rel, create=True)
+    assert dir_fd is not None
+    tmp_name = f".components.json.{os.getpid()}.{secrets.token_hex(6)}.tmp"
+    tmp_created = False
     try:
-        catalog.atomic_write_bytes(manifest, (json.dumps(payload, indent=2) + "\n").encode("utf-8"))
+        try:
+            st = os.lstat("components.json", dir_fd=dir_fd)
+        except FileNotFoundError:
+            st = None
+        if st is not None:
+            if stat.S_ISLNK(st.st_mode):
+                raise catalog.Refused(f"refused symlink {manifest_path}")
+            if not stat.S_ISREG(st.st_mode):
+                raise catalog.Refused(f"{manifest_path} is not a regular file")
+
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0)
+        fd = os.open(tmp_name, flags, 0o644, dir_fd=dir_fd)
+        tmp_created = True
+        try:
+            with os.fdopen(fd, "wb") as fh:
+                fh.write(encoded)
+                fh.flush()
+                os.fsync(fh.fileno())
+        except Exception:
+            raise
+        os.replace(tmp_name, "components.json", src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+        tmp_created = False
+    except catalog.PartsError:
+        raise
     except OSError as exc:
-        raise catalog.PartsError(f"could not write {manifest}: {exc}") from None
-    return manifest
+        raise catalog.PartsError(f"could not write {manifest_path}: {exc}") from None
+    finally:
+        if tmp_created:
+            try:
+                os.unlink(tmp_name, dir_fd=dir_fd)
+            except OSError:
+                pass
+        os.close(dir_fd)
+    return manifest_path
 
 
 # ---------------------------------------------------------------- entry validation & hydration
@@ -229,8 +302,23 @@ def build_entry(
     }
 
 
+def _empty_resolved(*, exists: bool, refused: bool, error: str | None, sv: Any = SCHEMA_VERSION, rot: Any = ROTATION_ORDER) -> dict[str, Any]:
+    return {
+        "exists": exists,
+        "refused": refused,
+        "error": error,
+        "schema_version": sv,
+        "rotation_order": rot,
+        "attribution": None,
+        "truncated_count": 0,
+        "components": [],
+        "glb_paths": {},
+        "watched_glbs": [],
+    }
+
+
 def resolve_manifest(
-    job_dir: Path,
+    job_dir: Path | str,
     *,
     cache: Path | None = None,
     rows_by_id: dict[str, dict[str, Any]] | None = None,
@@ -239,77 +327,24 @@ def resolve_manifest(
 ) -> dict[str, Any]:
     """Read `<job>/components.json` safely, hydrate from the verified catalog, and check cached GLBs."""
     try:
-        if workspace_root is not None:
-            job_dir = checked_job_dir(job_dir, workspace_root=workspace_root)
-        data = _read_manifest_raw(job_dir)
+        resolved_dir, data = _read_manifest_raw(job_dir, workspace_root=workspace_root)
     except catalog.Refused as exc:
-        return {
-            "exists": False,
-            "refused": True,
-            "error": str(exc),
-            "schema_version": SCHEMA_VERSION,
-            "rotation_order": ROTATION_ORDER,
-            "attribution": None,
-            "truncated_count": 0,
-            "components": [],
-            "glb_paths": {},
-            "watched_glbs": [],
-        }
+        return _empty_resolved(exists=False, refused=True, error=str(exc))
     except catalog.PartsError as exc:
-        return {
-            "exists": False,
-            "refused": False,
-            "error": str(exc),
-            "schema_version": SCHEMA_VERSION,
-            "rotation_order": ROTATION_ORDER,
-            "attribution": None,
-            "truncated_count": 0,
-            "components": [],
-            "glb_paths": {},
-            "watched_glbs": [],
-        }
+        return _empty_resolved(exists=False, refused=False, error=str(exc))
     if data is None:
-        return {
-            "exists": False,
-            "refused": False,
-            "error": None,
-            "schema_version": SCHEMA_VERSION,
-            "rotation_order": ROTATION_ORDER,
-            "attribution": None,
-            "truncated_count": 0,
-            "components": [],
-            "glb_paths": {},
-            "watched_glbs": [],
-        }
+        return _empty_resolved(exists=False, refused=False, error=None)
 
-    sv = data.get("schema_version", SCHEMA_VERSION)
-    rot_order = data.get("rotation_order", ROTATION_ORDER)
-    if isinstance(sv, bool) or sv != SCHEMA_VERSION:
-        return {
-            "exists": True,
-            "refused": True,
-            "error": f"unsupported components.json schema_version {sv!r} (expected {SCHEMA_VERSION})",
-            "schema_version": sv,
-            "rotation_order": rot_order,
-            "attribution": None,
-            "truncated_count": 0,
-            "components": [],
-            "glb_paths": {},
-            "watched_glbs": [],
-        }
-    if rot_order != ROTATION_ORDER:
-        return {
-            "exists": True,
-            "refused": True,
-            "error": f"unsupported components.json rotation_order {rot_order!r} (expected {ROTATION_ORDER!r})",
-            "schema_version": sv,
-            "rotation_order": rot_order,
-            "attribution": None,
-            "truncated_count": 0,
-            "components": [],
-            "glb_paths": {},
-            "watched_glbs": [],
-        }
+    try:
+        raw_items = _validate_manifest_header(data, resolved_dir / "components.json")
+    except catalog.Refused as exc:
+        return _empty_resolved(
+            exists=True,
+            refused=True,
+            error=str(exc),
+            sv=data.get("schema_version", SCHEMA_VERSION),
+            rot=data.get("rotation_order", ROTATION_ORDER),
+        )
 
     root = cache or catalog.data_dir()
     cat_err = catalog_error
@@ -321,9 +356,6 @@ def resolve_manifest(
             cat_err = str(exc)
     rows_by_id = rows_by_id or {}
 
-    raw_items = data.get("components")
-    if not isinstance(raw_items, list):
-        raw_items = []
     truncated_count = max(0, len(raw_items) - MAX_PLACED)
 
     resolved: list[dict[str, Any]] = []
@@ -332,27 +364,42 @@ def resolve_manifest(
     watched_seen: set[Path] = set()
     verify_memo: dict[tuple[str, str], tuple[str, str | None, Path | None, int | None]] = {}
 
-    for item in raw_items[:MAX_PLACED]:
+    for idx, item in enumerate(raw_items[:MAX_PLACED], 1):
         if not isinstance(item, dict):
             continue
         pid = str(item.get("id") or "")
         tier = str(item.get("tier") or "engine")
 
+        entry_errors: list[str] = []
+        raw_label = item.get("label")
+        if raw_label is None:
+            label = sanitize_auto_label(pid[:24], f"part_{idx}")
+        elif isinstance(raw_label, str) and LABEL_RE.fullmatch(raw_label):
+            label = raw_label
+        else:
+            entry_errors.append("invalid label")
+            label = sanitize_auto_label(str(raw_label) if isinstance(raw_label, str) else pid[:24], f"part_{idx}")
+
         pos_raw = item.get("position_mm")
         pos = [0.0, 0.0, 0.0] if pos_raw is None else _strict_vec3(pos_raw)
+        if pos is None:
+            entry_errors.append("invalid position_mm")
+            pos = [0.0, 0.0, 0.0]
+
         rz_raw = item.get("rotation_z_deg")
         rz = 0.0 if rz_raw is None else _strict_num(rz_raw)
-        flip_raw = item.get("flip_x", False)
-        entry_err: str | None = None
-        if pos is None:
-            entry_err = "invalid position_mm"
-            pos = [0.0, 0.0, 0.0]
-        elif rz is None:
-            entry_err = "invalid rotation_z_deg"
+        if rz is None:
+            entry_errors.append("invalid rotation_z_deg")
             rz = 0.0
-        elif not isinstance(flip_raw, bool):
-            entry_err = "flip_x must be boolean"
-            flip_raw = False
+
+        flip_raw = item.get("flip_x", False)
+        if not isinstance(flip_raw, bool):
+            entry_errors.append("flip_x must be boolean")
+            flip_x = False
+        else:
+            flip_x = flip_raw
+
+        entry_err = "; ".join(entry_errors) if entry_errors else None
 
         row = rows_by_id.get(pid)
         # Always hydrate canonical metadata from the verified catalog when available.
@@ -370,7 +417,7 @@ def resolve_manifest(
             package = str(item.get("package") or "")
             size_mm = _strict_vec3(item.get("size_mm"), positive_only=True)
             cad_zup = _strict_vec3(item.get("cad_zup_mm"), positive_only=True)
-            lic = str(item.get("license") or pin.LICENSE)
+            lic = pin.LICENSE
 
         status = "not_fetched"
         status_error: str | None = None
@@ -413,7 +460,7 @@ def resolve_manifest(
                 glb_paths[memo_key] = glb
 
         resolved.append({
-            "label": str(item.get("label") or pid[:24]),
+            "label": label,
             "id": pid,
             "title": title,
             "kind": kind,
@@ -421,7 +468,7 @@ def resolve_manifest(
             "tier": tier,
             "position_mm": pos,
             "rotation_z_deg": rz,
-            "flip_x": flip_raw,
+            "flip_x": flip_x,
             "size_mm": size_mm,
             "cad_zup_mm": cad_zup,
             "cached": status == "cached",
@@ -431,14 +478,13 @@ def resolve_manifest(
             "license": lic,
         })
 
-    attribution = data.get("attribution")
     return {
         "exists": True,
         "refused": False,
         "error": cat_err,
-        "schema_version": data.get("schema_version", SCHEMA_VERSION),
-        "rotation_order": data.get("rotation_order", ROTATION_ORDER),
-        "attribution": attribution if isinstance(attribution, str) else pin.ATTRIBUTION,
+        "schema_version": SCHEMA_VERSION,
+        "rotation_order": ROTATION_ORDER,
+        "attribution": pin.ATTRIBUTION,
         "truncated_count": truncated_count,
         "components": resolved,
         "glb_paths": glb_paths,
@@ -447,6 +493,14 @@ def resolve_manifest(
 
 
 # ---------------------------------------------------------------- staging CRUD
+
+
+def _existing_validated_items(job: str | Path, *, workspace_root: Path | None) -> tuple[Path, list[dict[str, Any]] | None]:
+    job_dir, existing = _read_manifest_raw(job, workspace_root=workspace_root)
+    if existing is None:
+        return job_dir, None
+    raw_items = _validate_manifest_header(existing, job_dir / "components.json")
+    return job_dir, [c for c in raw_items if isinstance(c, dict)]
 
 
 def place_part(
@@ -466,9 +520,8 @@ def place_part(
     """Stage one catalog component in `<job>/components.json` for Gantrel Studio 3D inspection."""
     root = cache or catalog.data_dir()
     row = catalog.find_by_id(part_id, root)
-    job_dir = checked_job_dir(job, workspace_root=workspace_root)
-    existing = _read_manifest_raw(job_dir)
-    items = [c for c in (existing.get("components") if existing and isinstance(existing.get("components"), list) else []) if isinstance(c, dict)]
+    _, existing_items = _existing_validated_items(job, workspace_root=workspace_root)
+    items = existing_items or []
     entry = build_entry(
         row, x_mm=x_mm, y_mm=y_mm, z_mm=z_mm, rz_deg=rz_deg, flip_x=flip_x, label=label, tier=tier
     )
@@ -476,7 +529,7 @@ def place_part(
     if len(updated) >= MAX_PLACED:
         raise catalog.Refused(f"at most {MAX_PLACED} placed components per job")
     updated.append(entry)
-    manifest = _write_placed(job_dir, updated)
+    manifest = _write_placed(job, updated, workspace_root=workspace_root)
     chk = catalog.verify_cached_glb(row, tier, root)
     glb_ok = bool(chk and chk["valid"])
     return {
@@ -497,19 +550,18 @@ def stage_batch(
     workspace_root: Path | None = None,
 ) -> tuple[Path, list[dict[str, Any]]]:
     """Atomically write a batch of validated entries into `<job>/components.json`."""
-    job_dir = checked_job_dir(job, workspace_root=workspace_root)
-    existing_raw = _read_manifest_raw(job_dir)
-    items = (
-        [c for c in (existing_raw.get("components") if existing_raw and isinstance(existing_raw.get("components"), list) else []) if isinstance(c, dict)]
-        if append
-        else []
-    )
+    if append:
+        _, existing_items = _existing_validated_items(job, workspace_root=workspace_root)
+        items = existing_items or []
+    else:
+        checked_job_dir(job, workspace_root=workspace_root)
+        items = []
     for entry in entries:
         items = [c for c in items if c.get("label") != entry["label"]]
         if len(items) >= MAX_PLACED:
             raise catalog.Refused(f"at most {MAX_PLACED} placed components per job")
         items.append(entry)
-    return _write_placed(job_dir, items), items
+    return _write_placed(job, items, workspace_root=workspace_root), items
 
 
 def unplace_part(
@@ -523,21 +575,19 @@ def unplace_part(
         raise catalog.Refused("pass either a component label/id or --all, not both")
     if not remove_all and not target:
         raise catalog.Refused("pass a component label/id or --all to unplace")
-    job_dir = checked_job_dir(job, workspace_root=workspace_root)
-    existing = _read_manifest_raw(job_dir)
-    if existing is None:
+    job_dir, existing_items = _existing_validated_items(job, workspace_root=workspace_root)
+    if existing_items is None:
         if remove_all:
             return {"ok": True, "manifest": str(job_dir / "components.json"), "removed": 0, "count": 0}
         raise catalog.PartsError(f"no placed component matching {target!r} in {job_dir / 'components.json'}")
-    items = [c for c in (existing.get("components") if isinstance(existing.get("components"), list) else []) if isinstance(c, dict)]
     if remove_all:
-        manifest = _write_placed(job_dir, [])
-        return {"ok": True, "manifest": str(manifest), "removed": len(items), "count": 0}
-    kept = [c for c in items if c.get("label") != target and c.get("id") != target]
-    removed = len(items) - len(kept)
+        manifest = _write_placed(job, [], workspace_root=workspace_root)
+        return {"ok": True, "manifest": str(manifest), "removed": len(existing_items), "count": 0}
+    kept = [c for c in existing_items if c.get("label") != target and c.get("id") != target]
+    removed = len(existing_items) - len(kept)
     if removed == 0:
         raise catalog.PartsError(f"no placed component matching {target!r} in {job_dir / 'components.json'}")
-    manifest = _write_placed(job_dir, kept)
+    manifest = _write_placed(job, kept, workspace_root=workspace_root)
     return {"ok": True, "manifest": str(manifest), "removed": removed, "count": len(kept)}
 
 
@@ -548,7 +598,7 @@ def list_placed(
     workspace_root: Path | None = None,
 ) -> dict[str, Any]:
     job_dir = checked_job_dir(job, workspace_root=workspace_root)
-    res = resolve_manifest(job_dir, cache=cache)
+    res = resolve_manifest(job_dir, cache=cache, workspace_root=workspace_root)
     if res["refused"]:
         raise catalog.Refused(res["error"])
     if res["error"] and not res["exists"]:

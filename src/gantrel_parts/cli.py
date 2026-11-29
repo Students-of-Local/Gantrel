@@ -7,7 +7,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import catalog, pcb, pin
+from . import catalog, manifest, pcb, pin
 
 
 def emit(data: dict) -> None:
@@ -96,7 +96,7 @@ def _cmd_match_pcb(args) -> int:
 
 def _cmd_place(args) -> int:
     emit(
-        pcb.place_part(
+        manifest.place_part(
             args.job,
             args.id,
             x_mm=args.x,
@@ -117,13 +117,14 @@ def _cmd_place_pcb(args) -> int:
 
 
 def _cmd_unplace(args) -> int:
-    emit(pcb.unplace_part(args.job, args.target, remove_all=args.all))
+    emit(manifest.unplace_part(args.job, args.target, remove_all=args.all))
     return 0
 
 
 def _cmd_placed(args) -> int:
-    emit(pcb.list_placed(args.job))
-    return 0
+    res = manifest.list_placed(args.job)
+    emit(res)
+    return 0 if res["ok"] else 1
 
 
 def make_parser() -> argparse.ArgumentParser:
@@ -175,14 +176,14 @@ def make_parser() -> argparse.ArgumentParser:
     pl.add_argument("--rz", type=float, default=0.0, help="Z rotation in degrees")
     pl.add_argument("--flip-x", action="store_true", help="mount upside down (for B.Cu underside parts)")
     pl.add_argument("--label", default=None, help="short component label (e.g. J1, U1)")
-    pl.add_argument("--tier", choices=pcb.STUDIO_TIERS, default="engine")
+    pl.add_argument("--tier", choices=manifest.STUDIO_TIERS, default="engine")
     pl.add_argument("--json", action="store_true", help="output JSON (always emitted)")
 
     pp = sub.add_parser("place-pcb", help="match a .kicad_pcb and stage all matched parts in <job>/components.json")
     pp.add_argument("pcb", help="path to a .kicad_pcb file")
     pp.add_argument("--job", required=True, help="job directory inside the working folder")
     pp.add_argument("--z", type=float, default=0.0, help="top PCB surface Z height in mm")
-    pp.add_argument("--tier", choices=pcb.STUDIO_TIERS, default="engine")
+    pp.add_argument("--tier", choices=manifest.STUDIO_TIERS, default="engine")
     pp.add_argument("--append", action="store_true", help="keep existing staged components instead of replacing")
     pp.add_argument("--json", action="store_true", help="output JSON (always emitted)")
 

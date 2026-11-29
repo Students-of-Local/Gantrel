@@ -22,15 +22,6 @@ ORIGIN_NOTE = (
 )
 MAX_BOARD_THICKNESS_MM = 20.0
 
-# Re-export manifest helpers for callers importing through pcb.
-STUDIO_TIERS = manifest.STUDIO_TIERS
-MAX_PLACED = manifest.MAX_PLACED
-checked_job_dir = manifest.checked_job_dir
-resolve_manifest = manifest.resolve_manifest
-place_part = manifest.place_part
-unplace_part = manifest.unplace_part
-list_placed = manifest.list_placed
-
 
 # ---------------------------------------------------------------- KiCad S-expression parsing
 
@@ -89,13 +80,15 @@ def _flt(val: Any) -> float | None:
         return None
 
 
-def _xyz_of(parent: list[Any], tag: str, default: tuple[float, float, float]) -> list[float]:
+def _xyz_of(
+    parent: list[Any], tag: str, default: tuple[float, float, float], *, scale: float = 1.0
+) -> list[float]:
     sub = _child(parent, tag)
     xyz = _child(sub, "xyz") if sub else None
     if xyz and len(xyz) >= 4:
         vals = [_flt(xyz[1]), _flt(xyz[2]), _flt(xyz[3])]
         if all(v is not None for v in vals):
-            return [round(float(v), 3) for v in vals]  # type: ignore[arg-type]
+            return [round(float(v) * scale, 3) for v in vals]  # type: ignore[arg-type]
     return list(default)
 
 
@@ -117,7 +110,7 @@ def _parse_fp_models(fp: list[Any]) -> list[dict[str, Any]]:
         if _child(m, "offset") is not None:
             offset_mm = _xyz_of(m, "offset", (0.0, 0.0, 0.0))
         elif _child(m, "at") is not None:
-            offset_mm = [round(v * 25.4, 3) for v in _xyz_of(m, "at", (0.0, 0.0, 0.0))]
+            offset_mm = _xyz_of(m, "at", (0.0, 0.0, 0.0), scale=25.4)
         else:
             offset_mm = [0.0, 0.0, 0.0]
         out.append({
@@ -125,6 +118,7 @@ def _parse_fp_models(fp: list[Any]) -> list[dict[str, Any]]:
             "hidden": _model_hidden(m),
             "offset_mm": offset_mm,
             "rotate_deg": _xyz_of(m, "rotate", (0.0, 0.0, 0.0)),
+            "scale": _xyz_of(m, "scale", (1.0, 1.0, 1.0)),
         })
     return out
 
@@ -339,14 +333,20 @@ def _match_pcb_core(
             if k in by_model:
                 hit, quality, matched_model = by_model[k], "exact_model", m
                 break
-        # If the footprint declared 3D models and ALL of them are explicitly hidden, do not match via fallback.
-        all_hidden = bool(parsed_models) and not visible_models
-        if hit is None and not all_hidden and ":" in fp_name:
+        if hit is None:
+            for m in visible_models:
+                stem = _norm_model_key(m["path"]).split("/", 1)[-1]
+                cands = by_stem.get(stem) or []
+                if len(cands) == 1:
+                    hit, quality, matched_model = cands[0], "exact_model_stem", m
+                    break
+        # Only fall back to footprint name when the footprint declared NO (model ...) entries.
+        if hit is None and not parsed_models and ":" in fp_name:
             lib, stem = fp_name.split(":", 1)
             k = f"{lib}/{stem}".lower()
             if k in by_model:
                 hit, quality = by_model[k], "exact_footprint"
-        if hit is None and not all_hidden:
+        if hit is None and not parsed_models:
             cands = by_stem.get(fp_name.split(":", 1)[-1].lower()) or []
             if len(cands) == 1:
                 hit, quality = cands[0], "exact_stem"
@@ -354,6 +354,7 @@ def _match_pcb_core(
         # Compose footprint position with (model (offset/rotate)); B.Cu applies Rx(180) conjugation.
         off_x, off_y, off_z = (matched_model["offset_mm"] if matched_model else [0.0, 0.0, 0.0])
         m_rot = (matched_model["rotate_deg"] if matched_model else [0.0, 0.0, 0.0])
+        m_scale = (matched_model["scale"] if matched_model else [1.0, 1.0, 1.0])
         eff_y = -off_y if is_bottom else off_y
         rad = math.radians(rot or 0.0)
         cad_dx = off_x * math.cos(rad) - eff_y * math.sin(rad)
@@ -383,10 +384,20 @@ def _match_pcb_core(
             })
             continue
 
+        if len(visible_models) > 1:
+            warnings.append(
+                f"{ref or fp_name}: footprint declares {len(visible_models)} visible 3D models; "
+                f"matched {matched_model['path']!r} and skipped {len(visible_models) - 1} additional model(s)"
+            )
         if abs(m_rot[0]) > 1e-6 or abs(m_rot[1]) > 1e-6:
             warnings.append(
                 f"{ref or fp_name}: non-planar model rotation (rx={m_rot[0]}, ry={m_rot[1]} deg) "
                 "is not represented by rotation_z_deg + flip_x; verify orientation and height manually"
+            )
+        if any(abs(s - 1.0) > 1e-4 for s in m_scale):
+            warnings.append(
+                f"{ref or fp_name}: non-unit model scale ({m_scale}) is not applied to catalog mesh; "
+                "verify clearance height and Studio overlay manually"
             )
 
         h = catalog.axis_dims(hit)["height_y_mm"] or 0.0
