@@ -129,6 +129,25 @@ def env_stub(tmp_path, monkeypatch):
             "collision_bytes": len(usb_coll),
         },
         {
+            "id": "Adapter__Bracket_18650_Holder_Mount",
+            "title": "Bracket 18650 Holder Mount",
+            "kind": "module",
+            "category": "Module",
+            "package": None,
+            "size_mm": [22.0, 10.0, 22.0],
+            "source_file": "Module.3dshapes/Bracket_18650.step",
+            "triangles": 400,
+            "license": None,
+            "files": {
+                "web": "objects/Adapter__Bracket_18650_Holder_Mount/part.glb",
+                "engine": "engine/Adapter__Bracket_18650_Holder_Mount/part.glb",
+                "collision": "collision/Adapter__Bracket_18650_Holder_Mount/part_collision.glb",
+            },
+            "web_bytes": len(usb_coll),
+            "engine_bytes": len(usb_coll),
+            "collision_bytes": len(usb_coll),
+        },
+        {
             "id": "Battery__BatteryHolder_Keystone_1042_1x18650",
             "title": "BatteryHolder Keystone 1042 1x18650 (Battery)",
             "kind": "battery-holder",
@@ -156,10 +175,12 @@ def env_stub(tmp_path, monkeypatch):
         "/" + rows[0]["files"]["engine"]: usb_engine,
         "/" + rows[0]["files"]["collision"]: usb_coll,
         "/" + rows[1]["files"]["engine"]: esp_engine,
-        "/" + rows[2]["files"]["engine"]: bat_engine,
+        "/" + rows[2]["files"]["engine"]: usb_coll,
+        "/" + rows[3]["files"]["engine"]: bat_engine,
     })
-    cache = tmp_path / "cache"
-    monkeypatch.setenv("GANTREL_PARTS_HOME", str(cache))
+    home = tmp_path / "cache"
+    cache = home / pin.REVISION
+    monkeypatch.setenv("GANTREL_PARTS_HOME", str(home))
     monkeypatch.setenv("GANTREL_PARTS_BASE_URL", stub.url)
     monkeypatch.setattr(pin, "METADATA_SHA256", meta_sha)
     monkeypatch.setattr(pin, "METADATA_BYTES", len(meta_bytes))
@@ -187,13 +208,13 @@ def test_doctor_and_fetch_consent_and_verification(env_stub, capsys):
     assert stub.hits == [] and not (cache / "metadata.jsonl").exists()
 
     code, res = run_cli(["fetch", "--yes"], capsys)
-    assert code == 0 and res["ok"] and res["part_count"] == 3
+    assert code == 0 and res["ok"] and res["part_count"] == 4
     assert "CC-BY-SA-4.0" in (cache / "LICENSES.md").read_text()
 
     code, info = run_cli(["doctor", "--json"], capsys)
-    assert code == 0 and info["ok"] and info["verified"] and info["part_count"] == 3
+    assert code == 0 and info["ok"] and info["verified"] and info["part_count"] == 4
 
-    # Modifying cached metadata makes doctor fail closed (ok=False, exit 1) while still reporting modified.
+    # Modifying cached metadata fails closed across doctor (exit 1), search, show, and fetch --id (exit 2).
     meta = cache / "metadata.jsonl"
     orig = meta.read_bytes()
     meta.write_bytes(orig + b"\n")
@@ -201,6 +222,9 @@ def test_doctor_and_fetch_consent_and_verification(env_stub, capsys):
     assert code == 1 and not bad_info["ok"] and bad_info["cached"] and not bad_info["verified"]
     assert cli.main(["doctor"]) == 1
     assert "modified" in capsys.readouterr().out
+    assert run_cli(["search", "usb-c", "--json"], capsys)[0] == 2
+    assert run_cli(["show", "Connector_USB__USB_C_Receptacle_GCT_USB4105", "--json"], capsys)[0] == 2
+    assert run_cli(["fetch", "--yes", "--id", "Connector_USB__USB_C_Receptacle_GCT_USB4105"], capsys)[0] == 2
     meta.write_bytes(orig)
 
     # Empty --id or --tier without --id refused (exit 2).
@@ -279,7 +303,19 @@ def test_fetch_part_verifies_bytes_position_bbox_and_blocks_traversal(env_stub, 
     code, shown = run_cli(["show", part_id, "--json"], capsys)
     assert code == 0 and "engine" in shown["cached"] and shown["cached"]["engine"]["glb"]["bbox_mm"] == [8.94, 4.26, 7.78]
     code, doc = run_cli(["doctor", "--json"], capsys)
-    assert code == 0 and doc["cached_glbs"]["engine"] == 1
+    assert code == 0 and doc["cached_glbs"]["engine"] == 1 and doc["invalid_glbs"] == []
+
+    # Corrupt/stale cached GLB fails doctor, is omitted from search cached_tiers, and surfaces in show.invalid_cached.
+    glb_path = Path(res["path"])
+    good_bytes = glb_path.read_bytes()
+    glb_path.write_bytes(b"stale")
+    code, bad_doc = run_cli(["doctor", "--json"], capsys)
+    assert code == 1 and not bad_doc["ok"] and len(bad_doc["invalid_glbs"]) == 1
+    code, srch = run_cli(["search", "usb-c", "--json"], capsys)
+    assert code == 0 and srch["parts"][0]["cached_tiers"] == []
+    code, bad_show = run_cli(["show", part_id, "--json"], capsys)
+    assert code == 0 and "engine" not in bad_show["cached"] and "engine" in bad_show["invalid_cached"]
+    glb_path.write_bytes(good_bytes)
 
     # Hostile glTF JSON types, external buffer/image URIs, and truncated BIN chunk all raise Refused.
     def wrap_doc(doc_obj: dict, extra: bytes = b"") -> bytes:
@@ -317,8 +353,8 @@ def test_fetch_part_verifies_bytes_position_bbox_and_blocks_traversal(env_stub, 
     assert not (cache / rows[1]["files"]["engine"]).exists()
 
     # Wrong byte count is refused.
-    stub.routes["/" + rows[2]["files"]["engine"]] = make_glb((1, 1, 1))
-    code, err = run_cli(["fetch", "--yes", "--id", rows[2]["id"], "--tier", "engine"], capsys)
+    stub.routes["/" + rows[3]["files"]["engine"]] = make_glb((1, 1, 1))
+    code, err = run_cli(["fetch", "--yes", "--id", rows[3]["id"], "--tier", "engine"], capsys)
     assert code == 2 and "bytes, expected" in err["error"]
 
     # Path traversal in metadata is refused.
@@ -337,7 +373,7 @@ def test_search_and_cutout_math(env_stub, capsys):
     assert p["cad_zup_mm"] == [8.94, 7.78, 4.26]
 
     code, res = run_cli(["search", "--max-z", "25", "--json"], capsys)
-    assert code == 0 and res["total_matches"] == 2
+    assert code == 0 and res["total_matches"] == 3
 
     assert run_cli(["search", "--limit", "0", "--json"], capsys)[0] == 2
     assert run_cli(["search", "--limit", "101", "--json"], capsys)[0] == 2
@@ -348,12 +384,26 @@ def test_search_and_cutout_math(env_stub, capsys):
     cut = shown["cutout"]
     assert cut["clearance_per_side_mm"] == 0.3
     assert cut["panel_cutout_mm"] == [9.54, 4.86]
+    assert cut["panel_cutout_note"] is not None
     assert cut["keepout_cad_zup_mm"] == [9.54, 8.38, 4.56]
     assert "CC-BY-SA-4.0" in cut["citation"] and "8.94 x 4.26 x 7.78" in cut["citation"]
 
-    # Multi-match ranking puts exact package match ahead of non-package matches, and null fields don't crash.
+    # Non-panel kinds (rf-module) omit panel_cutout_mm and cite keepout instead of cutout.
+    code, rf = run_cli(["show", "RF_Module__ESP-WROOM-02", "--json"], capsys)
+    assert code == 0 and rf["cutout"]["panel_cutout_mm"] is None and "keepout" in rf["cutout"]["citation"]
+
+    # Missing/zero size_mm is refused in cutout_spec.
+    with pytest.raises(catalog.Refused):
+        catalog.cutout_spec({"id": "bad", "size_mm": None})
+
+    # Multi-match ranking puts exact package match ("18650") ahead of alphabetically earlier title match with null package.
     code, res = run_cli(["search", "18650", "--json"], capsys)
-    assert code == 0 and res["parts"][0]["package"] == "18650"
+    assert code == 0 and res["total_matches"] == 2
+    assert res["parts"][0]["package"] == "18650"
+    assert res["parts"][1]["id"] == "Adapter__Bracket_18650_Holder_Mount"
+    # Unquoted multi-word search works.
+    code, res = run_cli(["search", "usb", "c", "--json"], capsys)
+    assert code == 0 and res["total_matches"] == 1
     assert run_cli(["search", "--max-x", "nan", "--json"], capsys)[0] == 2
     assert run_cli(["search", "--max-x", "0", "--json"], capsys)[0] == 2
 

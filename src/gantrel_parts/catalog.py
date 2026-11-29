@@ -43,6 +43,11 @@ AXES_NOTE = (
 )
 PART_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.+-]{1,127}$")
 LOOPBACK_HOSTS = frozenset({"127.0.0.1", "localhost", "::1"})
+PANEL_KINDS = frozenset({"connector", "switch", "display"})
+PANEL_CUTOUT_NOTE = (
+    "Outer 3D bounding-box X x Y projection (includes PCB pins or mounting ears if present); "
+    "verify connector shell aperture and cable overmold clearance against the datasheet."
+)
 
 
 class PartsError(Exception):
@@ -59,7 +64,7 @@ class Refused(PartsError):
 def data_dir() -> Path:
     env = os.environ.get("GANTREL_PARTS_HOME")
     if env:
-        return Path(env)
+        return Path(env) / pin.REVISION
     xdg = os.environ.get("XDG_DATA_HOME")
     base = Path(xdg) if xdg else Path.home() / ".local" / "share"
     return base / "gantrel" / "kicad-3d" / pin.REVISION
@@ -80,7 +85,8 @@ def base_url() -> str:
 
 def reject_symlink_chain(root: Path, rel: Path) -> Path:
     """Resolve `root / rel`, refusing any symlink anywhere inside `root` or escape outside `root`."""
-    if root.is_symlink():
+    env = os.environ.get("GANTREL_PARTS_HOME")
+    if root.is_symlink() or (env and Path(env).is_symlink()):
         raise Refused(f"cache directory {root} must not be a symlink")
     cur = root
     for part in rel.parts:
@@ -168,7 +174,14 @@ def _download_capped(url: str, max_bytes: int) -> tuple[bytes, str]:
 
 def inspect_glb(path: Path) -> dict[str, Any]:
     """Validate a glTF 2.0 binary (.glb) file and extract its POSITION bounding box in mm."""
-    return inspect_glb_bytes(path.read_bytes(), label=path.name)
+    try:
+        st = path.stat()
+        if st.st_size > pin.MAX_GLB_BYTES:
+            raise Refused(f"{path.name} exceeds {pin.MAX_GLB_BYTES} byte GLB safety limit")
+        raw = path.read_bytes()
+    except OSError as exc:
+        raise PartsError(f"could not read GLB {path}: {exc}") from None
+    return inspect_glb_bytes(raw, label=path.name)
 
 
 def _expect_list(val: Any, name: str, label: str) -> list[Any]:
@@ -318,16 +331,27 @@ def cached_glb_path(row: dict[str, Any], tier: str = "engine", cache: Path | Non
     return reject_symlink_chain(cache or data_dir(), rel)
 
 
-def load_catalog(cache: Path | None = None) -> list[dict[str, Any]]:
+def load_catalog(cache: Path | None = None, *, verify: bool = True) -> list[dict[str, Any]]:
     meta = metadata_path(cache)
     if not meta.is_file():
         raise PartsError(
             f"KiCad 3D catalog not fetched yet ({meta} missing). Run: gantrel-parts fetch --yes"
         )
     try:
-        text = meta.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError) as exc:
+        raw = meta.read_bytes()
+    except OSError as exc:
         raise PartsError(f"could not read catalog {meta}: {exc}") from None
+    if verify:
+        got_sha = hashlib.sha256(raw).hexdigest()
+        if len(raw) != pin.METADATA_BYTES or got_sha != pin.METADATA_SHA256:
+            raise Refused(
+                f"{meta} does not match pinned {pin.REVISION[:12]} "
+                f"(SHA256 {got_sha}, expected {pin.METADATA_SHA256}); run: gantrel-parts fetch --yes"
+            )
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise PartsError(f"could not decode catalog {meta}: {exc}") from None
     rows: list[dict[str, Any]] = []
     for lineno, line in enumerate(text.splitlines(), 1):
         line = line.strip()
@@ -340,6 +364,31 @@ def load_catalog(cache: Path | None = None) -> list[dict[str, Any]]:
         if isinstance(row, dict) and isinstance(row.get("id"), str):
             rows.append(row)
     return rows
+
+
+def verify_cached_glb(row: dict[str, Any], tier: str, cache: Path) -> dict[str, Any] | None:
+    """Verify a cached GLB against row[f'{tier}_bytes'] and glTF 2.0 header rules; None if not cached."""
+    if not (row.get("files") or {}).get(tier):
+        return None
+    p = cached_glb_path(row, tier, cache)
+    if not p.is_file():
+        return None
+    expected = int(row.get(f"{tier}_bytes") or 0)
+    try:
+        st = p.stat()
+    except OSError as exc:
+        return {"path": str(p), "valid": False, "error": str(exc)}
+    if expected <= 0 or expected > pin.MAX_GLB_BYTES or st.st_size != expected:
+        return {
+            "path": str(p),
+            "valid": False,
+            "error": f"cached size {st.st_size} bytes does not match expected {expected} bytes",
+        }
+    try:
+        info = inspect_glb(p)
+    except PartsError as exc:
+        return {"path": str(p), "valid": False, "error": str(exc)}
+    return {"path": str(p), "valid": True, "glb": info}
 
 
 def find_by_id(part_id: str, cache: Path | None = None) -> dict[str, Any]:
@@ -355,28 +404,53 @@ def doctor(cache: Path | None = None) -> dict[str, Any]:
     root = cache or data_dir()
     meta = reject_symlink_chain(root, Path(pin.METADATA_FILE))
     cached = meta.is_file()
-    sha = hashlib.sha256(meta.read_bytes()).hexdigest() if cached else None
+    sha = None
+    if cached:
+        try:
+            raw = meta.read_bytes()
+        except OSError as exc:
+            raise PartsError(f"could not read catalog {meta}: {exc}") from None
+        sha = hashlib.sha256(raw).hexdigest()
     verified = cached and sha == pin.METADATA_SHA256
     rows: list[dict[str, Any]] = []
     if cached:
         try:
-            rows = load_catalog(root)
+            rows = load_catalog(root, verify=False)
         except PartsError:
             rows = []
 
+    expected_by_rel: dict[str, tuple[dict[str, Any], str]] = {}
+    for row in rows:
+        files = row.get("files") or {}
+        for tier in pin.TIERS:
+            rel = files.get(tier)
+            if isinstance(rel, str) and rel:
+                expected_by_rel[rel] = (row, tier)
+
     tier_counts: dict[str, int] = {t: 0 for t in pin.TIERS}
     tier_bytes: dict[str, int] = {t: 0 for t in pin.TIERS}
+    invalid_glbs: list[dict[str, str]] = []
     if cached:
         for tier, prefix in pin.TIER_PREFIX.items():
             tdir = root / prefix
             if tdir.is_dir() and not tdir.is_symlink():
                 for glb in tdir.rglob("*.glb"):
-                    if glb.is_file() and not glb.is_symlink():
+                    if not glb.is_file() or glb.is_symlink():
+                        continue
+                    rel_str = glb.relative_to(root).as_posix()
+                    entry = expected_by_rel.get(rel_str)
+                    if entry is None:
+                        invalid_glbs.append({"path": str(glb), "error": "unlisted GLB not in pinned catalog"})
+                        continue
+                    chk = verify_cached_glb(entry[0], entry[1], root)
+                    if chk and chk["valid"]:
                         tier_counts[tier] += 1
-                        tier_bytes[tier] += glb.stat().st_size
+                        tier_bytes[tier] += chk["glb"]["bytes"]
+                    else:
+                        invalid_glbs.append({"path": str(glb), "error": (chk or {}).get("error", "invalid GLB")})
 
     out: dict[str, Any] = {
-        "ok": verified,
+        "ok": verified and not invalid_glbs,
         "cached": cached,
         "verified": verified,
         "dataset": pin.DATASET,
@@ -390,6 +464,7 @@ def doctor(cache: Path | None = None) -> dict[str, Any]:
         "part_count": len(rows),
         "cached_glbs": tier_counts,
         "cached_bytes": sum(tier_bytes.values()),
+        "invalid_glbs": invalid_glbs,
     }
     if not verified:
         out["fetch"] = {
@@ -435,9 +510,12 @@ def fetch_catalog(*, yes: bool, cache: Path | None = None) -> dict[str, Any]:
     if parsed == 0:
         raise Refused(f"{pin.METADATA_FILE} contained no valid part records")
 
-    root.mkdir(parents=True, exist_ok=True)
-    atomic_write_bytes(dest, raw)
-    atomic_write_bytes(licenses_dest, _license_notice())
+    try:
+        root.mkdir(parents=True, exist_ok=True)
+        atomic_write_bytes(dest, raw)
+        atomic_write_bytes(licenses_dest, _license_notice())
+    except OSError as exc:
+        raise PartsError(f"could not write catalog cache at {root}: {exc}") from None
     return {
         "ok": True,
         "path": str(dest),
@@ -484,8 +562,11 @@ def fetch_part(
             f"{part_id} ({tier}) returned {len(raw)} bytes, expected {expected_bytes}; nothing written"
         )
     glb_info = inspect_glb_bytes(raw, label=rel.name)
-    atomic_write_bytes(dest, raw)
-    atomic_write_bytes(licenses_dest, _license_notice())
+    try:
+        atomic_write_bytes(dest, raw)
+        atomic_write_bytes(licenses_dest, _license_notice())
+    except OSError as exc:
+        raise PartsError(f"could not write GLB cache at {dest}: {exc}") from None
     return {
         "ok": True,
         "id": part_id,
@@ -494,7 +575,7 @@ def fetch_part(
         "bytes": len(raw),
         "sha256": sha,
         "glb": glb_info,
-        "license": row.get("license", pin.LICENSE),
+        "license": row.get("license") or pin.LICENSE,
         "attribution": pin.ATTRIBUTION,
     }
 
@@ -502,19 +583,34 @@ def fetch_part(
 # ---------------------------------------------------------------- search, cutouts & citations
 
 
+def _valid_size_mm(row: dict[str, Any]) -> tuple[float, float, float] | None:
+    sz = row.get("size_mm")
+    if not isinstance(sz, list) or len(sz) != 3:
+        return None
+    vals: list[float] = []
+    for item in sz:
+        if isinstance(item, bool) or not isinstance(item, (int, float)):
+            return None
+        v = float(item)
+        if not math.isfinite(v) or v <= 0:
+            return None
+        vals.append(round(v, 3))
+    return (vals[0], vals[1], vals[2])
+
+
 def axis_dims(row: dict[str, Any]) -> dict[str, Any]:
-    sz = row.get("size_mm") or [0.0, 0.0, 0.0]
-    wx, hy, dz = round(float(sz[0]), 3), round(float(sz[1]), 3), round(float(sz[2]), 3)
+    valid = _valid_size_mm(row)
+    if valid is None:
+        return {"width_x_mm": None, "height_y_mm": None, "depth_z_mm": None, "cad_zup_mm": None}
+    wx, hy, dz = valid
     return {"width_x_mm": wx, "height_y_mm": hy, "depth_z_mm": dz, "cad_zup_mm": [wx, dz, hy]}
 
 
 def part_summary(row: dict[str, Any], cache: Path) -> dict[str, Any]:
-    files = row.get("files") or {}
     cached = []
     for tier in pin.TIERS:
-        if not files.get(tier):
-            continue
-        if cached_glb_path(row, tier, cache).is_file():
+        chk = verify_cached_glb(row, tier, cache)
+        if chk and chk["valid"]:
             cached.append(tier)
     return {
         "id": row["id"],
@@ -522,7 +618,7 @@ def part_summary(row: dict[str, Any], cache: Path) -> dict[str, Any]:
         "kind": row.get("kind") or "",
         "category": row.get("category") or "",
         "package": row.get("package") or "",
-        "size_mm": row.get("size_mm") or [0.0, 0.0, 0.0],
+        "size_mm": row.get("size_mm"),
         **axis_dims(row),
         "source_file": row.get("source_file") or "",
         "triangles": row.get("triangles", 0),
@@ -546,7 +642,7 @@ def cutout_spec(
     fit: str = "clearance",
     clearance_mm: float | None = None,
 ) -> dict[str, Any]:
-    """Compute DFM panel cutout and Z-up CAD keepout dimensions plus a ready SolidCraft citation."""
+    """Compute DFM Z-up CAD keepout, optional panel cutout estimate, and ready SolidCraft citation."""
     proc, fit_key = process.lower(), fit.lower()
     if proc not in CLEARANCE_MM:
         raise Refused(f"process must be one of {', '.join(CLEARANCE_MM)}, got {process!r}")
@@ -563,21 +659,30 @@ def cutout_spec(
         c = CLEARANCE_MM[proc][fit_key]
         fit_label = fit_key
 
-    dims = axis_dims(row)
-    wx, hy, dz = dims["width_x_mm"], dims["height_y_mm"], dims["depth_z_mm"]
-    panel_w, panel_h = round(wx + 2.0 * c, 3), round(hy + 2.0 * c, 3)
+    valid = _valid_size_mm(row)
+    if valid is None:
+        raise Refused(f"part {row.get('id')!r} lacks valid positive size_mm dimensions")
+    wx, hy, dz = valid
+    keepout = [round(wx + 2.0 * c, 3), round(dz + 2.0 * c, 3), round(hy + c, 3)]
+    is_panel = (row.get("kind") or "").lower() in PANEL_KINDS
+    panel_cutout = [round(wx + 2.0 * c, 3), round(hy + 2.0 * c, 3)] if is_panel else None
     src_file = row.get("source_file") or row["id"]
+    if panel_cutout is not None:
+        detail = f"cutout {panel_cutout[0]} x {panel_cutout[1]} mm (outer bbox X x Y)"
+    else:
+        detail = f"keepout {keepout[0]} x {keepout[1]} x {keepout[2]} mm (Z-up CAD)"
     citation = (
         f"{pin.DATASET}@{pin.REVISION[:8]} ({row.get('license') or pin.LICENSE}, KiCad kicad-packages3D): "
         f"{src_file} = {wx} x {hy} x {dz} mm (W x H x D); "
-        f"{proc.upper()} {fit_label} +{_fmt_mm(c)} mm/side -> cutout {panel_w} x {panel_h} mm"
+        f"{proc.upper()} {fit_label} +{_fmt_mm(c)} mm/side -> {detail}"
     )
     return {
         "process": proc,
         "fit": fit_label,
         "clearance_per_side_mm": c,
-        "panel_cutout_mm": [panel_w, panel_h],
-        "keepout_cad_zup_mm": [round(wx + 2.0 * c, 3), round(dz + 2.0 * c, 3), round(hy + c, 3)],
+        "panel_cutout_mm": panel_cutout,
+        "panel_cutout_note": PANEL_CUTOUT_NOTE if is_panel else None,
+        "keepout_cad_zup_mm": keepout,
         "axes_note": AXES_NOTE,
         "citation": citation,
     }
@@ -604,6 +709,7 @@ def search_parts(
     rows = load_catalog(root)
     tokens = [t for t in re.split(r"[\s/_:,-]+", query.strip().lower()) if t]
     qlow = query.strip().lower()
+    has_bounds = any(b is not None for b in (max_x_mm, max_y_mm, max_z_mm))
 
     scored: list[tuple[int, str, dict[str, Any]]] = []
     for row in rows:
@@ -616,13 +722,16 @@ def search_parts(
             continue
         if package and package.lower() not in rp:
             continue
-        sz = row.get("size_mm") or [0.0, 0.0, 0.0]
-        if max_x_mm is not None and float(sz[0]) > max_x_mm:
-            continue
-        if max_y_mm is not None and float(sz[1]) > max_y_mm:
-            continue
-        if max_z_mm is not None and float(sz[2]) > max_z_mm:
-            continue
+        valid_sz = _valid_size_mm(row)
+        if has_bounds:
+            if valid_sz is None:
+                continue
+            if max_x_mm is not None and valid_sz[0] > max_x_mm:
+                continue
+            if max_y_mm is not None and valid_sz[1] > max_y_mm:
+                continue
+            if max_z_mm is not None and valid_sz[2] > max_z_mm:
+                continue
 
         score = 0
         if tokens:
@@ -667,18 +776,22 @@ def show_part(
     row = find_by_id(part_id, root)
     files = row.get("files") or {}
     cached: dict[str, Any] = {}
+    invalid_cached: dict[str, Any] = {}
     for tier in pin.TIERS:
-        if not files.get(tier):
+        chk = verify_cached_glb(row, tier, root)
+        if chk is None:
             continue
-        p = cached_glb_path(row, tier, root)
-        if p.is_file():
-            cached[tier] = {"path": str(p), "glb": inspect_glb(p)}
+        if chk["valid"]:
+            cached[tier] = {"path": chk["path"], "glb": chk["glb"]}
+        else:
+            invalid_cached[tier] = {"path": chk["path"], "error": chk["error"]}
     return {
         "ok": True,
         "part": part_summary(row, root),
         "cutout": cutout_spec(row, process=process, fit=fit, clearance_mm=clearance_mm),
         "files": files,
         "cached": cached,
+        "invalid_cached": invalid_cached,
         "license": row.get("license") or pin.LICENSE,
         "attribution": pin.ATTRIBUTION,
     }

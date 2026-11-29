@@ -45,8 +45,9 @@ def _cmd_fetch(args) -> int:
 
 
 def _cmd_search(args) -> int:
+    query = " ".join(args.query) if isinstance(args.query, list) else args.query
     res = catalog.search_parts(
-        args.query,
+        query,
         kind=args.kind,
         category=args.category,
         package=args.package,
@@ -104,7 +105,7 @@ def make_parser() -> argparse.ArgumentParser:
     f.add_argument("--json", action="store_true", help="output JSON (always emitted by fetch)")
 
     s = sub.add_parser("search", help=f"search the cached {pin.PART_COUNT}-part KiCad 3D catalog offline")
-    s.add_argument("query", nargs="?", default="", help="free-text search query")
+    s.add_argument("query", nargs="*", default=[], help="free-text search query")
     s.add_argument("--kind", help="filter by kind (connector, ic-package, switch, rf-module, ...)")
     s.add_argument("--category", help="filter by KiCad category substring")
     s.add_argument("--package", help="filter by package substring (USB-C, RJ45, DIP-16, ...)")
