@@ -25,6 +25,7 @@ from . import pin
 NET_TIMEOUT = 60
 GLB_MAGIC = b"glTF"
 GLB_JSON_CHUNK = b"JSON"
+GLB_BIN_CHUNK = b"BIN\x00"
 GLB_VERSION = 2
 MAX_LIMIT = 100
 
@@ -142,6 +143,7 @@ def _download_capped(url: str, max_bytes: int) -> tuple[bytes, str]:
     for handler in (
         urllib.request.HTTPHandler(),
         urllib.request.HTTPSHandler(),
+        urllib.request.HTTPDefaultErrorHandler(),
         _SafeRedirectHandler(loopback_only=loopback_only),
         urllib.request.HTTPErrorProcessor(),
     ):
@@ -169,6 +171,25 @@ def inspect_glb(path: Path) -> dict[str, Any]:
     return inspect_glb_bytes(path.read_bytes(), label=path.name)
 
 
+def _expect_list(val: Any, name: str, label: str) -> list[Any]:
+    if val is None:
+        return []
+    if not isinstance(val, list):
+        raise Refused(f"{label} field {name!r} must be a list")
+    return val
+
+
+def _finite_vec3(val: Any, name: str, label: str) -> list[float]:
+    if not isinstance(val, list) or len(val) != 3:
+        raise Refused(f"{label} accessor {name!r} must be a 3-number list")
+    out: list[float] = []
+    for item in val:
+        if isinstance(item, bool) or not isinstance(item, (int, float)) or not math.isfinite(float(item)):
+            raise Refused(f"{label} accessor {name!r} contains non-numeric bound {item!r}")
+        out.append(float(item))
+    return out
+
+
 def inspect_glb_bytes(data: bytes, label: str = "model.glb") -> dict[str, Any]:
     if len(data) < 20:
         raise Refused(f"{label} is too short ({len(data)} bytes) to be a valid GLB")
@@ -180,7 +201,7 @@ def inspect_glb_bytes(data: bytes, label: str = "model.glb") -> dict[str, Any]:
     if total_len != len(data):
         raise Refused(f"{label} header length {total_len} does not match file size {len(data)}")
     chunk_len, chunk_type = struct.unpack_from("<I4s", data, 12)
-    if chunk_type != GLB_JSON_CHUNK or 20 + chunk_len > len(data):
+    if chunk_type != GLB_JSON_CHUNK or chunk_len % 4 != 0 or 20 + chunk_len > len(data):
         raise Refused(f"{label} has a malformed JSON chunk")
     try:
         doc = json.loads(data[20 : 20 + chunk_len].decode("utf-8"))
@@ -189,55 +210,87 @@ def inspect_glb_bytes(data: bytes, label: str = "model.glb") -> dict[str, Any]:
     if not isinstance(doc, dict):
         raise Refused(f"{label} JSON root must be an object")
 
-    accessors = doc.get("accessors") or []
+    bin_len = 0
+    bin_off = 20 + chunk_len
+    if bin_off < len(data):
+        if bin_off + 8 > len(data):
+            raise Refused(f"{label} has a truncated BIN chunk header")
+        b_len, b_type = struct.unpack_from("<I4s", data, bin_off)
+        if b_type != GLB_BIN_CHUNK or bin_off + 8 + b_len != len(data):
+            raise Refused(f"{label} has a malformed or truncated BIN chunk")
+        bin_len = b_len
+
+    asset = doc.get("asset")
+    if asset is not None and not isinstance(asset, dict):
+        raise Refused(f"{label} field 'asset' must be an object")
+    ext_used = _expect_list(doc.get("extensionsUsed"), "extensionsUsed", label)
+    ext_req = _expect_list(doc.get("extensionsRequired"), "extensionsRequired", label)
+    buffers = _expect_list(doc.get("buffers"), "buffers", label)
+    images = _expect_list(doc.get("images"), "images", label)
+    for buf in buffers:
+        if not isinstance(buf, dict) or "uri" in buf:
+            raise Refused(f"{label} contains an external or invalid buffer entry")
+        bl = buf.get("byteLength")
+        if isinstance(bl, bool) or not isinstance(bl, int) or bl < 0 or bl > bin_len:
+            raise Refused(f"{label} buffer byteLength exceeds embedded BIN chunk")
+    for img in images:
+        if not isinstance(img, dict) or "uri" in img:
+            raise Refused(f"{label} contains an external or invalid image entry")
+
+    accessors = _expect_list(doc.get("accessors"), "accessors", label)
+    meshes = _expect_list(doc.get("meshes"), "meshes", label)
+    nodes = _expect_list(doc.get("nodes"), "nodes", label)
+
     pos_indices: set[int] = set()
-    for mesh in doc.get("meshes") or []:
+    for mesh in meshes:
         if not isinstance(mesh, dict):
-            continue
-        for prim in mesh.get("primitives") or []:
-            if isinstance(prim, dict) and isinstance(prim.get("attributes"), dict):
-                idx = prim["attributes"].get("POSITION")
-                if isinstance(idx, int) and not isinstance(idx, bool) and 0 <= idx < len(accessors):
-                    pos_indices.add(idx)
+            raise Refused(f"{label} contains a non-object mesh entry")
+        for prim in _expect_list(mesh.get("primitives"), "primitives", label):
+            if not isinstance(prim, dict):
+                raise Refused(f"{label} contains a non-object primitive entry")
+            attrs = prim.get("attributes")
+            if attrs is not None and not isinstance(attrs, dict):
+                raise Refused(f"{label} primitive attributes must be an object")
+            if isinstance(attrs, dict) and "POSITION" in attrs:
+                idx = attrs["POSITION"]
+                if isinstance(idx, bool) or not isinstance(idx, int) or not (0 <= idx < len(accessors)):
+                    raise Refused(f"{label} has an out-of-range POSITION accessor index")
+                pos_indices.add(idx)
 
-    # Only read POSITION accessors so NORMAL VEC3 min/max cannot corrupt the spatial bounds.
-    candidates = [accessors[i] for i in sorted(pos_indices)] if pos_indices else []
-    mins: list[list[float]] = []
-    maxs: list[list[float]] = []
-    for acc in candidates:
-        if (
-            isinstance(acc, dict)
-            and acc.get("type") == "VEC3"
-            and isinstance(acc.get("min"), list)
-            and isinstance(acc.get("max"), list)
-            and len(acc["min"]) == 3
-            and len(acc["max"]) == 3
-        ):
-            lo_v = [float(v) for v in acc["min"]]
-            hi_v = [float(v) for v in acc["max"]]
-            if all(math.isfinite(v) for v in lo_v + hi_v):
-                mins.append(lo_v)
-                maxs.append(hi_v)
-
-    bbox_mm = None
-    if mins:
-        lo = [min(p[i] for p in mins) for i in range(3)]
-        hi = [max(p[i] for p in maxs) for i in range(3)]
-        bbox_mm = [round((hi[i] - lo[i]) * 1000.0, 3) for i in range(3)]
-
+    # Omit mesh-local bbox_mm when quantized or node-transformed so wrong bounds are never reported.
+    has_node_transform = False
     kicad3d = None
-    for node in doc.get("nodes") or []:
-        if isinstance(node, dict) and isinstance(node.get("extras"), dict):
+    for node in nodes:
+        if not isinstance(node, dict):
+            raise Refused(f"{label} contains a non-object node entry")
+        if any(k in node for k in ("matrix", "translation", "rotation", "scale")):
+            has_node_transform = True
+        if kicad3d is None and isinstance(node.get("extras"), dict):
             extra = node["extras"].get("kicad3d")
             if isinstance(extra, dict):
                 kicad3d = extra
-                break
+
+    bbox_mm = None
+    if pos_indices and not has_node_transform and "KHR_mesh_quantization" not in ext_used:
+        mins: list[list[float]] = []
+        maxs: list[list[float]] = []
+        for idx in sorted(pos_indices):
+            acc = accessors[idx]
+            if not isinstance(acc, dict):
+                raise Refused(f"{label} accessor {idx} must be an object")
+            if acc.get("type") == "VEC3" and "min" in acc and "max" in acc:
+                mins.append(_finite_vec3(acc["min"], "min", label))
+                maxs.append(_finite_vec3(acc["max"], "max", label))
+        if mins:
+            lo = [min(p[i] for p in mins) for i in range(3)]
+            hi = [max(p[i] for p in maxs) for i in range(3)]
+            bbox_mm = [round((hi[i] - lo[i]) * 1000.0, 3) for i in range(3)]
 
     return {
         "bytes": len(data),
-        "gltf_version": (doc.get("asset") or {}).get("version"),
-        "extensions_used": list(doc.get("extensionsUsed") or []),
-        "extensions_required": list(doc.get("extensionsRequired") or []),
+        "gltf_version": asset.get("version") if isinstance(asset, dict) else None,
+        "extensions_used": ext_used,
+        "extensions_required": ext_req,
         "bbox_mm": bbox_mm,
         "kicad3d": kicad3d,
     }
@@ -271,8 +324,12 @@ def load_catalog(cache: Path | None = None) -> list[dict[str, Any]]:
         raise PartsError(
             f"KiCad 3D catalog not fetched yet ({meta} missing). Run: gantrel-parts fetch --yes"
         )
+    try:
+        text = meta.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise PartsError(f"could not read catalog {meta}: {exc}") from None
     rows: list[dict[str, Any]] = []
-    for lineno, line in enumerate(meta.read_text(encoding="utf-8").splitlines(), 1):
+    for lineno, line in enumerate(text.splitlines(), 1):
         line = line.strip()
         if not line:
             continue
@@ -299,7 +356,13 @@ def doctor(cache: Path | None = None) -> dict[str, Any]:
     meta = reject_symlink_chain(root, Path(pin.METADATA_FILE))
     cached = meta.is_file()
     sha = hashlib.sha256(meta.read_bytes()).hexdigest() if cached else None
-    rows = load_catalog(root) if cached else []
+    verified = cached and sha == pin.METADATA_SHA256
+    rows: list[dict[str, Any]] = []
+    if cached:
+        try:
+            rows = load_catalog(root)
+        except PartsError:
+            rows = []
 
     tier_counts: dict[str, int] = {t: 0 for t in pin.TIERS}
     tier_bytes: dict[str, int] = {t: 0 for t in pin.TIERS}
@@ -313,8 +376,9 @@ def doctor(cache: Path | None = None) -> dict[str, Any]:
                         tier_bytes[tier] += glb.stat().st_size
 
     out: dict[str, Any] = {
-        "ok": cached,
-        "verified": sha == pin.METADATA_SHA256,
+        "ok": verified,
+        "cached": cached,
+        "verified": verified,
         "dataset": pin.DATASET,
         "revision": pin.REVISION,
         "license": pin.LICENSE,
@@ -327,7 +391,7 @@ def doctor(cache: Path | None = None) -> dict[str, Any]:
         "cached_glbs": tier_counts,
         "cached_bytes": sum(tier_bytes.values()),
     }
-    if not cached:
+    if not verified:
         out["fetch"] = {
             "command": "gantrel-parts fetch --yes",
             "url": f"{pin.BASE_URL}/{pin.METADATA_FILE}",
@@ -346,6 +410,7 @@ def fetch_catalog(*, yes: bool, cache: Path | None = None) -> dict[str, Any]:
         )
     root = cache or data_dir()
     dest = reject_symlink_chain(root, Path(pin.METADATA_FILE))
+    licenses_dest = reject_symlink_chain(root, Path("LICENSES.md"))
 
     try:
         raw, got_sha = _download_capped(url, pin.METADATA_BYTES + 1)
@@ -372,7 +437,7 @@ def fetch_catalog(*, yes: bool, cache: Path | None = None) -> dict[str, Any]:
 
     root.mkdir(parents=True, exist_ok=True)
     atomic_write_bytes(dest, raw)
-    atomic_write_bytes(reject_symlink_chain(root, Path("LICENSES.md")), _license_notice())
+    atomic_write_bytes(licenses_dest, _license_notice())
     return {
         "ok": True,
         "path": str(dest),
@@ -397,12 +462,13 @@ def fetch_part(
     root = cache or data_dir()
     row = find_by_id(part_id, root)
     rel = validate_rel_path((row.get("files") or {}).get(tier, ""), tier)
-    url = f"{base_url()}/{rel.as_posix()}"
+    url = f"{base_url()}/{urllib.parse.quote(rel.as_posix(), safe='/')}"
     expected_bytes = int(row.get(f"{tier}_bytes") or 0)
     if expected_bytes <= 0 or expected_bytes > pin.MAX_GLB_BYTES:
         raise Refused(f"part {part_id} has invalid expected {tier}_bytes ({expected_bytes})")
 
     dest = reject_symlink_chain(root, rel)
+    licenses_dest = reject_symlink_chain(root, Path("LICENSES.md"))
     if not yes:
         raise Refused(
             f"nothing downloaded: pass --yes to fetch {part_id} ({tier}, {expected_bytes} bytes) from {url}"
@@ -419,7 +485,7 @@ def fetch_part(
         )
     glb_info = inspect_glb_bytes(raw, label=rel.name)
     atomic_write_bytes(dest, raw)
-    atomic_write_bytes(reject_symlink_chain(root, Path("LICENSES.md")), _license_notice())
+    atomic_write_bytes(licenses_dest, _license_notice())
     return {
         "ok": True,
         "id": part_id,
@@ -443,28 +509,34 @@ def axis_dims(row: dict[str, Any]) -> dict[str, Any]:
 
 
 def part_summary(row: dict[str, Any], cache: Path) -> dict[str, Any]:
+    files = row.get("files") or {}
     cached = []
     for tier in pin.TIERS:
-        try:
-            if cached_glb_path(row, tier, cache).is_file():
-                cached.append(tier)
-        except Refused:
-            pass
+        if not files.get(tier):
+            continue
+        if cached_glb_path(row, tier, cache).is_file():
+            cached.append(tier)
     return {
         "id": row["id"],
-        "title": row.get("title", ""),
-        "kind": row.get("kind", ""),
-        "category": row.get("category", ""),
-        "package": row.get("package", ""),
-        "size_mm": row.get("size_mm", [0.0, 0.0, 0.0]),
+        "title": row.get("title") or "",
+        "kind": row.get("kind") or "",
+        "category": row.get("category") or "",
+        "package": row.get("package") or "",
+        "size_mm": row.get("size_mm") or [0.0, 0.0, 0.0],
         **axis_dims(row),
-        "source_file": row.get("source_file", ""),
+        "source_file": row.get("source_file") or "",
         "triangles": row.get("triangles", 0),
+        "web_bytes": row.get("web_bytes", 0),
         "engine_bytes": row.get("engine_bytes", 0),
         "collision_bytes": row.get("collision_bytes", 0),
         "cached_tiers": cached,
-        "license": row.get("license", pin.LICENSE),
+        "license": row.get("license") or pin.LICENSE,
     }
+
+
+def _fmt_mm(val: float) -> str:
+    s = f"{val:.3f}"
+    return s[:-1] if s.endswith("0") else s
 
 
 def cutout_spec(
@@ -486,21 +558,23 @@ def cutout_spec(
                 f"clearance_mm must be between {MIN_CUSTOM_CLEARANCE_MM} and {MAX_CUSTOM_CLEARANCE_MM} mm"
             )
         c = round(float(clearance_mm), 3)
+        fit_label = "custom"
     else:
         c = CLEARANCE_MM[proc][fit_key]
+        fit_label = fit_key
 
     dims = axis_dims(row)
     wx, hy, dz = dims["width_x_mm"], dims["height_y_mm"], dims["depth_z_mm"]
     panel_w, panel_h = round(wx + 2.0 * c, 3), round(hy + 2.0 * c, 3)
     src_file = row.get("source_file") or row["id"]
     citation = (
-        f"{pin.DATASET}@{pin.REVISION[:8]} ({row.get('license', pin.LICENSE)}, KiCad kicad-packages3D): "
+        f"{pin.DATASET}@{pin.REVISION[:8]} ({row.get('license') or pin.LICENSE}, KiCad kicad-packages3D): "
         f"{src_file} = {wx} x {hy} x {dz} mm (W x H x D); "
-        f"{proc.upper()} {fit_key} +{c:.2f} mm/side -> cutout {panel_w} x {panel_h} mm"
+        f"{proc.upper()} {fit_label} +{_fmt_mm(c)} mm/side -> cutout {panel_w} x {panel_h} mm"
     )
     return {
         "process": proc,
-        "fit": fit_key,
+        "fit": fit_label,
         "clearance_per_side_mm": c,
         "panel_cutout_mm": [panel_w, panel_h],
         "keepout_cad_zup_mm": [round(wx + 2.0 * c, 3), round(dz + 2.0 * c, 3), round(hy + c, 3)],
@@ -523,6 +597,9 @@ def search_parts(
 ) -> dict[str, Any]:
     if limit < 1 or limit > MAX_LIMIT:
         raise Refused(f"limit must be between 1 and {MAX_LIMIT}, got {limit}")
+    for flag, bound in (("max_x_mm", max_x_mm), ("max_y_mm", max_y_mm), ("max_z_mm", max_z_mm)):
+        if bound is not None and (not math.isfinite(bound) or bound <= 0):
+            raise Refused(f"{flag} must be a positive finite number, got {bound!r}")
     root = cache or data_dir()
     rows = load_catalog(root)
     tokens = [t for t in re.split(r"[\s/_:,-]+", query.strip().lower()) if t]
@@ -530,11 +607,14 @@ def search_parts(
 
     scored: list[tuple[int, str, dict[str, Any]]] = []
     for row in rows:
-        if kind and row.get("kind", "").lower() != kind.lower():
+        rk = (row.get("kind") or "").lower()
+        rc = (row.get("category") or "").lower()
+        rp = (row.get("package") or "").lower()
+        if kind and rk != kind.lower():
             continue
-        if category and category.lower() not in row.get("category", "").lower():
+        if category and category.lower() not in rc:
             continue
-        if package and package.lower() not in row.get("package", "").lower():
+        if package and package.lower() not in rp:
             continue
         sz = row.get("size_mm") or [0.0, 0.0, 0.0]
         if max_x_mm is not None and float(sz[0]) > max_x_mm:
@@ -546,18 +626,19 @@ def search_parts(
 
         score = 0
         if tokens:
-            rid, pkg = row["id"].lower(), row.get("package", "").lower()
-            title, cat, src = row.get("title", "").lower(), row.get("category", "").lower(), row.get("source_file", "").lower()
-            hay = f"{rid} {title} {pkg} {cat} {row.get('kind', '').lower()} {src}"
+            rid = row["id"].lower()
+            title = (row.get("title") or "").lower()
+            src = (row.get("source_file") or "").lower()
+            hay = f"{rid} {title} {rp} {rc} {rk} {src}"
             if not all(tok in hay for tok in tokens):
                 continue
-            if qlow in (rid, pkg):
+            if qlow in (rid, rp):
                 score += 100
-            if all(tok in pkg for tok in tokens):
+            if all(tok in rp for tok in tokens):
                 score += 40
             if all(tok in title for tok in tokens):
                 score += 20
-            score += sum(5 for tok in tokens if tok in cat or tok in src)
+            score += sum(5 for tok in tokens if tok in rc or tok in src)
         scored.append((-score, row["id"], row))
 
     scored.sort(key=lambda item: (item[0], item[1]))
@@ -584,8 +665,11 @@ def show_part(
 ) -> dict[str, Any]:
     root = cache or data_dir()
     row = find_by_id(part_id, root)
+    files = row.get("files") or {}
     cached: dict[str, Any] = {}
     for tier in pin.TIERS:
+        if not files.get(tier):
+            continue
         p = cached_glb_path(row, tier, root)
         if p.is_file():
             cached[tier] = {"path": str(p), "glb": inspect_glb(p)}
@@ -593,7 +677,8 @@ def show_part(
         "ok": True,
         "part": part_summary(row, root),
         "cutout": cutout_spec(row, process=process, fit=fit, clearance_mm=clearance_mm),
-        "files": row.get("files", {}),
+        "files": files,
         "cached": cached,
+        "license": row.get("license") or pin.LICENSE,
         "attribution": pin.ATTRIBUTION,
     }

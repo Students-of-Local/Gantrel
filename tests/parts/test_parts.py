@@ -193,6 +193,21 @@ def test_doctor_and_fetch_consent_and_verification(env_stub, capsys):
     code, info = run_cli(["doctor", "--json"], capsys)
     assert code == 0 and info["ok"] and info["verified"] and info["part_count"] == 3
 
+    # Modifying cached metadata makes doctor fail closed (ok=False, exit 1) while still reporting modified.
+    meta = cache / "metadata.jsonl"
+    orig = meta.read_bytes()
+    meta.write_bytes(orig + b"\n")
+    code, bad_info = run_cli(["doctor", "--json"], capsys)
+    assert code == 1 and not bad_info["ok"] and bad_info["cached"] and not bad_info["verified"]
+    assert cli.main(["doctor"]) == 1
+    assert "modified" in capsys.readouterr().out
+    meta.write_bytes(orig)
+
+    # Empty --id or --tier without --id refused (exit 2).
+    assert run_cli(["fetch", "--yes", "--id", ""], capsys)[0] == 2
+    assert run_cli(["fetch", "--yes", "--tier", "collision"], capsys)[0] == 2
+    assert run_cli(["fetch", "--yes", "--json"], capsys)[0] == 0
+
 
 def test_tampered_metadata_redirects_and_symlinks_refused(env_stub, tmp_path, monkeypatch, capsys):
     stub, cache, _ = env_stub
@@ -201,11 +216,27 @@ def test_tampered_metadata_redirects_and_symlinks_refused(env_stub, tmp_path, mo
     assert code == 2 and "SHA256" in err["error"]
     assert not (cache / "metadata.jsonl").exists()
 
-    # Off-loopback redirect refused.
+    # Off-loopback redirect and HTTPS->HTTP downgrade refused.
     stub.redirects["/metadata.jsonl"] = "http://evil.example/metadata.jsonl"
     code, err = run_cli(["fetch", "--yes"], capsys)
     assert code == 2 and "redirect" in err["error"]
     stub.redirects.clear()
+    import urllib.request
+    https_handler = catalog._SafeRedirectHandler(loopback_only=False)
+    with pytest.raises(catalog.Refused, match="non-HTTPS redirect"):
+        https_handler.redirect_request(
+            urllib.request.Request("https://huggingface.co/datasets/a/b"), None, 302, "Found", {}, "http://cdn.hf.co/x"
+        )
+
+    # HTTP 404 returns PartsError (exit 1), never crashing OpenerDirector with TypeError.
+    del stub.routes["/metadata.jsonl"]
+    code, err = run_cli(["fetch", "--yes"], capsys)
+    assert code == 1 and "404" in err["error"]
+
+    # Oversized payload triggers _download_capped safety limit (exit 2).
+    stub.routes["/metadata.jsonl"] = b"A" * (pin.METADATA_BYTES + 10)
+    code, err = run_cli(["fetch", "--yes"], capsys)
+    assert code == 2 and "safety limit" in err["error"]
 
     # Foreign or plaintext non-loopback base URL refused.
     for bad in ("http://evil.example/ds", "https://evil.example/ds", "file:///etc/passwd"):
@@ -213,13 +244,18 @@ def test_tampered_metadata_redirects_and_symlinks_refused(env_stub, tmp_path, mo
         code, err = run_cli(["fetch", "--yes"], capsys)
         assert code == 2 and "refused GANTREL_PARTS_BASE_URL" in err["error"]
 
-    # Symlink cache dir refused.
+    # Symlink cache dir AND symlink inside a real cache dir both refused.
     outside = tmp_path / "outside"
     outside.mkdir()
+    monkeypatch.setenv("GANTREL_PARTS_BASE_URL", stub.url)
+    cache.mkdir(parents=True, exist_ok=True)
+    (cache / "metadata.jsonl").symlink_to(outside / "m.jsonl")
+    assert run_cli(["fetch", "--yes"], capsys)[0] == 2
+    (cache / "metadata.jsonl").unlink()
+
     sym_cache = tmp_path / "sym-cache"
     sym_cache.symlink_to(outside)
     monkeypatch.setenv("GANTREL_PARTS_HOME", str(sym_cache))
-    monkeypatch.setenv("GANTREL_PARTS_BASE_URL", stub.url)
     assert run_cli(["fetch", "--yes"], capsys)[0] == 2
 
 
@@ -238,6 +274,41 @@ def test_fetch_part_verifies_bytes_position_bbox_and_blocks_traversal(env_stub, 
     assert res["glb"]["bbox_mm"] == [8.94, 4.26, 7.78]
     assert res["glb"]["extensions_required"] == []
     assert Path(res["path"]).is_file()
+
+    # show and doctor both inspect the cached GLB.
+    code, shown = run_cli(["show", part_id, "--json"], capsys)
+    assert code == 0 and "engine" in shown["cached"] and shown["cached"]["engine"]["glb"]["bbox_mm"] == [8.94, 4.26, 7.78]
+    code, doc = run_cli(["doctor", "--json"], capsys)
+    assert code == 0 and doc["cached_glbs"]["engine"] == 1
+
+    # Hostile glTF JSON types, external buffer/image URIs, and truncated BIN chunk all raise Refused.
+    def wrap_doc(doc_obj: dict, extra: bytes = b"") -> bytes:
+        raw = json.dumps(doc_obj).encode()
+        chunk = raw + b" " * ((4 - len(raw) % 4) % 4)
+        return struct.pack("<4sII", b"glTF", 2, 20 + len(chunk) + len(extra)) + struct.pack("<I4s", len(chunk), b"JSON") + chunk + extra
+
+    for bad_doc in (
+        {"asset": "2.0"},
+        {"accessors": 1},
+        {"buffers": [{"uri": "file:///etc/passwd", "byteLength": 0}]},
+        {"images": [{"uri": "https://evil.example/a.jpg"}]},
+        {"accessors": [{"type": "VEC3", "min": ["x", 0, 0], "max": [1, 1, 1]}], "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}]},
+    ):
+        with pytest.raises(catalog.Refused):
+            catalog.inspect_glb_bytes(wrap_doc(bad_doc))
+    # Truncated BIN chunk refused.
+    with pytest.raises(catalog.Refused):
+        catalog.inspect_glb_bytes(wrap_doc({"asset": {"version": "2.0"}}, extra=struct.pack("<I4s", 100, b"BIN\x00") + b"\x00\x00"))
+    # Node transform omits bbox_mm instead of reporting wrong mesh-local bounds.
+    tr = catalog.inspect_glb_bytes(
+        wrap_doc({
+            "asset": {"version": "2.0"},
+            "accessors": [{"type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 1]}],
+            "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+            "nodes": [{"mesh": 0, "scale": [0.001, 0.001, 0.001]}],
+        })
+    )
+    assert tr["bbox_mm"] is None
 
     # Corrupt GLB with exact byte length is refused and not written.
     stub.routes["/" + rows[1]["files"]["engine"]] = b"X" * rows[1]["engine_bytes"]
@@ -279,6 +350,17 @@ def test_search_and_cutout_math(env_stub, capsys):
     assert cut["panel_cutout_mm"] == [9.54, 4.86]
     assert cut["keepout_cad_zup_mm"] == [9.54, 8.38, 4.56]
     assert "CC-BY-SA-4.0" in cut["citation"] and "8.94 x 4.26 x 7.78" in cut["citation"]
+
+    # Multi-match ranking puts exact package match ahead of non-package matches, and null fields don't crash.
+    code, res = run_cli(["search", "18650", "--json"], capsys)
+    assert code == 0 and res["parts"][0]["package"] == "18650"
+    assert run_cli(["search", "--max-x", "nan", "--json"], capsys)[0] == 2
+    assert run_cli(["search", "--max-x", "0", "--json"], capsys)[0] == 2
+
+    # Custom clearance marks fit="custom" and preserves thousandths in citation.
+    code, custom = run_cli(["show", part_id, "--clearance", "0.125", "--json"], capsys)
+    assert code == 0 and custom["cutout"]["fit"] == "custom" and "+0.125 mm/side" in custom["cutout"]["citation"]
+    assert custom["cutout"]["panel_cutout_mm"] == [9.19, 4.51]
 
     assert run_cli(["show", part_id, "--clearance", "0.01", "--json"], capsys)[0] == 2
     assert run_cli(["show", part_id, "--clearance", "9.0", "--json"], capsys)[0] == 2

@@ -17,12 +17,14 @@ def _cmd_doctor(args) -> int:
     info = catalog.doctor()
     if args.json:
         emit(info)
-    elif info["ok"]:
+    elif info["cached"]:
         state = "verified" if info["verified"] else "modified"
         print(
             f"kicad-3d catalog {state}: {info['part_count']} parts at {info['metadata_path']} "
             f"(cached GLBs: {sum(info['cached_glbs'].values())})"
         )
+        if not info["verified"]:
+            print(f"Re-fetch pinned revision with: {info['fetch']['command']}")
     else:
         print(f"kicad-3d catalog not fetched ({info['metadata_path']})")
         print(f"Run: {info['fetch']['command']}")
@@ -32,9 +34,11 @@ def _cmd_doctor(args) -> int:
 
 
 def _cmd_fetch(args) -> int:
-    if args.id:
-        res = catalog.fetch_part(args.id, tier=args.tier, yes=args.yes)
+    if args.id is not None:
+        res = catalog.fetch_part(args.id, tier=args.tier or "engine", yes=args.yes)
     else:
+        if args.tier is not None:
+            raise catalog.Refused("--tier requires --id <part_id>")
         res = catalog.fetch_catalog(yes=args.yes)
     emit(res)
     return 0
@@ -95,10 +99,11 @@ def make_parser() -> argparse.ArgumentParser:
 
     f = sub.add_parser("fetch", help="download pinned catalog metadata or one part GLB (requires --yes)")
     f.add_argument("--yes", action="store_true", help="confirm the download")
-    f.add_argument("--id", help="fetch a single part GLB by id instead of metadata.jsonl")
-    f.add_argument("--tier", choices=pin.TIERS, default="engine", help="GLB tier (default: engine)")
+    f.add_argument("--id", default=None, help="fetch a single part GLB by id instead of metadata.jsonl")
+    f.add_argument("--tier", choices=pin.TIERS, default=None, help="GLB tier when --id is set (default: engine)")
+    f.add_argument("--json", action="store_true", help="output JSON (always emitted by fetch)")
 
-    s = sub.add_parser("search", help="search the cached 1,449-part KiCad 3D catalog offline")
+    s = sub.add_parser("search", help=f"search the cached {pin.PART_COUNT}-part KiCad 3D catalog offline")
     s.add_argument("query", nargs="?", default="", help="free-text search query")
     s.add_argument("--kind", help="filter by kind (connector, ic-package, switch, rf-module, ...)")
     s.add_argument("--category", help="filter by KiCad category substring")
