@@ -37,4 +37,12 @@ Decision, 2026-11-29 (for `gantrel-parts`): `codepawl/kicad-3d-glb` carries CC-B
 
 ## After v0
 
-These wants are kept, and come after the first Dev release (planned for Feb 1, 2027): RunPod offload through Fonsviva once Fonsviva has cloud providers, a phone companion (t3code already has mobile apps to start from), agent-made themes, product-design tools beyond printing, and architecture views.
+These wants are kept, and come after the first Dev release (planned for Feb 1, 2027): RunPod offload through Fonsviva once Fonsviva has cloud providers, a phone companion (t3code already has mobile apps to start from), agent-made themes, product-design tools beyond printing, architecture views, and the expanded hardware/silicon/firmware engineering stack ([ENGINEERING-EXPANSION.md](ENGINEERING-EXPANSION.md)):
+
+| Domain | Project | License | How Gantrel uses it |
+|---|---|---|---|
+| Electrical / PCB | [KiCad](https://www.kicad.org/) (`kicad-cli`) | GPL-3.0 | Separate unmodified process for ERC/DRC/export; never linked. |
+| Circuit / EM sim | [ngspice](https://ngspice.sourceforge.io/), [openEMS](https://github.com/thliebig/openEMS) | BSD-3-Clause / GPL-3.0 | Separate unmodified processes for SPICE and FDTD EM simulation. |
+| Chip / RTL | [Yosys](https://github.com/YosysHQ/yosys), [cocotb](https://github.com/cocotb/cocotb), [Amaranth](https://github.com/amaranth-lang/amaranth), [OpenROAD](https://github.com/The-OpenROAD-Project/OpenROAD), [OpenLane 2](https://github.com/chipfoundry/openlane2), [Tiny Tapeout](https://github.com/TinyTapeout/tt-support-tools) | ISC / BSD / Apache-2.0 | Open-source RTL synthesis, verification, and RTL-to-GDSII flows. |
+| Chip / Sim & Layout | [Verilator](https://github.com/verilator/verilator), [Icarus Verilog](https://github.com/steveicarus/iverilog), [KLayout](https://github.com/KLayout/klayout) | LGPL-3.0 / GPL-2.0 / GPL-3.0 | Separate unmodified processes for simulation, lint, and GDS inspection. |
+| Embedded / CS | [probe-rs](https://github.com/probe-rs/probe-rs) | Apache-2.0 | Embedded ARM/RISC-V debugging and flashing (confirm-before-flash). |
