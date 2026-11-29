@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { OrbitControls } from "/static/vendor/three/OrbitControls.js";
 import { STLLoader } from "/static/vendor/three/STLLoader.js";
 import { RoomEnvironment } from "/static/vendor/three/RoomEnvironment.js";
+import { parseGlb, disposeGroup } from "/static/glb.js";
 
 const token = new URLSearchParams(location.search).get("t") || "";
 const $ = (id) => document.getElementById(id);
@@ -14,8 +15,10 @@ const ui = {
   recipe: null,
   schemaKey: "",
   partUrl: "",
+  compKey: "",
   partDiag: 0,
   overhangs: false,
+  showParts: true,
   sentAt: 0,
 };
 window.__studio = ui;
@@ -78,6 +81,8 @@ scene.add(plate);
 
 const material = new THREE.MeshPhysicalMaterial({ color: 0xffffff, vertexColors: true, roughness: 0.42, metalness: 0, clearcoat: 0.25, clearcoatRoughness: 0.5 });
 let mesh = null;
+const componentsGroup = new THREE.Group();
+scene.add(componentsGroup);
 
 function themeColors() {
   const css = getComputedStyle(document.documentElement);
@@ -117,9 +122,20 @@ function paint(geometry) {
   geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
 }
 
+function sceneSphere() {
+  const box = new THREE.Box3();
+  if (mesh) box.expandByObject(mesh);
+  if (componentsGroup.visible && componentsGroup.children.length) box.expandByObject(componentsGroup);
+  if (box.isEmpty()) return null;
+  const sphere = new THREE.Sphere();
+  box.getBoundingSphere(sphere);
+  if (!Number.isFinite(sphere.radius) || sphere.radius <= 0) sphere.radius = 10;
+  return sphere;
+}
+
 function view(name) {
-  if (!mesh) return;
-  const sphere = mesh.geometry.boundingSphere;
+  const sphere = sceneSphere();
+  if (!sphere) return;
   const center = sphere.center.clone();
   const fov = THREE.MathUtils.degToRad(camera.fov);
   const half = Math.atan(Math.tan(fov / 2) * Math.min(camera.aspect, 1));
@@ -185,6 +201,43 @@ async function loadPart(url) {
   else render();
 }
 
+async function loadComponents(list) {
+  const ticket = (ui.compTicket = (ui.compTicket || 0) + 1);
+  const hadAnything = Boolean(mesh || componentsGroup.children.length);
+  const loaded = [];
+  for (const c of list || []) {
+    if (!c.url) continue;
+    try {
+      const response = await fetch(api(c.url), { headers: { "X-Gantrel-Token": token } });
+      if (!response.ok) continue;
+      const model = await parseGlb(await response.arrayBuffer());
+      // codepawl/kicad-3d-glb is Y-up in metres, grounded at y=0; convert to Studio Z-up in mm.
+      model.scale.set(1000, 1000, 1000);
+      model.rotation.x = c.flip_x ? -Math.PI / 2 : Math.PI / 2;
+      const holder = new THREE.Group();
+      holder.name = c.label || c.id;
+      const pos = c.position_mm || [0, 0, 0];
+      holder.position.set(pos[0], pos[1], pos[2]);
+      holder.rotation.z = THREE.MathUtils.degToRad(c.rotation_z_deg || 0);
+      holder.add(model);
+      loaded.push(holder);
+    } catch {
+      // Skip a broken component GLB rather than blocking the rest of the viewport.
+    }
+  }
+  if (ticket !== ui.compTicket) {
+    for (const h of loaded) disposeGroup(h);
+    return;
+  }
+  disposeGroup(componentsGroup);
+  componentsGroup.clear();
+  for (const h of loaded) componentsGroup.add(h);
+  componentsGroup.visible = ui.showParts;
+  ui.loadedComponents = loaded.length;
+  if (!hadAnything && loaded.length) view("iso");
+  else render();
+}
+
 document.querySelectorAll("[data-view]").forEach((button) => {
   button.addEventListener("click", () => view(button.dataset.view));
 });
@@ -195,6 +248,12 @@ $("overhangs").addEventListener("click", (event) => {
     paint(mesh.geometry);
     render();
   }
+});
+$("parts-toggle").addEventListener("click", (event) => {
+  ui.showParts = !ui.showParts;
+  event.currentTarget.setAttribute("aria-pressed", String(ui.showParts));
+  componentsGroup.visible = ui.showParts;
+  render();
 });
 
 const SUFFIX = { d: "diameter", r: "radius", w: "width", h: "height", t: "thickness" };
@@ -340,6 +399,8 @@ function buildForm(state) {
   form.replaceChildren();
   const entries = conditions(state.schema || []);
   ui.entries = entries;
+  $("reset").hidden = entries.length === 0;
+  if (entries.length === 0) return;
   const main = document.createElement("fieldset");
   const legend = document.createElement("legend");
   legend.textContent = "Shape";
@@ -456,12 +517,45 @@ function renderChecks(check) {
   return { total: results.length, failed, first };
 }
 
+function renderComponents(components, attribution) {
+  const list = components || [];
+  const box = $("parts-box");
+  const toggle = $("parts-toggle");
+  const ul = $("parts-list");
+  ul.replaceChildren();
+  box.hidden = list.length === 0;
+  toggle.hidden = list.length === 0;
+  if (!list.length) return;
+  const cachedCount = list.filter((c) => c.cached).length;
+  $("parts-summary").textContent = `Electronic parts (${cachedCount} of ${list.length} loaded)`;
+  for (const c of list) {
+    const li = document.createElement("li");
+    const tag = document.createElement("b");
+    tag.textContent = c.label || c.package || "Part";
+    const span = document.createElement("span");
+    const dims = Array.isArray(c.size_mm) ? `${c.size_mm.map(trim).join(" × ")} mm` : "";
+    span.textContent = `${c.title || c.id}${dims ? ` · ${dims}` : ""}${c.cached ? "" : " (not fetched)"}`;
+    li.append(tag, span);
+    ul.append(li);
+  }
+  $("parts-credit").textContent = attribution || "";
+}
+
 function renderState(state) {
   ui.state = state;
-  const exists = Boolean(state.exists && state.recipe);
-  $("empty").hidden = exists || Boolean(state.part);
-  $("title").textContent = exists ? `${state.title || humanize(state.recipe)} · ${state.recipe}` : "Gantrel Studio";
-  const size = state.part?.size_mm || state.check?.size_mm;
+  const components = state.components || [];
+  const hasRecipe = Boolean(state.exists && state.recipe);
+  const hasPart = Boolean(state.part);
+  const hasVisual = hasRecipe || hasPart || components.length > 0;
+  $("empty").hidden = hasVisual;
+  $("title").textContent = hasRecipe
+    ? `${state.title || humanize(state.recipe)} · ${state.recipe}`
+    : hasPart
+      ? "Gantrel Studio · Part"
+      : components.length
+        ? "Gantrel Studio · Electronic parts"
+        : "Gantrel Studio";
+  const size = state.part?.size_mm || state.check?.size_mm || (components.length === 1 ? components[0].size_mm : null);
   $("dims").textContent = size ? `${size.map(trim).join(" × ")} mm` : " ";
   $("request").textContent = state.request ? `Asked for: ${state.request}` : "";
   const key = `${state.recipe}|${(state.schema || []).map((p) => p.name).join(",")}`;
@@ -471,15 +565,17 @@ function renderState(state) {
   } else {
     syncForm(state);
   }
+  renderComponents(components, state.components_attribution);
   const { total, failed, first } = renderChecks(state.check);
   showError(state.error ? "The last build failed. The part shown is the last one that built." : "", state.error || "");
-  if (!exists) setStatus("No part yet", "");
+  if (!hasVisual) setStatus("No part yet", "");
   else if (state.building) setStatus("Building", "");
   else if (state.error) setStatus("Build failed", "bad");
   else if (failed) setStatus(`Not ready to print · ${first}${failed > 1 ? ` and ${failed - 1} more` : ""} failed`, "bad");
   else if (state.check?.passed) setStatus(`Ready to print · all ${total} checks pass`, "ok");
+  else if (hasPart) setStatus(components.length ? `Part loaded · ${components.length} electronic part${components.length === 1 ? "" : "s"}` : "Part loaded", "ok");
+  else if (components.length) setStatus(`${components.length} electronic part${components.length === 1 ? "" : "s"} staged`, "ok");
   else setStatus("Not built yet", "");
-  const hasPart = Boolean(state.part);
   for (const id of ["export-stl", "export-3mf"]) {
     const link = $(id);
     link.setAttribute("aria-disabled", String(!hasPart));
@@ -488,6 +584,11 @@ function renderState(state) {
   if (state.part && state.part.url !== ui.partUrl) {
     ui.partUrl = state.part.url;
     loadPart(state.part.url);
+  }
+  const compKey = JSON.stringify(components.map((c) => [c.url, c.position_mm, c.rotation_z_deg, c.flip_x]));
+  if (compKey !== ui.compKey) {
+    ui.compKey = compKey;
+    loadComponents(components);
   }
 }
 

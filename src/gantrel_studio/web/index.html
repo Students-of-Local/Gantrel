@@ -18,6 +18,7 @@
       <button type="button" data-view="top">Top</button>
       <button type="button" data-view="front">Front</button>
       <button type="button" id="overhangs" aria-pressed="false">Overhangs</button>
+      <button type="button" id="parts-toggle" aria-pressed="true" hidden>Parts</button>
     </div>
   </main>
   <aside class="panel">
@@ -31,6 +32,7 @@
     </div>
     <form id="params" autocomplete="off"></form>
     <button type="button" class="quiet reset" id="reset" hidden>Reset to defaults</button>
+    <details id="parts-box" hidden><summary id="parts-summary">Electronic parts</summary><ul id="parts-list"></ul><p class="parts-credit" id="parts-credit"></p></details>
     <details id="checks-box"><summary id="checks-summary">Print checks</summary><ul id="checks"></ul></details>
     <p class="request" id="request"></p>
   </aside>

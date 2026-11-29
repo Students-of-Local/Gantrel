@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hmac
 import json
+import math
 import mimetypes
 import re
 import secrets
@@ -35,7 +36,15 @@ CONTENT_TYPES = {
     ".png": "image/png",
     ".json": "application/json",
 }
-WATCHED = ("brief.md", "status.json", "plan.json", "build/params.json", "build/check.json", "build/part.stl")
+WATCHED = (
+    "brief.md",
+    "status.json",
+    "plan.json",
+    "components.json",
+    "build/params.json",
+    "build/check.json",
+    "build/part.stl",
+)
 POLL_SECONDS = 0.25
 KEEPALIVE_SECONDS = 15.0
 BUILD_TIMEOUT = 900
@@ -224,6 +233,80 @@ class Studio:
         self._part_cache = (key, info)
         return info
 
+    def _resolved_components(self) -> tuple[list[dict], dict[int, Path]]:
+        """Read `<job>/components.json` and resolve only verified plain-glTF cached GLB files."""
+        manifest = self.job / "components.json"
+        if manifest.is_symlink():
+            return [], {}
+        data = read_json(manifest)
+        raw_items = data.get("components") if isinstance(data, dict) else None
+        if not isinstance(raw_items, list):
+            return [], {}
+        try:
+            from gantrel_parts import catalog as pcat, pin as ppin
+            rows_by_id = {r["id"]: r for r in pcat.load_catalog()} if pcat.metadata_path().is_file() else {}
+        except Exception:
+            pcat = None
+            ppin = None
+            rows_by_id = {}
+
+        out: list[dict] = []
+        paths: dict[int, Path] = {}
+        for idx, item in enumerate(raw_items[:128]):
+            if not isinstance(item, dict):
+                continue
+            pid = str(item.get("id") or "")
+            tier = str(item.get("tier") or "engine")
+            pos = item.get("position_mm")
+            try:
+                pos_vals = [float(pos[i]) for i in range(3)] if isinstance(pos, list) and len(pos) == 3 else [0.0, 0.0, 0.0]
+                if not all(math.isfinite(v) for v in pos_vals):
+                    pos_vals = [0.0, 0.0, 0.0]
+            except (TypeError, ValueError):
+                pos_vals = [0.0, 0.0, 0.0]
+            try:
+                rz = float(item.get("rotation_z_deg") or 0.0)
+                if not math.isfinite(rz):
+                    rz = 0.0
+            except (TypeError, ValueError):
+                rz = 0.0
+            flip_x = bool(item.get("flip_x", False))
+            url = None
+            cached = False
+            if pcat is not None and tier in ("engine", "collision") and pid in rows_by_id:
+                try:
+                    chk = pcat.verify_cached_glb(rows_by_id[pid], tier, pcat.data_dir())
+                    if chk and chk["valid"]:
+                        glb = Path(chk["path"])
+                        st = glb.stat()
+                        paths[idx] = glb
+                        url = f"/api/component/{idx}.glb?v={st.st_mtime_ns}"
+                        cached = True
+                except Exception:
+                    pass
+            out.append({
+                "index": idx,
+                "label": str(item.get("label") or pid[:24]),
+                "id": pid,
+                "title": str(item.get("title") or ""),
+                "kind": str(item.get("kind") or ""),
+                "package": str(item.get("package") or ""),
+                "tier": tier,
+                "position_mm": pos_vals,
+                "rotation_z_deg": rz,
+                "flip_x": flip_x,
+                "size_mm": item.get("size_mm"),
+                "cad_zup_mm": item.get("cad_zup_mm"),
+                "cached": cached,
+                "url": url,
+                "license": str(item.get("license") or (ppin.LICENSE if ppin else "CC-BY-SA-4.0")),
+            })
+        return out, paths
+
+    def component_glb_path(self, index: int) -> Path | None:
+        _, paths = self._resolved_components()
+        return paths.get(index)
+
     def state(self) -> dict:
         with self.cond:
             version, building, error = self.version, self.running or self.pending is not None, self.error
@@ -231,9 +314,18 @@ class Studio:
         info = self.recipe_info(recipe) if recipe else None
         schema = (info or {}).get("params") or []
         status = read_json(self.job / "status.json")
+        part = self.part_info()
+        components, _ = self._resolved_components()
+        comp_manifest = read_json(self.job / "components.json")
+        attribution = comp_manifest.get("attribution") if isinstance(comp_manifest, dict) else None
         return {
             "job": str(self.job),
-            "exists": (self.job / "brief.md").is_file() or (self.job / "status.json").is_file(),
+            "exists": (
+                (self.job / "brief.md").is_file()
+                or (self.job / "status.json").is_file()
+                or part is not None
+                or bool(components)
+            ),
             "request": self.request_text(),
             "recipe": recipe,
             "title": (info or {}).get("title"),
@@ -242,7 +334,9 @@ class Studio:
             "params": self.current_params(recipe, schema),
             "status": status if isinstance(status, dict) else {},
             "check": read_json(self.job / "build" / "check.json"),
-            "part": self.part_info(),
+            "part": part,
+            "components": components,
+            "components_attribution": attribution,
             "building": building,
             "error": error,
             "version": version,
@@ -429,6 +523,12 @@ class Handler(BaseHTTPRequestHandler):
             "/api/export/part.3mf": lambda: self._export("3mf"),
             "/api/printers": lambda: self._json(200, printers()),
         }
+        m_comp = re.fullmatch(r"/api/component/(\d+)\.glb", path)
+        if m_comp:
+            glb = self.studio.component_glb_path(int(m_comp.group(1)))
+            if glb is None:
+                return self._fail(404, "no cached component GLB for that index")
+            return self._file(glb, "model/gltf-binary")
         fn = routes.get(path)
         if fn is None:
             return self._fail(404, "not found")

@@ -5,8 +5,9 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from pathlib import Path
 
-from . import catalog, pin
+from . import catalog, pcb, pin
 
 
 def emit(data: dict) -> None:
@@ -88,6 +89,43 @@ def _cmd_show(args) -> int:
     return 0
 
 
+def _cmd_match_pcb(args) -> int:
+    emit(pcb.match_pcb(Path(args.pcb), process=args.process, fit=args.fit))
+    return 0
+
+
+def _cmd_place(args) -> int:
+    emit(
+        pcb.place_part(
+            args.job,
+            args.id,
+            x_mm=args.x,
+            y_mm=args.y,
+            z_mm=args.z,
+            rz_deg=args.rz,
+            flip_x=args.flip_x,
+            label=args.label,
+            tier=args.tier,
+        )
+    )
+    return 0
+
+
+def _cmd_place_pcb(args) -> int:
+    emit(pcb.place_pcb(Path(args.pcb), args.job, z_mm=args.z, tier=args.tier))
+    return 0
+
+
+def _cmd_unplace(args) -> int:
+    emit(pcb.unplace_part(args.job, args.target))
+    return 0
+
+
+def _cmd_placed(args) -> int:
+    emit(pcb.list_placed(args.job))
+    return 0
+
+
 def make_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="gantrel-parts",
@@ -122,6 +160,35 @@ def make_parser() -> argparse.ArgumentParser:
     sh.add_argument("--clearance", type=float, default=None, help="override per-side clearance in mm")
     sh.add_argument("--json", action="store_true")
 
+    mp = sub.add_parser("match-pcb", help="match .kicad_pcb footprints to 3D parts and compute heights/cutouts")
+    mp.add_argument("pcb", help="path to a .kicad_pcb file")
+    mp.add_argument("--process", choices=tuple(catalog.CLEARANCE_MM), default="fdm")
+    mp.add_argument("--fit", choices=("snug", "clearance", "loose"), default="clearance")
+
+    pl = sub.add_parser("place", help="stage one 3D part in <job>/components.json for Gantrel Studio")
+    pl.add_argument("id", help="exact part id")
+    pl.add_argument("--job", required=True, help="job directory inside the working folder")
+    pl.add_argument("--x", type=float, default=0.0, help="X position in mm")
+    pl.add_argument("--y", type=float, default=0.0, help="Y position in mm")
+    pl.add_argument("--z", type=float, default=0.0, help="Z position in mm")
+    pl.add_argument("--rz", type=float, default=0.0, help="Z rotation in degrees")
+    pl.add_argument("--flip-x", action="store_true", help="mount upside down (for B.Cu underside parts)")
+    pl.add_argument("--label", default=None, help="short component label (e.g. J1, U1)")
+    pl.add_argument("--tier", choices=pcb.STUDIO_TIERS, default="engine")
+
+    pp = sub.add_parser("place-pcb", help="match a .kicad_pcb and stage all matched parts in <job>/components.json")
+    pp.add_argument("pcb", help="path to a .kicad_pcb file")
+    pp.add_argument("--job", required=True, help="job directory inside the working folder")
+    pp.add_argument("--z", type=float, default=0.0, help="top PCB surface Z height in mm")
+    pp.add_argument("--tier", choices=pcb.STUDIO_TIERS, default="engine")
+
+    up = sub.add_parser("unplace", help="remove a staged component from <job>/components.json")
+    up.add_argument("target", help="component label or part id")
+    up.add_argument("--job", required=True, help="job directory inside the working folder")
+
+    lp = sub.add_parser("placed", help="list staged components in <job>/components.json")
+    lp.add_argument("--job", required=True, help="job directory inside the working folder")
+
     return p
 
 
@@ -132,6 +199,11 @@ def main(argv: list[str] | None = None) -> int:
         "fetch": _cmd_fetch,
         "search": _cmd_search,
         "show": _cmd_show,
+        "match-pcb": _cmd_match_pcb,
+        "place": _cmd_place,
+        "place-pcb": _cmd_place_pcb,
+        "unplace": _cmd_unplace,
+        "placed": _cmd_placed,
     }
     try:
         return handlers[args.cmd](args)
