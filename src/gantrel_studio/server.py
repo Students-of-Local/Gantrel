@@ -21,6 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, unquote, urlsplit
 
+from . import components as compstore
 from . import params as paramcheck
 from . import threemf
 
@@ -80,6 +81,7 @@ class Studio:
         self._schemas: dict[str, dict] = {}
         self._part_cache: tuple | None = None
         self._3mf_cache: tuple | None = None
+        self._components = compstore.ComponentStore(self.job)
         self._snapshot = self._stat()
         self._threads = [
             threading.Thread(target=self._watch, name="studio-watch", daemon=True),
@@ -147,13 +149,14 @@ class Studio:
 
     # job files
     def _stat(self) -> tuple:
-        snap = []
+        snap: list[tuple] = []
         for rel in WATCHED:
             try:
                 st = (self.job / rel).stat()
                 snap.append((rel, st.st_mtime_ns, st.st_size))
             except OSError:
                 snap.append((rel, None, None))
+        snap.extend(self._components.watch_entries())
         return tuple(snap)
 
     def _watch(self) -> None:
@@ -224,6 +227,9 @@ class Studio:
         self._part_cache = (key, info)
         return info
 
+    def read_component_glb(self, tier: str, part_id: str) -> bytes | None:
+        return self._components.read_glb(tier, part_id)
+
     def state(self) -> dict:
         with self.cond:
             version, building, error = self.version, self.running or self.pending is not None, self.error
@@ -231,9 +237,17 @@ class Studio:
         info = self.recipe_info(recipe) if recipe else None
         schema = (info or {}).get("params") or []
         status = read_json(self.job / "status.json")
+        part = self.part_info()
+        components, attribution, comp_error = self._components.state()
         return {
             "job": str(self.job),
-            "exists": (self.job / "brief.md").is_file() or (self.job / "status.json").is_file(),
+            "exists": (
+                (self.job / "brief.md").is_file()
+                or (self.job / "status.json").is_file()
+                or part is not None
+                or bool(components)
+                or bool(comp_error)
+            ),
             "request": self.request_text(),
             "recipe": recipe,
             "title": (info or {}).get("title"),
@@ -242,7 +256,10 @@ class Studio:
             "params": self.current_params(recipe, schema),
             "status": status if isinstance(status, dict) else {},
             "check": read_json(self.job / "build" / "check.json"),
-            "part": self.part_info(),
+            "part": part,
+            "components": components,
+            "components_attribution": attribution,
+            "components_error": comp_error,
             "building": building,
             "error": error,
             "version": version,
@@ -429,6 +446,13 @@ class Handler(BaseHTTPRequestHandler):
             "/api/export/part.3mf": lambda: self._export("3mf"),
             "/api/printers": lambda: self._json(200, printers()),
         }
+        if path.startswith("/api/component/") and path.endswith(".glb"):
+            segs = path[len("/api/component/") : -len(".glb")].split("/")
+            if len(segs) == 2 and segs[0] and segs[1]:
+                data = self.studio.read_component_glb(unquote(segs[0]), unquote(segs[1]))
+                if data is not None:
+                    return self._send(200, data, "model/gltf-binary")
+            return self._fail(404, "no verified cached component GLB for that part")
         fn = routes.get(path)
         if fn is None:
             return self._fail(404, "not found")
