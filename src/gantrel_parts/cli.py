@@ -112,12 +112,12 @@ def _cmd_place(args) -> int:
 
 
 def _cmd_place_pcb(args) -> int:
-    emit(pcb.place_pcb(Path(args.pcb), args.job, z_mm=args.z, tier=args.tier))
+    emit(pcb.place_pcb(Path(args.pcb), args.job, z_mm=args.z, tier=args.tier, append=args.append))
     return 0
 
 
 def _cmd_unplace(args) -> int:
-    emit(pcb.unplace_part(args.job, args.target))
+    emit(pcb.unplace_part(args.job, args.target, remove_all=args.all))
     return 0
 
 
@@ -181,9 +181,11 @@ def make_parser() -> argparse.ArgumentParser:
     pp.add_argument("--job", required=True, help="job directory inside the working folder")
     pp.add_argument("--z", type=float, default=0.0, help="top PCB surface Z height in mm")
     pp.add_argument("--tier", choices=pcb.STUDIO_TIERS, default="engine")
+    pp.add_argument("--append", action="store_true", help="keep existing staged components instead of replacing")
 
-    up = sub.add_parser("unplace", help="remove a staged component from <job>/components.json")
-    up.add_argument("target", help="component label or part id")
+    up = sub.add_parser("unplace", help="remove one or all staged components from <job>/components.json")
+    up.add_argument("target", nargs="?", default=None, help="component label or part id")
+    up.add_argument("--all", action="store_true", help="remove all staged components")
     up.add_argument("--job", required=True, help="job directory inside the working folder")
 
     lp = sub.add_parser("placed", help="list staged components in <job>/components.json")
