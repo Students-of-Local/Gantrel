@@ -15,8 +15,8 @@ from gantrel_printer.errors import ConfigError
 from gantrel_printer.model import printable
 
 MB = 1024 * 1024
-LIMITS = {"model": 200 * MB, "gcode": 500 * MB, "design": 1 * MB, "pcb": 32 * MB, "product": 1 * MB}
-NAMES = {"model": "model", "gcode": "sliced file", "design": "design", "pcb": "KiCad PCB", "product": "product file"}
+LIMITS = {"model": 200 * MB, "gcode": 500 * MB, "design": 1 * MB, "pcb": 32 * MB, "product": 1 * MB, "fab": 1 * MB}
+NAMES = {"model": "model", "gcode": "sliced file", "design": "design", "pcb": "KiCad PCB", "product": "product file", "fab": "fab spec"}
 
 
 def roots() -> list[Path]:
@@ -64,3 +64,29 @@ def checked(arg, kind: str) -> Path:
         raise ConfigError(f"{shown(arg)} is {st.st_size / MB:.0f} MB, over Gantrel's {LIMITS[kind] // MB} MB "
                           f"limit for a {what}")
     return real
+
+
+def checked_dir(arg, *, allow_file_kind: str | None = None) -> Path:
+    """Real path of a project folder (or optionally a regular file of allow_file_kind) inside home or cwd."""
+    if not isinstance(arg, str) or not arg.strip() or "\x00" in arg:
+        raise ConfigError("the project path is empty or not a path", "Pass the path to the project folder")
+    p = Path(arg).expanduser()
+    if not p.is_absolute():
+        p = Path.cwd() / p
+    real = Path(os.path.realpath(p))
+    allowed = roots()
+    if not any(real == r or real.is_relative_to(r) for r in allowed):
+        raise ConfigError(f"{shown(arg)} is outside your home folder and the working folder",
+                          "Gantrel reads only folders under your home folder or the folder it runs in; "
+                          "a link that points outside them is refused too")
+    try:
+        st = os.stat(real)
+    except FileNotFoundError:
+        raise ConfigError(f"no folder at {shown(arg)}", "Check the path") from None
+    except OSError as err:
+        raise ConfigError(f"can't read {shown(arg)} ({err.strerror})") from None
+    if stat.S_ISDIR(st.st_mode):
+        return real
+    if allow_file_kind and stat.S_ISREG(st.st_mode):
+        return checked(arg, allow_file_kind)
+    raise ConfigError(f"{shown(arg)} is not a folder", "Pass a project folder path")

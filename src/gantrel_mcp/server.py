@@ -42,6 +42,7 @@ UPLOAD_SEND_S = 35.0
 # gantrel-solid and gantrel-parts calls longer than SUBPROC_S are stopped the same way.
 SOLID_S = 50.0
 PARTS_S = 50.0
+BACKPLANE_S = 50.0
 NOT_PLAIN = ("Cc", "Cf", "Cs", "Cn", "Zl", "Zp")   # as gantrel_parts.product: not shown as typed
 GOALS = ("quality", "balanced", "speed")
 
@@ -143,6 +144,28 @@ def parts(*args: str) -> dict:
     return data
 
 
+def backplane(*args: str) -> dict:
+    """Run gantrel-backplane in this Python and return its JSON line. Exit 2 is a refusal; exit 1 with
+    a valid JSON object (such as doctor missing a binary or fab-check finding issues) returns that dict."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("LOCAL_STUDIO_ASK")}
+    try:
+        code, out, err = slicing.run_slicer([sys.executable, "-m", "gantrel_backplane", *args], BACKPLANE_S, env=env)
+    except subprocess.TimeoutExpired:
+        raise Refused(
+            f"gantrel-backplane {args[0]} took longer than {BACKPLANE_S:.0f} s, so Gantrel stopped it",
+            f"Run gantrel-backplane {args[0]} in a terminal, where the MCP time limit does not apply",
+        ) from None
+    try:
+        data = json.loads(out.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        data = None
+    if not isinstance(data, dict):
+        raise PrinterError(f"gantrel-backplane {args[0]} printed no result (exit {code})", err.strip()[-300:])
+    if code == 2:
+        raise Refused(data.get("error", "gantrel-backplane refused"))
+    return data
+
+
 def export_dir(base: Path, out) -> Path:
     """The folder `out` names inside the product folder `base`: a relative name with no '..' and no link at any
     step, so the files land only where the product lives. ConfigError otherwise."""
@@ -183,8 +206,6 @@ def _said(r: dict) -> str:
     if "note" in said:
         text += ". Pass the notes on to the person: each is a check the library could not make."
     return text
-
-
 def build() -> MCPServer:
     mcp = MCPServer("Gantrel", instructions=INSTRUCTIONS, version=__version__, log_level="WARNING")
 
@@ -588,6 +609,59 @@ def build() -> MCPServer:
                 if dfm["verdict"] in ("at_risk", "needs_changes"):
                     r["next"] += ". Tell the person each molding finding before they ask for a quote"
         r["next"] += _said(r)
+        return dumps(r)
+
+    # ------------------------------------------------------------ Backplane hardware: never order or touch a printer
+
+    @tool(READ)
+    def backplane_doctor() -> str:
+        """Check whether Backplane (backplane-hub, backplane) and kicad-cli are installed. Installs nothing."""
+        r = backplane("doctor", "--json")
+        r["next"] = ("Backplane is ready" if r.get("ok") else
+                     "Tell the person the install steps; never install Backplane without their confirmation")
+        return dumps(r)
+
+    @tool(READ)
+    def backplane_inspect(path: str) -> str:
+        """Inspect a Backplane/KiCad/RTL/firmware hardware project: PCB Edge.Cuts, mounting holes, fab DFM,
+        .fab.json checks, Tiny Tapeout/RTL static checks, and firmware manifests. Read-only."""
+        r = backplane("inspect", "--", str(files.checked_dir(path)))
+        r["next"] = ("Project checks passed; use backplane_enclosure to generate a matching SolidCraft case"
+                     if r.get("ok") else "Fix the listed items and run backplane_inspect again")
+        return dumps(r)
+
+    @tool(READ)
+    def backplane_fab_check(path: str) -> str:
+        """Validate Backplane .fab.json manufacturing specs against options and live .kicad_pcb geometry.
+        Read-only: never places an order or spends money."""
+        r = backplane("fab-check", "--", str(files.checked_dir(path, allow_file_kind="fab")))
+        r["next"] = ("Fab spec checks passed" if r.get("ok") else "Fix the listed fab spec issues before ordering")
+        return dumps(r)
+
+    @tool(WRITE)
+    def backplane_enclosure(
+        path: str,
+        out: str = "solid-job/design.json",
+        clearance: float = 0.5,
+        wall: float = 2.4,
+        height: float = 14.0,
+        boss_height: float = 3.0,
+    ) -> str:
+        """Generate a SolidCraft enclosure design.json sized to a .kicad_pcb's Edge.Cuts and mounting holes.
+        Writes only inside the working folder. Contacts no printer and places no order."""
+        target = files.checked_dir(path, allow_file_kind="pcb")
+        r = backplane(
+            "enclosure",
+            f"--clearance={clearance}",
+            f"--wall={wall}",
+            f"--height={height}",
+            f"--boss-height={boss_height}",
+            f"--out={out}",
+            "--",
+            str(target),
+        )
+        r["next"] = (f"Call solid_build with design={r.get('design_path', out)} to build STEP/STL/3MF and run print checks"
+                     if r.get("ok") else "Tell the person the error")
         return dumps(r)
 
     # ------------------------------------------------------------ start and resume: the person decides
