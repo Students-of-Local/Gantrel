@@ -164,6 +164,7 @@ def make_parser() -> argparse.ArgumentParser:
     mp.add_argument("pcb", help="path to a .kicad_pcb file")
     mp.add_argument("--process", choices=tuple(catalog.CLEARANCE_MM), default="fdm")
     mp.add_argument("--fit", choices=("snug", "clearance", "loose"), default="clearance")
+    mp.add_argument("--json", action="store_true", help="output JSON (always emitted)")
 
     pl = sub.add_parser("place", help="stage one 3D part in <job>/components.json for Gantrel Studio")
     pl.add_argument("id", help="exact part id")
@@ -175,6 +176,7 @@ def make_parser() -> argparse.ArgumentParser:
     pl.add_argument("--flip-x", action="store_true", help="mount upside down (for B.Cu underside parts)")
     pl.add_argument("--label", default=None, help="short component label (e.g. J1, U1)")
     pl.add_argument("--tier", choices=pcb.STUDIO_TIERS, default="engine")
+    pl.add_argument("--json", action="store_true", help="output JSON (always emitted)")
 
     pp = sub.add_parser("place-pcb", help="match a .kicad_pcb and stage all matched parts in <job>/components.json")
     pp.add_argument("pcb", help="path to a .kicad_pcb file")
@@ -182,14 +184,17 @@ def make_parser() -> argparse.ArgumentParser:
     pp.add_argument("--z", type=float, default=0.0, help="top PCB surface Z height in mm")
     pp.add_argument("--tier", choices=pcb.STUDIO_TIERS, default="engine")
     pp.add_argument("--append", action="store_true", help="keep existing staged components instead of replacing")
+    pp.add_argument("--json", action="store_true", help="output JSON (always emitted)")
 
     up = sub.add_parser("unplace", help="remove one or all staged components from <job>/components.json")
     up.add_argument("target", nargs="?", default=None, help="component label or part id")
     up.add_argument("--all", action="store_true", help="remove all staged components")
     up.add_argument("--job", required=True, help="job directory inside the working folder")
+    up.add_argument("--json", action="store_true", help="output JSON (always emitted)")
 
     lp = sub.add_parser("placed", help="list staged components in <job>/components.json")
     lp.add_argument("--job", required=True, help="job directory inside the working folder")
+    lp.add_argument("--json", action="store_true", help="output JSON (always emitted)")
 
     return p
 
