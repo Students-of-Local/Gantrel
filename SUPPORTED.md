@@ -110,7 +110,7 @@ Calibration prints (`gantrel-printer calibrate <printer> first-layer|temp-tower|
 
 | Part | Proven |
 |---|---|
-| The 16 tools list and answer through the MCP SDK (mcp 2.3.0) | Fake: in-process client, and `bin/gantrel-mcp` answering initialize and tools/list over stdio from a copy of the plugin without `scripts` and `tests` (the catalog's exclude), writing nothing in that copy. Each checkout gets its own environment, keyed on its resolved path (`tests/mcp/test_launcher.py`, with a stub `uv`). |
+| The 22 tools list and answer through the MCP SDK (mcp 2.3.0) | Fake: in-process client, and `bin/gantrel-mcp` answering initialize and tools/list over stdio from a copy of the plugin without `scripts` and `tests` (the catalog's exclude), writing nothing in that copy. Each checkout gets its own environment, keyed on its resolved path (`tests/mcp/test_launcher.py`, with a stub `uv`). |
 | A print starts only on the exact answer Start print, once, with a token bound to that job, file hash and printer | Fake (Moonraker fake). Don't start, Stop, a refusal, typed text and near misses ("start print", "Start print.") start nothing. |
 | No answer in time withdraws the card; nothing starts. One 50 s budget covers the checks, the wait and the start, so the call ends under the client's 60 s, and an answer too late or checks too slow to start in time start nothing | Fake, with the budget shortened in the test, a slow fake status and a late answer. |
 | While a start card is open, pause, cancel and emergency_stop on another printer still answer at once | Fake: a card held open through the in-process client; each stop returns within 2 s while the card is still open. The same test fails when the SDK is patched to run sync tools on the event loop. |
@@ -128,8 +128,21 @@ Calibration prints (`gantrel-printer calibrate <printer> first-layer|temp-tower|
 | prints.log (0600) records every attempt and never the token; `gantrel-printer prints` lists it | Fake. |
 | File arguments: inside home or the working folder, links out refused, size caps | Unit tests with HOME and the working folder moved into a temp folder. |
 | `solid_build` and `solid_measure` give the `gantrel-solid` CLI's result (the plate, built and measured); a job through `..` and a design outside home and the working folder are refused. They never touch a printer | Real: `python -m gantrel_mcp` over stdio JSON-RPC with the real SolidCraft and stone (`tests/solid/test_mcp.py`). |
+| `parts_doctor`, `parts_search`, `parts_show`, `parts_match_pcb`, `parts_place`, `parts_unplace` query the local KiCad 3D catalog and stage Studio overlays; `.kicad_pcb` paths outside home/cwd and `..` jobs are refused; none download files or touch a printer | Unit tests through the MCP SDK in-process client against a scratch cache (`tests/parts/test_parts_mcp.py`). |
 
 Not checked yet: a real Local Studio thread showing the card and a person clicking it; any MCP start on a real printer; the server under Claude Code, Codex or Grok Bot.
+
+### KiCad 3D electronics parts library
+
+`gantrel-parts` with the pinned `codepawl/kicad-3d-glb` revision (`a0781948aa2016bf76cd04011dc1f7f6950d7b6a`, 1,449 parts, CC-BY-SA-4.0, fetched on demand with `--yes`) and Gantrel Studio's plain glTF 2.0 binary overlay (`glb.js`). Details in [docs/PARTS.md](docs/PARTS.md).
+
+| Part | Proven |
+|---|---|
+| `doctor` reports missing/verified cache without network; `fetch` without `--yes` downloads nothing; tampered SHA256, corrupt GLBs, off-host URLs/redirects, path traversal, and symlinks are refused | Local HTTP stub (`tests/parts/test_parts.py`) plus live fetch against Hugging Face in a scratch cache (1,449 parts, SHA256 verified, USB-C `engine` GLB 297,280 bytes). |
+| Offline search, Z-up CAD axis mapping, FDM/SLA/CNC panel cutouts and keepouts, and `.kicad_pcb` footprint/model matching (including Y-axis flip and `B.Cu` heights) | Unit tests (`tests/parts/test_parts.py`, `tests/parts/test_pcb.py`). |
+| Gantrel Studio `/api/component/<tier>/<part_id>.glb` security gates, watcher reload, and Three.js `glb.js` PBR rendering | Server tests (`tests/studio/test_components.py`) and headless Chromium Playwright check at 1280 and 390 px with 3 live `codepawl/kicad-3d-glb` GLBs inside an enclosure STL (0 errors, 0 overflow). |
+
+Not checked yet: `/parts` inside Local Studio on a local model (1.7B to 31B), and live physical enclosure prints sized from `gantrel-parts match-pcb`.
 
 ### Printer packs
 

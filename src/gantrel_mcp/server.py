@@ -36,8 +36,9 @@ SNAPSHOT_MAX = 8 * 1024 * 1024
 # refused before the printer is touched; the rest of the call is kept for connecting and reading back.
 SLICE_S = 45.0
 UPLOAD_SEND_S = 35.0
-# gantrel-solid build or measure longer than SOLID_S is stopped the same way.
+# gantrel-solid and gantrel-parts calls longer than SUBPROC_S are stopped the same way.
 SOLID_S = 50.0
+PARTS_S = 50.0
 GOALS = ("quality", "balanced", "speed")
 
 INSTRUCTIONS = """Gantrel: plan, slice, upload and watch 3D prints on the person's paired printers.
@@ -109,6 +110,29 @@ def solid(*args: str) -> dict:
         raise PrinterError(f"gantrel-solid {args[0]} printed no result (exit {code})", err.strip()[-300:])
     if code == 2:
         raise Refused(data.get("error", "gantrel-solid refused"))
+    return data
+
+
+def parts(*args: str) -> dict:
+    """Run gantrel-parts in this Python and return its JSON line. Never touches a printer or downloads files."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("LOCAL_STUDIO_ASK")}
+    try:
+        code, out, err = slicing.run_slicer([sys.executable, "-m", "gantrel_parts", *args], PARTS_S, env=env)
+    except subprocess.TimeoutExpired:
+        raise Refused(
+            f"gantrel-parts {args[0]} took longer than {PARTS_S:.0f} s, so Gantrel stopped it",
+            f"Run gantrel-parts {args[0]} in a terminal, where the MCP time limit does not apply",
+        ) from None
+    try:
+        data = json.loads(out.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        data = None
+    if not isinstance(data, dict):
+        raise PrinterError(f"gantrel-parts {args[0]} printed no result (exit {code})", err.strip()[-300:])
+    if code == 2:
+        raise Refused(data.get("error", "gantrel-parts refused"))
+    if code != 0 and args[0] != "doctor":
+        raise PrinterError(data.get("error", f"gantrel-parts {args[0]} failed (exit {code})"))
     return data
 
 
@@ -320,6 +344,116 @@ def build() -> MCPServer:
         r = solid("measure", str(files.checked(path, "model")))
         r["next"] = ("Every size_mm value must be within 0.1 mm of the asked size; if one is not, fix the design"
                      if r.get("ok") else "Tell the person the error")
+        return dumps(r)
+
+    # ------------------------------------------------------------ KiCad 3D parts: offline cache, never touches a printer
+
+    @tool(READ)
+    def parts_doctor() -> str:
+        """Check the local KiCad 3D electronics catalog cache (codepawl/kicad-3d-glb, CC-BY-SA-4.0). Read-only, offline."""
+        r = parts("doctor", "--json")
+        r["next"] = (
+            "Catalog ready: use parts_search, parts_show or parts_match_pcb"
+            if r.get("ok")
+            else "Ask the person to run `gantrel-parts fetch --yes` to download the pinned catalog metadata"
+        )
+        return dumps(r)
+
+    @tool(READ)
+    def parts_search(
+        query: str = "",
+        kind: str | None = None,
+        category: str | None = None,
+        package: str | None = None,
+        max_x_mm: float | None = None,
+        max_y_mm: float | None = None,
+        max_z_mm: float | None = None,
+        limit: int = 20,
+    ) -> str:
+        """Search the cached 1,449-part KiCad 3D electronics library offline (USB-C, RJ45, RF modules, switches, displays, ICs)."""
+        argv = ["search", f"--limit={limit}", "--json"]
+        for flag, val in (
+            ("--kind", kind),
+            ("--category", category),
+            ("--package", package),
+            ("--max-x", max_x_mm),
+            ("--max-y", max_y_mm),
+            ("--max-z", max_z_mm),
+        ):
+            if val is not None:
+                argv.append(f"{flag}={val}")
+        argv.extend(["--", query])
+        r = parts(*argv)
+        r["next"] = "Call parts_show <id> for exact DFM panel cutout, keepout envelope and SolidCraft citation"
+        return dumps(r)
+
+    @tool(READ)
+    def parts_show(
+        part_id: str,
+        process: str = "fdm",
+        fit: str = "clearance",
+        clearance_mm: float | None = None,
+    ) -> str:
+        """Exact dimensions (mm), Z-up CAD keepout, DFM panel cutout and CC-BY-SA-4.0 citation for one KiCad 3D part."""
+        argv = ["show", f"--process={process}", f"--fit={fit}", "--json"]
+        if clearance_mm is not None:
+            argv.append(f"--clearance={clearance_mm}")
+        argv.extend(["--", part_id])
+        r = parts(*argv)
+        r["next"] = "Copy cutout.citation into your SolidCraft design sources; use parts_place to preview in Gantrel Studio"
+        return dumps(r)
+
+    @tool(READ)
+    def parts_match_pcb(path: str, process: str = "fdm", fit: str = "clearance") -> str:
+        """Match a .kicad_pcb file's footprints and 3D models to exact KiCad 3D parts, heights and panel cutouts."""
+        pcb_file = files.checked(path, "pcb")
+        r = parts("match-pcb", f"--process={process}", f"--fit={fit}", "--", str(pcb_file))
+        r["next"] = (
+            "Use recommended_min_internal_height_mm and each connector's cutout when sizing the enclosure; "
+            "stage parts in Gantrel Studio with parts_place or `gantrel-parts place-pcb`"
+        )
+        return dumps(r)
+
+    @tool(WRITE)
+    def parts_place(
+        part_id: str,
+        job: str = "solid-job",
+        x_mm: float = 0.0,
+        y_mm: float = 0.0,
+        z_mm: float = 0.0,
+        rz_deg: float = 0.0,
+        flip_x: bool = False,
+        label: str | None = None,
+        tier: str = "engine",
+    ) -> str:
+        """Stage a KiCad 3D component in <job>/components.json so Gantrel Studio renders it in 3D alongside the part."""
+        argv = [
+            "place",
+            f"--job={job}",
+            f"--x={x_mm}",
+            f"--y={y_mm}",
+            f"--z={z_mm}",
+            f"--rz={rz_deg}",
+            f"--tier={tier}",
+        ]
+        if flip_x:
+            argv.append("--flip-x")
+        if label is not None:
+            argv.append(f"--label={label}")
+        argv.extend(["--", part_id])
+        r = parts(*argv)
+        r["next"] = (
+            "Open Gantrel Studio (`gantrel-studio --job <job> --detach`) to inspect the 3D overlay"
+            if r.get("glb_cached")
+            else f"Ask the person to fetch the GLB first: {r.get('fetch_hint')}"
+        )
+        return dumps(r)
+
+    @tool(WRITE)
+    def parts_unplace(target: str, job: str = "solid-job") -> str:
+        """Remove a staged electronic component (by label or part id) from <job>/components.json."""
+        r = parts("unplace", f"--job={job}", "--", target)
+        r["next"] = "Gantrel Studio reloads automatically when components.json changes"
         return dumps(r)
 
     # ------------------------------------------------------------ start and resume: the person decides

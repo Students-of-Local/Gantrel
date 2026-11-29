@@ -32,11 +32,17 @@ anything else.
 | `print_resume` | `printer` | Asks the person to resume a paused print Gantrel uploaded, on a Local Studio card. |
 | `solid_build` | `design`, `job` | Builds a SolidCraft design (a JSON file of modeling commands) into `<job>/build/` (STEP, STL, 3MF) and runs the print checks, as `gantrel-solid build` does. `job` must be inside the working folder. Stopped and refused after 50 s. Contacts no printer. |
 | `solid_measure` | `path` | Bounding box size in mm and volume of a STEP, STL or 3MF. Read-only. |
+| `parts_doctor` | none | Checks the local KiCad 3D electronics catalog cache (`codepawl/kicad-3d-glb`, CC-BY-SA-4.0). Read-only, offline. |
+| `parts_search` | `query`, `kind`, `category`, `package`, `max_x_mm`, `max_y_mm`, `max_z_mm`, `limit` | Searches the cached 1,449-part KiCad 3D library offline. Read-only. |
+| `parts_show` | `part_id`, `process`, `fit`, `clearance_mm` | Exact part dimensions (mm), Z-up CAD keepout, DFM panel cutout, and CC-BY-SA-4.0 SolidCraft citation. Read-only. |
+| `parts_match_pcb` | `path`, `process`, `fit` | Matches a `.kicad_pcb` file's footprints and `(model ...)` entries to KiCad 3D parts, heights, and connector cutouts. Read-only. |
+| `parts_place` | `part_id`, `job`, `x_mm`, `y_mm`, `z_mm`, `rz_deg`, `flip_x`, `label`, `tier` | Stages a KiCad 3D component in `<job>/components.json` for live 3D overlay in Gantrel Studio. Never downloads files or touches a printer. |
+| `parts_unplace` | `target`, `job` | Removes a staged component (by label or part id) from `<job>/components.json`. |
 
 File arguments (`path`, `model_path`, `design`) must name an existing regular file whose real location, after
 following links, is inside the person's home folder or the server's working folder (never `/` itself).
 A link inside home that points outside it is refused. Models are capped at 200 MB, sliced files at
-500 MB, SolidCraft designs at 1 MB.
+500 MB, KiCad PCBs at 32 MB, SolidCraft designs at 1 MB.
 
 ## How a print starts
 

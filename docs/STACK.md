@@ -11,7 +11,8 @@ Most of this is planned. three.js is in use now, in Gantrel Studio, and SolidCra
 | 2 | OpenCascade (OCP wheels) | LGPL-2.1 | Used unmodified as a library. |
 | 2, 9 | [bubblewrap](https://github.com/containers/bubblewrap) | LGPL-2.0+ | Sandbox on Linux for model-written scripts and agent-written adapters. macOS uses sandbox-exec. |
 | 2 | [SolidCraft](https://github.com/tangency-labs/solidcraft) | MIT OR Apache-2.0 (its name, logo and UI kit under LICENSE-BRAND) | In use: `gantrel-solid` runs the pinned v0.50.0 `solidcraft-cli` headless as a separate program, unmodified, to build designs into STEP, STL and 3MF ([SOLIDCRAFT.md](SOLIDCRAFT.md)). Gantrel ships none of its branding. |
-| 3 | [three.js](https://github.com/mrdoob/three.js) | MIT | 3D viewer. In use: Gantrel Studio vendors r170 unmodified in `src/gantrel_studio/web/vendor/three/`. |
+| 3 | [three.js](https://github.com/mrdoob/three.js) | MIT | 3D viewer. In use: Gantrel Studio vendors r170 unmodified in `src/gantrel_studio/web/vendor/three/` and pairs it with a first-party plain glTF 2.0 binary loader (`glb.js`) for electronic component overlays. |
+| 3 | [codepawl/kicad-3d-glb](https://huggingface.co/datasets/codepawl/kicad-3d-glb) | CC-BY-SA-4.0 (KiCad `kicad-packages3D`) + CC0 ambientCG micro-PBR maps | In use (on-demand user cache, never vendored): `gantrel-parts` pins commit `a0781948aa2016bf76cd04011dc1f7f6950d7b6a` and downloads `metadata.jsonl` and component GLBs into `~/.local/share/gantrel/kicad-3d/` only with `--yes` ([PARTS.md](PARTS.md)). |
 | 3 | occt-import-js | LGPL-2.1 | Opens STEP files in the viewer, unmodified. |
 | 3, 4, 13 | [trimesh](https://github.com/mikedh/trimesh) | MIT | Mesh import, checks and export. |
 | 4 | [OrcaSlicer](https://github.com/SoftFever/OrcaSlicer), [PrusaSlicer](https://github.com/prusa3d/PrusaSlicer), [Creality Print](https://github.com/CrealityOfficial/CrealityPrint) | AGPL-3.0 | Slicing from the command line. Run as separate programs, not linked or modified. |
@@ -31,6 +32,8 @@ Most of this is planned. three.js is in use now, in Gantrel Studio, and SolidCra
 Gantrel links only to MIT, Apache, BSD and LGPL libraries. GPL and AGPL programs run as separate processes or services that Gantrel talks to over a command line or network API, unmodified. Before any of that changes, check the license again and record the decision here.
 
 Decision, 2026-11-23 (Claude, for the MCP server): `mcp` (MIT) pulls in `typing-extensions`, which is PSF-2.0, and a few MIT-0 packages. Both are permissive licenses like BSD, with no copyleft, so they are allowed as linked dependencies. The full list is in `pyproject.toml`.
+
+Decision, 2026-11-29 (for `gantrel-parts`): `codepawl/kicad-3d-glb` carries CC-BY-SA-4.0 (ShareAlike) from KiCad's `kicad-packages3D`. Gantrel ships zero CC-BY-SA files in this MIT repository; `gantrel-parts` stores only the pinned commit and SHA-256 in MIT code, downloads assets into the user's local data cache only with `--yes`, and writes `LICENSES.md` with full KiCad/ambientCG/CodePawl attribution alongside cached files.
 
 ## After v0
 

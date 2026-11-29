@@ -54,6 +54,7 @@ All JSON unless noted. Every `/api/*` path needs the token.
 | `GET /api/state` | The job: request, recipe, schema, current params, status, check, part (`url`, `size_mm`, `faces`), `building`, `error` and `version`. |
 | `GET /api/events` | Server-Sent Events. An `event: state` message at connect and each time `version` changes, and a keepalive comment every 15 s. |
 | `GET /api/part.stl`, `GET /api/preview.png` | The built part and its preview. |
+| `GET /api/component/<tier>/<part_id>.glb` | Cached plain-glTF (`engine` or `collision`) electronic component GLB referenced by `<job>/components.json` ([PARTS.md](PARTS.md)). |
 | `POST /api/params` | `{"params": {"size": 60}}`: check, `stone set`, then `stone build`. Answers 202 at once; watch the events. |
 | `POST /api/reset` | `stone set --reset`, then build. |
 | `GET /api/export/part.stl`, `GET /api/export/part.3mf` | Downloads named after the recipe. The 3MF is written from the STL in millimeters. |
@@ -61,4 +62,4 @@ All JSON unless noted. Every `/api/*` path needs the token.
 
 Builds run one at a time. Settings sent while a build runs are merged, and at most one more build follows with the latest values. When stone exits with an error, `error` holds the last 20 lines of its output. A part that built but fails a print check is not an error: `check` carries the failed check and its advice, and the page shows which one.
 
-The studio watches `brief.md`, `status.json`, `plan.json`, `build/params.json`, `build/check.json` and `build/part.stl` every 250 ms, so a change made from chat shows up on the page without a reload.
+The studio watches `brief.md`, `status.json`, `plan.json`, `components.json`, `build/params.json`, `build/check.json` and `build/part.stl` every 250 ms, so a change made from chat shows up on the page without a reload.
