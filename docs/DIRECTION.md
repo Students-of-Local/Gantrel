@@ -48,4 +48,9 @@ And in the next message:
 - No claim without a passing test ([TESTING.md](../TESTING.md)); [SUPPORTED.md](../SUPPORTED.md) says only what is proven.
 - A fault the owner reports gets a check that fails on it before the fix merges.
 
+### 6. Full-spectrum engineering expansion and primary references (2026-11-28)
+
+- Beyond 3D printing, Gantrel expands across electrical engineering (Backplane, KiCad, SPICE, EMC), computer science and embedded firmware, chip design and open silicon (RTL, Verilator, Yosys, cocotb, OpenROAD/LibreLane, Tiny Tapeout), product and mechanical design, and related engineering domains ([ENGINEERING-EXPANSION.md](ENGINEERING-EXPANSION.md)).
+- Research and primary references stay mandatory across every domain: cite real datasheets, standards, PDK rules, fab capability tables, and reference designs rather than guessing specifications.
+
 Progress is tracked in the "Direction" issue on this repository.
