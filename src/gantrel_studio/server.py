@@ -238,15 +238,14 @@ class Studio:
         schema = (info or {}).get("params") or []
         status = read_json(self.job / "status.json")
         part = self.part_info()
-        components, attribution, comp_error = self._components.state()
+        components, attribution, comp_error, comp_exists = self._components.state()
         return {
             "job": str(self.job),
             "exists": (
                 (self.job / "brief.md").is_file()
                 or (self.job / "status.json").is_file()
                 or part is not None
-                or bool(components)
-                or bool(comp_error)
+                or comp_exists
             ),
             "request": self.request_text(),
             "recipe": recipe,

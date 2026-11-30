@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import builtins
 import hashlib
 import json
 import os
@@ -86,13 +87,8 @@ def test_studio_component_cache_encoding_watch_and_race_safety(tmp_path, monkeyp
     job = work / "demo-job"
     job.mkdir()
     pid = row["id"]
-    manifest.place_part("demo-job", pid, x_mm=5.0, y_mm=-3.0, z_mm=2.4, rz_deg=90.0, label="J1")
 
-    # Symlinked non-component watched file (brief.md) still bumps version when target changes.
-    ext_brief = tmp_path / "ext_brief.md"
-    ext_brief.write_text("v1\n")
-    (job / "brief.md").symlink_to(ext_brief)
-
+    # Absent components.json short-circuits cleanly without calling resolve_manifest.
     calls = {"resolve": 0}
     real_resolve = manifest.resolve_manifest
 
@@ -101,6 +97,13 @@ def test_studio_component_cache_encoding_watch_and_race_safety(tmp_path, monkeyp
         return real_resolve(*args, **kwargs)
 
     monkeypatch.setattr(manifest, "resolve_manifest", counting_resolve)
+    store_empty = compstore.ComponentStore(job)
+    assert store_empty.state() == ([], None, None, False) and calls["resolve"] == 0
+
+    manifest.place_part("demo-job", pid, x_mm=5.0, y_mm=-3.0, z_mm=2.4, rz_deg=90.0, label="J1")
+    ext_brief = tmp_path / "ext_brief.md"
+    ext_brief.write_text("v1\n")
+    (job / "brief.md").symlink_to(ext_brief)
 
     with start(job) as srv:
         c = Client(srv)
@@ -121,10 +124,11 @@ def test_studio_component_cache_encoding_watch_and_race_safety(tmp_path, monkeyp
             assert c.json("GET", "/api/state")[0] == 200
         assert calls["resolve"] == before_calls
 
-        # Disallowed tier, unknown id, and traversal return 404.
+        # Disallowed tier, unknown id, .glb traversal, and multi-segment paths return 404.
         assert c.request("GET", "/api/component/web/Connector_USB__USB%2BC_Demo.glb")[0] == 404
         assert c.request("GET", "/api/component/engine/No_Such_Part.glb")[0] == 404
-        assert c.request("GET", "/api/component/../metadata.jsonl")[0] == 404
+        assert c.request("GET", "/api/component/engine/..%2Fmetadata.glb")[0] == 404
+        assert c.request("GET", "/api/component/engine/a/b.glb")[0] == 404
 
         # Wait for _watch() to bump version on components.json BEFORE recording v_before_fetch for the GLB watch check.
         v_before_place = state["version"]
@@ -158,15 +162,33 @@ def test_studio_component_cache_encoding_watch_and_race_safety(tmp_path, monkeyp
         ext_brief.write_text("v2 longer content\n")
         deadline = time.monotonic() + 3.0
         while time.monotonic() < deadline:
-            if c.json("GET", "/api/state")[1]["version"] > v_brief:
+            _, st_b = c.json("GET", "/api/state")
+            if st_b["version"] > v_brief:
                 break
             time.sleep(0.05)
         else:
             pytest.fail("studio watcher missed update through symlinked brief.md")
 
-    # Concurrent write during resolve_manifest must NOT poison ComponentStore's cache.
+        # Deleting components.json while Studio runs bumps version, empties components, and returns 404 on GLB.
+        v_del = st_b["version"]
+        (job / "components.json").unlink()
+        deadline = time.monotonic() + 3.0
+        while time.monotonic() < deadline:
+            _, st_del = c.json("GET", "/api/state")
+            if st_del["version"] > v_del and st_del["components"] == []:
+                break
+            time.sleep(0.05)
+        else:
+            pytest.fail("studio watcher did not observe deleted components.json")
+        assert c.request("GET", "/api/component/engine/Connector_USB__USB%2BC_Demo.glb")[0] == 404
+
+    # Warmed store: concurrent write during resolve_manifest must NOT poison ComponentStore's cache.
+    manifest.place_part("demo-job", pid, label="J1_col", tier="collision")
     col_path.unlink()
     store = compstore.ComponentStore(job)
+    assert store.state()[0][0]["status"] == "not_fetched"
+    assert store.state()[0][0]["status"] == "not_fetched"  # now warmed with _known_watched populated
+
     injected = {"done": False}
 
     def racing_resolve(*args, **kwargs):
@@ -177,40 +199,76 @@ def test_studio_component_cache_encoding_watch_and_race_safety(tmp_path, monkeyp
         return res
 
     monkeypatch.setattr(manifest, "resolve_manifest", racing_resolve)
-    first_comps, _, _ = store.state()
-    assert {x["label"]: x for x in first_comps}["J1_col"]["status"] == "not_fetched"
-    second_comps, _, _ = store.state()
-    assert {x["label"]: x for x in second_comps}["J1_col"]["status"] == "cached"
+    # Trigger a re-resolve by rewriting components.json while col_path arrives mid-resolve.
+    (job / "components.json").write_text((job / "components.json").read_text() + " ")
+    first_comps, _, _, _ = store.state()
+    assert first_comps[0]["status"] == "not_fetched"
+    second_comps, _, _, _ = store.state()
+    assert second_comps[0]["status"] == "cached"
 
 
-def test_read_verified_glb_and_refusals(tmp_path, monkeypatch, parts_cache):
+def test_read_verified_glb_windows_fallback_empty_manifest_and_refusals(tmp_path, monkeypatch, parts_cache):
     cache, row, _ = parts_cache
     job = tmp_path / "job"
     job.mkdir()
 
-    # Direct read_verified_glb checks: binary 0x1A/CRLF intact, fstat mismatch -> None, symlink/FIFO -> None.
+    # Direct read_verified_glb checks: binary 0x1A/CRLF intact, fstat mismatch -> None, symlink/FIFO -> None,
+    # and Windows-style fallback when os.O_NOFOLLOW is absent refuses symlinks both with and without expected_sig.
     raw_bin = b"glTF\x1a\r\n\x00payload"
     f = tmp_path / "sample.glb"
     f.write_bytes(raw_bin)
     sig = compstore.lstat_sig(f)
     assert sig is not None and compstore.read_verified_glb(f, sig) == raw_bin
-    f.write_bytes(b"changed-size-bytes!")
-    assert compstore.read_verified_glb(f, sig) is None
     sym = tmp_path / "sym.glb"
     sym.symlink_to(f)
     assert compstore.read_verified_glb(sym) is None
+    with monkeypatch.context() as mp:
+        mp.delattr(os, "O_NOFOLLOW", raising=False)
+        assert compstore.read_verified_glb(f, sig) == raw_bin
+        assert compstore.read_verified_glb(sym) is None
+        assert compstore.read_verified_glb(sym, sig) is None
+    f.write_bytes(b"changed-size-bytes!")
+    assert compstore.read_verified_glb(f, sig) is None
     if hasattr(os, "mkfifo"):
         fifo = tmp_path / "pipe.glb"
         os.mkfifo(fifo)
         assert compstore.read_verified_glb(fifo) is None
 
-    # Symlink components.json refused with no leak; symlink swap preserving mtime/size still bumps version.
+    # Valid empty components.json reports exists=True.
+    (job / "components.json").write_text(json.dumps({"components": []}))
+    with start(job) as srv:
+        _, st_empty = Client(srv).json("GET", "/api/state")
+        assert st_empty["exists"] is True and st_empty["components"] == [] and st_empty["components_error"] is None
+
+    # Import failure in gantrel_parts surfaces components_error without crashing Studio.__init__ or _watch().
+    real_import = builtins.__import__
+
+    def failing_import(name, *args, **kwargs):
+        if name == "gantrel_parts" or name.startswith("gantrel_parts."):
+            raise ImportError("simulated broken gantrel_parts")
+        return real_import(name, *args, **kwargs)
+
+    with monkeypatch.context() as mp:
+        mp.setattr(builtins, "__import__", failing_import)
+        with start(job) as srv:
+            _, st_imp = Client(srv).json("GET", "/api/state")
+            assert st_imp["exists"] is True and "gantrel_parts unavailable" in (st_imp["components_error"] or "")
+
+    # Symlink and FIFO components.json refused with no leak; symlink swap preserving mtime/size still bumps version.
     outside = tmp_path / "outside.json"
     outside.write_text(json.dumps({"attribution": "LEAK", "components": [{"id": row["id"], "tier": "engine"}]}))
+    (job / "components.json").unlink()
     (job / "components.json").symlink_to(outside)
     with start(job) as srv:
         _, st = Client(srv).json("GET", "/api/state")
         assert st["exists"] is True and st["components"] == [] and st["components_attribution"] is None and st["components_error"]
+
+    if hasattr(os, "mkfifo"):
+        (job / "components.json").unlink()
+        os.mkfifo(job / "components.json")
+        with start(job) as srv:
+            _, st_fifo_c = Client(srv).json("GET", "/api/state")
+            assert st_fifo_c["exists"] is True and "non-regular" in (st_fifo_c["components_error"] or "")
 
     (job / "components.json").unlink()
     (job / "components.json").write_text(json.dumps({"components": [{"label": "J1", "id": row["id"], "tier": "engine"}]}))
