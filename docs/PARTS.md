@@ -1,0 +1,52 @@
+# KiCad 3D electronics parts library
+
+`gantrel-parts` integrates the pinned [codepawl/kicad-3d-glb](https://huggingface.co/datasets/codepawl/kicad-3d-glb)
+dataset (1,449 real-world electronic components converted from KiCad's official `kicad-packages3D`
+library into GLB at 1:1 mm-to-m scale with micro-PBR textures) for offline dimension lookup, DFM
+cutout/keepout calculation, `.kicad_pcb` footprint matching, and live 3D overlays in Gantrel Studio.
+
+Pinned revision: `a0781948aa2016bf76cd04011dc1f7f6950d7b6a` (`metadata.jsonl`: 1,763,022 bytes,
+SHA256 `3943fe56ad80a88e7e3f4bb4a9bff14fdd7f57ab9e052c48241ff537614d5905`; upstream KiCad
+`kicad-packages3D` commit `706ebf838bc436fbfd8ff19ad9da44e89574bc11`).
+
+## License boundary
+
+The dataset is licensed under **CC-BY-SA-4.0** (KiCad 3D Model Library, KiCad Librarians and
+contributors, CC BY-SA 4.0; CC0 micro-PBR maps from ambientCG; packed by CodePawl). To keep
+Gantrel's repository 100% MIT-licensed, Gantrel never vendors `metadata.jsonl` or any `.glb` files.
+Everything is downloaded on demand with explicit `--yes` confirmation into
+`~/.local/share/gantrel/kicad-3d/<revision>/` (or `$GANTREL_PARTS_HOME/<revision>/`) with a local `LICENSES.md`
+attribution file.
+
+## Commands
+
+- `gantrel-parts doctor [--json]`: checks local cache state and SHA256 without touching the network.
+- `gantrel-parts fetch --yes`: downloads and SHA256-verifies `metadata.jsonl` (1,449 parts).
+- `gantrel-parts fetch --yes --id <id> [--tier engine|web|collision]`: downloads one GLB, checks
+  exact byte length and glTF 2.0 binary header + `POSITION` bounds. Without `--yes`, exits 2 and
+  downloads nothing.
+- `gantrel-parts search [query] [--kind ...] [--category ...] [--package ...] [--max-x ...] [--max-y ...] [--max-z ...] [--limit 20] [--json]`:
+  offline ranked search with explicit axis mapping (`size_mm` is glTF Y-up `[width_x, height_y, depth_z]`;
+  `cad_zup_mm` is Z-up CAD `[X=width, Y=depth, Z=height]`).
+- `gantrel-parts show <id> [--process fdm|sla|cnc] [--fit snug|clearance|loose] [--clearance MM] [--json]`:
+  exact dimensions, panel cutout (`[W+2c, H+2c]`), Z-up CAD keepout (`[W+2c, D+2c, H+c]`), and a
+  ready-to-paste CC-BY-SA-4.0 citation for SolidCraft `design.json` `"sources"`.
+- `gantrel-parts match-pcb <board.kicad_pcb> [--process fdm|sla|cnc] [--fit ...]`: parses `.kicad_pcb`
+  footprints and `(model ...)` entries, converts KiCad Y-down coordinates into right-handed Z-up CAD
+  millimeters, computes top/bottom component heights and minimum internal enclosure height, and
+  outputs connector panel cutouts.
+- `gantrel-parts place <id> --job <dir> [--x 0 --y 0 --z 0 --rz 0 --flip-x --label J1 --tier engine|collision]`,
+  `gantrel-parts place-pcb <board.kicad_pcb> --job <dir> [--z 0 --append]`, `placed`, and `unplace [<target> | --all]`: stage
+  or remove electronic parts in `<job>/components.json` for live 3D inspection in Gantrel Studio.
+
+## Gantrel Studio 3D overlay
+
+Gantrel Studio watches `<job>/components.json`, serves only verified cached `engine` or `collision`
+GLB files (plain glTF 2.0, zero external decoders) under `/api/component/<tier>/<part_id>.glb` behind its
+launch token and Host gate, and renders them in Three.js at exact 1:1 millimeter scale (`scale(1000)` +
+Y-up to Z-up rotation, flipped for `B.Cu` parts under `R_z(rz) @ R_x(180)`).
+
+## MCP tools
+
+`gantrel-mcp` exposes `parts_doctor`, `parts_search`, `parts_show`, `parts_match_pcb`,
+`parts_place`, and `parts_unplace`. None download files over the network or touch a printer.
