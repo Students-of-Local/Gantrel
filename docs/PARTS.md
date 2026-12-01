@@ -101,10 +101,13 @@ ports joined by a cable or by a board's own pass-through (`buses` in the library
 when:
 
 - a connection is `no`, or one port takes two plugs
+- an I2C bus has no board to control it
 - no address is free for every I2C device on a bus, or a pinned address isn't one the board can take
 - nothing supplies a power rail, two boards supply it, or a sink can't take the source's voltage
 - the boards' known current is more than the supply gives
 - the enclosure file is missing
 
-A level shifter or loose wiring is a warning. A board that doesn't publish its current is a note: the
-budget leaves it out. It exits 0 when the product passes, 1 when it fails, and 2 for a malformed file.
+A level shifter, loose wiring or a pinned address that couldn't be checked is a warning. A board that
+doesn't publish its current or I2C address is a note: that check leaves it out. Each bus finding starts
+"bus N:" and carries `bus` in `--json`; each bus is budgeted alone, so a note says when one supply feeds
+several. It exits 0 when the product passes, 1 when it fails, and 2 for a malformed file.

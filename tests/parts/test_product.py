@@ -8,9 +8,11 @@ from pathlib import Path
 
 import pytest
 
+import time
+
 from gantrel_parts import catalog, cli, devices, product
 
-from test_devices import SEED, _lib
+from test_devices import SEED, _dev, _lib
 
 
 def _prod(devs: dict, conns: list[tuple[str, str]], **extra) -> dict:
@@ -26,6 +28,10 @@ def _errors(r: dict) -> list[str]:
     return [f["text"] for f in r["findings"] if f["level"] == "error"]
 
 
+def _said(r: dict, level: str) -> list[str]:
+    return [f["text"] for f in r["findings"] if f["level"] == level]
+
+
 WEATHER = _prod({"mcu": "adafruit-4900", "th": "adafruit-4885", "oled": "adafruit-4440"},
                 [("mcu:qt", "th:qt1"), ("th:qt2", "oled:qt1")])
 
@@ -37,8 +43,8 @@ def test_01_weather_station_passes():
     assert bus["ports"] == ["mcu:qt", "oled:qt1", "oled:qt2", "th:qt1", "th:qt2"]
     assert bus["i2c"] == {"oled": "0x3C", "th": "0x44"}
     assert bus["power"] == {"3V3": {"source": "mcu", "v": 3.3, "draw_ma": 20, "max_ma": 500}}
-    assert r["findings"] == [{"level": "note", "text": "bus 1: th does not publish its current; the 3V3 budget "
-                                                       "leaves it out"}]
+    assert r["findings"] == [{"level": "note", "bus": 1, "text": "bus 1: th does not publish its current; the 3V3 "
+                                                                 "budget leaves it out"}]
     assert [c["via"] for c in r["connections"]] == ["adafruit-4210", "adafruit-4210"]
 
 
@@ -100,7 +106,7 @@ def test_10_an_unconnected_device_is_a_warning():
     p = copy.deepcopy(WEATHER)
     p["devices"]["spare"] = "adafruit-3317"
     r = _check(p)
-    assert r["result"] == "pass" and {"level": "warn", "text": "spare is not connected"} in r["findings"]
+    assert r["result"] == "pass" and "spare is not connected" in _said(r, "warn")
 
 
 def test_11_a_connection_compat_refuses():
@@ -112,7 +118,8 @@ def test_11_a_connection_compat_refuses():
 def test_12_a_level_shifter_is_a_warning():
     r = _check(_prod({"mcu": "adafruit-4900", "l5": "logic5"}, [("mcu:qt", "l5:qt")]), _lib())
     assert r["result"] == "pass"
-    assert {"level": "warn", "text": "mcu:qt to l5:qt needs: level shifter"} in r["findings"]
+    assert "mcu:qt to l5:qt needs: level shifter" in _said(r, "warn")
+    assert "bus 1: l5 does not publish its I2C address; the address check leaves it out" in _said(r, "note")
 
 
 @pytest.mark.parametrize("edit, msg", [
@@ -123,12 +130,15 @@ def test_12_a_level_shifter_is_a_warning():
     (lambda p: p.update(extra=1), "unknown keys ['extra']"),
     (lambda p: p["connections"].append({"a": "mcu:zz", "b": "th:qt1"}), "has no port 'zz'"),
     (lambda p: p["connections"].append({"a": "who:qt", "b": "th:qt1"}), "unknown instance 'who'"),
-    (lambda p: p.update(i2c={"th": "68"}), "i2c.th: '68' must be written 0x.."),
+    (lambda p: p.update(i2c={"th": "68"}), "i2c.th: '68' must be a 7-bit address"),
+    (lambda p: p.update(i2c={"th": "0x00"}), "i2c.th: '0x00' must be a 7-bit address"),
+    (lambda p: p["devices"].update(x=["adafruit-4885"]), "devices.x: unknown device"),
+    (lambda p: p["connections"].append({"a": "th:qt1", "b": "th:qt2"}), "connections[2]: both ends are on th"),
 ])
 def test_13_malformed_products_are_refused(edit, msg):
     p = copy.deepcopy(WEATHER)
     edit(p)
-    with pytest.raises(catalog.Refused, match=None) as e:
+    with pytest.raises(catalog.Refused) as e:
         product.validate(p, SEED)
     assert msg in str(e.value)
 
@@ -161,3 +171,68 @@ def test_16_compat_joins_two_copies_by_instance():
     assert (r["result"], r["via"]) == ("cable", "adafruit-4210")
     with pytest.raises(catalog.Refused, match="both ports are on a"):
         devices.compat(SEED, "a:qt1", "a:qt2", names={"a": "adafruit-4885"})
+
+
+def test_17_a_voltage_clash_seen_only_through_a_pass_through():
+    r = _check(_prod({"mcu": "adafruit-4900", "th": "adafruit-4885", "f": "five"},
+                     [("mcu:qt", "th:qt1"), ("th:qt2", "f:qt")]), _lib())
+    assert [c["result"] for c in r["connections"]] == ["cable", "cable"]
+    assert "bus 1: 3.3 V on 3V3 from mcu is outside f's 5 to 5 V" in _errors(r)
+
+
+def test_18_two_pins_on_one_address():
+    r = _check(_prod({"mcu": "adafruit-4900", "b1": "adafruit-2652", "b2": "adafruit-2652"},
+                     [("mcu:qt", "b1:qt1"), ("b1:qt2", "b2:qt1")], i2c={"b1": "0x77", "b2": "0x77"}))
+    assert _errors(r) == ["bus 1: no I2C address is free for every device: b1 can use 0x76, 0x77; "
+                          "b2 can use 0x76, 0x77"]
+
+
+
+def test_18b_a_device_moves_off_its_lowest_address_to_make_room():
+    lib = _lib()
+    one = copy.deepcopy(lib["devices"]["adafruit-2652"])
+    for p in one["ports"]:
+        p["i2c_addresses"] = ["0x76"]  # a fixed-address part
+    lib["devices"]["one"] = one
+    r = _check(_prod({"mcu": "adafruit-4900", "a": "adafruit-2652", "z": "one"},
+                     [("mcu:qt", "a:qt1"), ("a:qt2", "z:qt1")]), lib)
+    assert r["result"] == "pass" and r["buses"][0]["i2c"] == {"a": "0x77", "z": "0x76"}
+
+def test_19_a_pin_that_cannot_be_checked_is_a_warning():
+    r = _check(WEATHER | {"i2c": {"mcu": "0x10"}})
+    assert r["result"] == "pass"
+    assert _said(r, "warn") == ["mcu is pinned to 0x10, but it is on no I2C bus with a published address list, "
+                                "so the pin was not checked"]
+
+
+def test_20_an_i2c_bus_needs_a_board():
+    lib = _lib()
+    lib["devices"]["psu"] = _dev([{"id": "qt", "connector": "jst-sh-4-header", "pinout": "qwiic",
+                                   "power": {"signal": "3V3", "role": "source", "v": 3.3}}], "module")
+    r = _check(_prod({"psu": "psu", "th": "adafruit-4885"}, [("psu:qt", "th:qt1")]), lib)
+    assert _errors(r) == ["bus 1: no board on the I2C bus to control it (psu, th)"]
+
+
+def test_21_every_port_on_the_bus_counts():
+    lib = copy.deepcopy(SEED)
+    lib["devices"]["adafruit-4885"]["ports"][0].pop("power")  # th's rating only on qt2 now
+    lib["devices"]["adafruit-4885"]["draw_ma"] = 30
+    lib["devices"]["adafruit-4900"]["ports"][0]["power"]["max_ma"] = 40
+    r = _check(WEATHER, lib)
+    assert _errors(r) == ["bus 1: 3V3 draws 50 of 40 mA from mcu"]
+
+
+def test_22_an_impossible_fit_fails_fast():
+    opts = {f"m{i:02}": [f"0x{0x70 + k:02X}" for k in range(10)] for i in range(11)}
+    start = time.perf_counter()
+    assert product._assign(sorted(opts), opts, {}) is None
+    assert time.perf_counter() - start < 1
+
+
+def test_23_unreadable_files_are_refused(tmp_path):
+    with pytest.raises(catalog.Refused, match="cannot read it"):
+        product.load(tmp_path, SEED)
+    bad = tmp_path / "bad.json"
+    bad.write_bytes(b"\xff\xfe{")
+    with pytest.raises(catalog.Refused, match="not valid JSON"):
+        product.load(bad, SEED)
