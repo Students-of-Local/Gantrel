@@ -21,6 +21,7 @@ const ui = {
   showParts: true,
   framedOnce: false,
   loadedComponents: 0,
+  sceneUrls: new Set(),
   compFailures: new Map(),
   sentAt: 0,
 };
@@ -130,12 +131,17 @@ function paint(geometry) {
 }
 
 function sceneSphere() {
-  const box = new THREE.Box3();
-  if (mesh) box.expandByObject(mesh);
-  if (componentsGroup.visible && componentsGroup.children.length) box.expandByObject(componentsGroup);
-  if (box.isEmpty()) return null;
-  const sphere = new THREE.Sphere();
-  box.getBoundingSphere(sphere);
+  // The part keeps its tight geometry sphere, as before components existed;
+  // visible components widen it by union.
+  let sphere = mesh ? mesh.geometry.boundingSphere.clone() : null;
+  if (componentsGroup.visible && componentsGroup.children.length) {
+    const box = new THREE.Box3().setFromObject(componentsGroup);
+    if (!box.isEmpty()) {
+      const parts = box.getBoundingSphere(new THREE.Sphere());
+      sphere = sphere ? sphere.union(parts) : parts;
+    }
+  }
+  if (!sphere) return null;
   if (!Number.isFinite(sphere.radius) || sphere.radius <= 0) sphere.radius = 10;
   return sphere;
 }
@@ -280,10 +286,12 @@ function commitComponents(list, urlsNeeded, failures) {
   }
   const hadAnything = ui.framedOnce || Boolean(mesh || componentsGroup.children.length);
   componentsGroup.clear();
+  ui.sceneUrls = new Set();
   for (const c of list || []) {
     if (!c.url) continue;
     const proto = protoCache.get(c.url);
     if (!proto) continue;
+    ui.sceneUrls.add(c.url);
     const modelWrap = new THREE.Group();
     modelWrap.add(proto.clone(true));
     const holder = new THREE.Group();
@@ -653,7 +661,8 @@ function renderComponents(components, attribution, compError) {
   }
   for (const c of list) {
     const fail = c.url ? ui.compFailures.get(c.url) : null;
-    const isLoaded = Boolean(c.cached && c.url && !fail);
+    const isLoaded = Boolean(c.url && !fail && ui.sceneUrls.has(c.url));
+    const isLoading = Boolean(c.cached && c.url && !fail && !isLoaded);
     if (isLoaded) loadedCount += 1;
     const li = document.createElement("li");
     if (fail || ERROR_STATUSES.has(c.status)) li.className = "fail";
@@ -661,7 +670,13 @@ function renderComponents(components, attribution, compError) {
     tag.textContent = c.label || c.package || "Part";
     const span = document.createElement("span");
     const dims = Array.isArray(c.size_mm) && c.size_mm.length === 3 ? `${c.size_mm.map(trim).join(" × ")} mm` : "";
-    const suffix = fail ? ` (load failed: ${fail.msg})` : isLoaded ? "" : STATUS_NOTE[c.status] || " (not fetched)";
+    const suffix = fail
+      ? ` (load failed: ${fail.msg})`
+      : isLoaded
+        ? ""
+        : isLoading
+          ? " (loading)"
+          : STATUS_NOTE[c.status] || " (not fetched)";
     span.textContent = `${c.title || c.id}${dims ? ` · ${dims}` : ""}${suffix}`;
     li.append(tag, span);
     ul.append(li);
@@ -679,16 +694,21 @@ function updateTopStatus(state, checks) {
   const hasPart = Boolean(state.part);
   const hasCompErr = Boolean(state.components_error) || ui.compFailures.size > 0 || components.some((c) => ERROR_STATUSES.has(c.status));
   const hasVisual = hasRecipe || hasPart || components.length > 0 || Boolean(state.components_error);
-  const cachedCount = components.filter((c) => c.cached && c.url && !ui.compFailures.has(c.url)).length;
+  const plural = (n) => `${n} electronic part${n === 1 ? "" : "s"}`;
+  const okUrl = (c) => Boolean(c.url && !ui.compFailures.has(c.url));
+  const loadedCount = components.filter((c) => okUrl(c) && ui.sceneUrls.has(c.url)).length;
+  const loadingCount = components.filter((c) => c.cached && okUrl(c) && !ui.sceneUrls.has(c.url)).length;
+  const partsNote = loadingCount ? ` · loading ${plural(loadingCount)}` : loadedCount ? ` · ${plural(loadedCount)}` : "";
   if (!hasVisual) setStatus("No part yet", "");
   else if (state.building) setStatus("Building", "");
   else if (state.error) setStatus("Build failed", "bad");
   else if (checks.failed) setStatus(`Not ready to print · ${checks.first}${checks.failed > 1 ? ` and ${checks.failed - 1} more` : ""} failed`, "bad");
+  else if (state.check?.passed) setStatus(`Ready to print · all ${checks.total} checks pass${hasCompErr ? " · electronic parts error" : ""}`, "ok");
   else if (hasCompErr) setStatus("Electronic parts error", "bad");
-  else if (state.check?.passed) setStatus(`Ready to print · all ${checks.total} checks pass`, "ok");
-  else if (hasPart) setStatus(cachedCount ? `Part loaded · ${cachedCount} electronic part${cachedCount === 1 ? "" : "s"}` : "Part loaded", "ok");
-  else if (cachedCount) setStatus(`${cachedCount} electronic part${cachedCount === 1 ? "" : "s"} loaded`, "ok");
-  else if (components.length) setStatus(`${components.length} electronic part${components.length === 1 ? "" : "s"} not fetched`, "");
+  else if (hasPart) setStatus(`Part loaded${partsNote}`, "ok");
+  else if (loadingCount) setStatus(`Loading ${plural(loadingCount)}`, "");
+  else if (loadedCount) setStatus(`${plural(loadedCount)} loaded`, "ok");
+  else if (components.length) setStatus(`${plural(components.length)} not fetched`, "");
   else setStatus("Not built yet", "");
 }
 
