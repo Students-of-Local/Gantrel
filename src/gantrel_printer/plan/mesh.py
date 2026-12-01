@@ -8,6 +8,7 @@ throughout.
 
 from __future__ import annotations
 
+import io
 import math
 import posixpath
 import re
@@ -16,6 +17,7 @@ import zipfile
 from dataclasses import dataclass, field
 from functools import cached_property
 from pathlib import Path
+from typing import IO
 from xml.etree import ElementTree
 
 import numpy as np
@@ -257,6 +259,22 @@ def load(path: str | Path) -> Mesh:
     return mesh
 
 
+def from_bytes(data: bytes, name: str) -> Mesh:
+    """A mesh from bytes already read, by `name`'s suffix, as load reads a file: the same size cap and kinds."""
+    if len(data) > MAX_BYTES:
+        raise MeshError(f"{name} is {len(data) / 1e6:.0f} MB, over Gantrel's {MAX_BYTES // (1024 * 1024)} MB limit",
+                        "Simplify the mesh (fewer triangles) in the CAD program and export it again")
+    ext = Path(name).suffix.lower()
+    if ext == ".3mf":
+        mesh = read_3mf(io.BytesIO(data), name)
+    elif ext == ".stl":
+        mesh = read_stl(data)
+    else:
+        raise MeshError(f"{name} is not an STL or 3MF file", "Export the part as .stl or .3mf")
+    mesh.name = Path(name).name
+    return mesh
+
+
 def read_stl(data: bytes) -> Mesh:
     if len(data) > MAX_BYTES:
         raise MeshError(f"the STL is over Gantrel's {MAX_BYTES // (1024 * 1024)} MB limit")
@@ -298,19 +316,21 @@ def _read_ascii(data: bytes) -> Mesh:
     return _finish(v.reshape(-1, 3, 3), "stl-ascii")
 
 
-def read_3mf(path: Path) -> Mesh:
+def read_3mf(path: Path | IO[bytes], name: str | None = None) -> Mesh:
     """The first build item of a 3MF, with every component it is made of, in millimeters.
 
     Bambu Studio and OrcaSlicer keep each mesh in its own part (3D/Objects/object_N.model) and give the
     root model's objects only <components> that point at it (3MF Production extension, p:path). Components
     are followed with their transforms, inside the archive only, with cycles, depth, total triangles and
     total uncompressed size capped. The build item's own transform is applied too, so a part scaled in the
-    slicer keeps its size; Gantrel then chooses the orientation itself.
+    slicer keeps its size; Gantrel then chooses the orientation itself. `path` may be an open binary file;
+    `name` (default: the path's) names it in errors.
     """
+    name = Path(name).name if name else path.name
     try:
         zf = zipfile.ZipFile(path)
     except zipfile.BadZipFile:
-        raise MeshError(f"{path.name} is not a valid 3MF (not a zip archive)", "Export the part again as 3MF") from None
+        raise MeshError(f"{name} is not a valid 3MF (not a zip archive)", "Export the part again as 3MF") from None
     with zf:
         reader = _ThreeMF(zf)
         root_name = _model_part(zf)
