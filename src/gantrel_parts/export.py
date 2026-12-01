@@ -10,7 +10,7 @@ import csv
 import io
 import os
 import re
-import tempfile
+import secrets
 from pathlib import Path
 
 from . import product
@@ -96,16 +96,6 @@ def links_md(name: str, links: list[dict]) -> str:
     return "\n".join([f"# {_md_text(name)}: where to buy", "", *rows, ""])
 
 
-def _read_umask() -> int:
-    mask = os.umask(0)
-    os.umask(mask)
-    return mask
-
-
-# Read once at import, before any thread starts, so a write never briefly clears the process umask.
-MODE = 0o666 & ~_read_umask()  # the mode a plain open() gives a new file
-
-
 def _write_all(texts: dict[Path, str]) -> None:
     """Write every file to a temp file first, then rename each over its target. A failed write leaves the
     old files as they were, and a reader never sees half a file. A rename can still fail after an earlier
@@ -113,10 +103,11 @@ def _write_all(texts: dict[Path, str]) -> None:
     tmps: dict[Path, str] = {}
     try:
         for path, text in texts.items():
-            fd, tmps[path] = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+            tmps[path] = str(path.parent / f".{path.name}.{secrets.token_hex(8)}")
+            # 0666 like a plain open(): the kernel applies the umask, and the person may share this folder.
+            fd = os.open(tmps[path], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
             with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
                 f.write(text)
-            os.chmod(tmps[path], MODE)  # mkstemp makes 0600; the person may share this folder
         done: list[str] = []
         for path, tmp in tmps.items():
             try:

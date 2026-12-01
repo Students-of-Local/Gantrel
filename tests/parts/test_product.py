@@ -131,6 +131,7 @@ def test_12_a_level_shifter_is_a_warning():
     (lambda p: p.update(enclosure="a\nb"), "enclosure: must be a path relative"),
     (lambda p: p.update(enclosure="a\x7fb"), "enclosure: must be a path relative"),
     (lambda p: p.update(enclosure="a\u0085b"), "enclosure: must be a path relative"),
+    (lambda p: p.update(enclosure="a\u2028b.json"), "enclosure: must be a path relative"),
     (lambda p: p.update(extra=1), "unknown keys ['extra']"),
     (lambda p: p["connections"].append({"a": "mcu:zz", "b": "th:qt1"}), "has no port 'zz'"),
     (lambda p: p["connections"].append({"a": "who:qt", "b": "th:qt1"}), "unknown instance 'who'"),
