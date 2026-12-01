@@ -95,3 +95,40 @@ def test_case_9_docs_list_every_rule_in_order():
     listed = [line.split("`")[1] for line in section.splitlines() if line.startswith("| `")]
     assert listed == [rule.__name__ for rule in risk.RULES]
     assert len(listed) == 12
+
+
+def test_61_item_2_error_paths_and_text(capsys, tmp_path):
+    """#61 item 2: an unknown printer exits 2 with no traceback, a rule that skips is a SKIP line in the text,
+    and at_risk exits 0 as should_print does (only will_fail exits 3)."""
+    cube = str(pmesh.write_stl(tmp_path / "c.stl", shapes.cube(30)))
+    rc, out, err = run(capsys, "risk", cube, "--printer", "no-such-printer")
+    assert rc == 2 and err.startswith("ERROR:") and "no-such-printer" in err and "Traceback" not in out + err
+    rc, out, _ = run(capsys, "risk", cube, "--printer", "no-such-printer", "--json")
+    assert rc == 2 and set(json.loads(out)) == {"error", "fix", "next"}
+    assert json.loads(out)["fix"] == "Run gantrel-printer list, or pair it with gantrel-printer pair"   # its own
+    ball = str(pmesh.write_stl(tmp_path / "s.stl", shapes.sphere(10)))
+    rc, out, _ = run(capsys, "risk", ball, "--printer", "creality-k1", "--material", "ABS", "--supports", "off",
+                     "--orient", "asis")
+    assert rc == 3 and "WILL FAIL" in out.splitlines()[0]   # the ball touches the bed at a point: an island
+    skips = [line for line in out.splitlines() if line.startswith("  SKIP: ")]
+    assert {line.split()[1] for line in skips} >= {"warp", "tip_over"}
+    chamfer = str(pmesh.write_stl(tmp_path / "ch.stl", shapes.chamfer(52)))
+    rc, out, _ = run(capsys, "risk", chamfer, "--supports", "off", "--orient", "asis", "--json")
+    assert json.loads(out)["verdict"] == "at_risk" and rc == 0
+    rc, out, _ = run(capsys, "risk", chamfer, "--supports", "off", "--orient", "asis")
+    assert rc == 0 and "AT RISK" in out.splitlines()[0]
+
+
+@pytest.mark.parametrize("flag, value, named", [("--material", "UNOBTAINIUM", "UNOBTAINIUM"),
+                                                ("--brim", "-1", "brim"), ("--supports", "sideways", "sideways"),
+                                                ("--printer", "elegoo-mars-5-ultra", "resin")])
+def test_61_item_3_options_are_checked_before_the_mesh_is_read(capsys, tmp_path, flag, value, named):
+    """#61 item 3: a bad option is reported, not the file, even when the file would fail to load (and before
+    a long load of a good one)."""
+    junk = tmp_path / "junk.stl"
+    junk.write_bytes(b"solid nothing at all\n")
+    rc, out, err = run(capsys, "risk", str(junk), flag, value, "--json")
+    d = json.loads(out)
+    assert rc == 2 and named in d["error"] and "junk" not in d["error"] and "Traceback" not in out + err
+    rc, out, _ = run(capsys, "risk", str(junk), "--json")   # good options: now the file is what is wrong
+    assert rc == 2 and json.loads(out)["fix"] == "Export the part again as STL"
