@@ -37,3 +37,15 @@ jobs:
       - run: uv run --python 3.12 pytest -v -s tests/plan/test_slicer_agree.py
         env:
           GANTREL_REQUIRE_SLICER: "1"
+
+  # Slice 3a: the risk report on 600+ generated parts whose labels follow from how they are built, with a time
+  # budget and a rerun check. The score (tests/plan/corpus_floor.json) only moves when the code does.
+  corpus:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - run: uv run --python 3.12 pytest -v -s tests/plan/test_corpus.py
+        env:
+          GANTREL_CORPUS: "1"
