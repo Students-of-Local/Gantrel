@@ -549,7 +549,7 @@ def cmd_risk(args):
     """Predict whether a part will fail to print, and why. Reads a file; contacts no printer, slices nothing."""
     from .plan import mesh as pmesh, risk
     try:
-        printer = _plan_printer(args.printer or args.profile or risk.DEFAULT_PRINTER, args.material)
+        printer = _plan_printer(args.printer or risk.DEFAULT_PRINTER, args.material)
         m = pmesh.load(args.file)
         rep = risk.report(m, printer, slicing.pack_materials_family(printer) or args.material, args.supports,
                           args.brim, args.orient)
@@ -564,7 +564,9 @@ def cmd_risk(args):
                  f"{rep['brim_mm']:g} mm, orientation {rep['orientation']['mode']}: "
                  f"{rep['verdict'].replace('_', ' ').upper()} ({len(rep['fails'])} failed, "
                  f"{len(rep['warns'])} warning(s), {rep['seconds']:g} s)"]
-        out(args, rep, "\n".join(lines + _rule_lines(rep, ("fail", "warn", "skip"))), RISK_NEXT[rep["verdict"]])
+        lines += _rule_lines(rep, ("fail", "warn", "skip"))
+        lines += [f"  NOTE: {r['rule']}: {r['fix']}" for r in rep["rules"] if r["rule"] in rep["notes"]]
+        out(args, rep, "\n".join(lines), RISK_NEXT[rep["verdict"]])
     return EXIT_WILL_FAIL if rep["verdict"] == "will_fail" else 0
 
 
@@ -920,9 +922,8 @@ def parser() -> argparse.ArgumentParser:
     sp.add_argument("--goal", choices=["quality", "balanced", "speed"], help="default: the file's goal, else balanced")
     sp = add("risk", cmd_risk, "predict whether a part will fail to print, and why (no printer contact, no slicing)")
     sp.add_argument("file", metavar="MODEL", help="an STL or 3MF file")
-    who = sp.add_mutually_exclusive_group()
-    who.add_argument("--printer", help="a paired printer (default: generic-marlin-220)")
-    who.add_argument("--model", dest="profile", metavar="PROFILE", help="a profile key from: gantrel-printer profiles")
+    sp.add_argument("--printer", help="a paired printer, or a profile key from: gantrel-printer profiles "
+                                      "(default: generic-marlin-220)")
     sp.add_argument("--material", default="PLA")
     sp.add_argument("--supports", default="auto", choices=["off", "auto", "on"])
     sp.add_argument("--brim", type=float, default=0.0, metavar="MM", help="brim width in mm (default 0)")

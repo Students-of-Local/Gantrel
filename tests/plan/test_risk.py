@@ -42,7 +42,7 @@ def test_01_cube_should_print():
     assert rep["warns"] == ["small_layer"] and not rep["fails"]
     rep, r = rules(shapes.cube(30))
     assert rep["verdict"] == "should_print" and all(x["status"] == "pass" for x in r.values())
-    assert list(r) == ["closed", "fits", "floating_body", "islands", "overhang", "bridge", "bed_contact", "tip_over",
+    assert list(r) == ["closed", "fits", "printer_material", "floating_body", "islands", "overhang", "bridge", "bed_contact", "tip_over",
                        "thin_wall", "warp", "small_layer"]
 
 
@@ -70,6 +70,91 @@ def test_05_pyramid_tip_is_an_island():
     assert i["status"] == "fail" and i["values"]["count"] >= 1 and i["values"]["lowest_z_mm"] == 10
 
 
+@pytest.mark.parametrize("shape, low", [(shapes.ridge_arm, 8), (
+    lambda: shapes.boxes((0, 20, 0, 20, 0, 30), (20, 40, 0, 20, 20, 30), (25, 35, 5, 15, 10, 20)), 10)])
+def test_05_level_low_points_are_islands(shape, low):
+    # A ridge's lowest edge, or a block's flat bottom, has no single lowest vertex: the level plateau is one.
+    rep, r = rules(shape(), supports="off", orient_mode="asis")
+    i = r["islands"]
+    assert i["status"] == "fail" and i["values"]["count"] == 1 and i["values"]["lowest_z_mm"] == low
+    assert rep["verdict"] == "will_fail"
+
+
+def test_05_ridge_sides_are_not_overhangs_so_only_islands_catch_it():
+    _, r = rules(shapes.ridge_arm(), supports="off", orient_mode="asis")
+    o = r["overhang"]
+    assert o["status"] == "pass" and o["values"]["steep_mm2"] == o["values"]["droop_mm2"] == 0
+
+
+def spike_on_a_wall():
+    """A 20 x 20 x 30 column with a three-sided spike out of its x = 10 wall: the spike's tip hangs 10 mm above the
+    bed, its underside about 40 deg from vertical. Its base ring lies in the wall, so its facets' n_z x area sums
+    to zero: only the slice just above the tip shows it is solid."""
+    v, a, b, c = (0, 10, 10), (10, 8, 22), (10, 12, 22), (10, 10, 28)
+    p0, p1, p2, p3 = (10, 0, 0), (10, 20, 0), (10, 20, 30), (10, 0, 30)
+    wall = [(p0, p1, b), (p0, b, a), (p1, p2, b), (p2, c, b), (p2, p3, c), (p3, a, c), (p3, p0, a)]
+    col = shapes.boxes((10, 30, 0, 20, 0, 30)).tris
+    col = col[~(col[:, :, 0] == 10).all(axis=1)]
+
+    def out_from(tri, inside):
+        t = np.array(tri, float)
+        n = np.cross(t[1] - t[0], t[2] - t[0])
+        return t if n @ (t.mean(axis=0) - inside) > 0 else t[[0, 2, 1]]
+
+    tris = [out_from(t, (20, 10, 15)) for t in wall]
+    tris += [out_from(t, np.mean([v, a, b, c], axis=0)) for t in ((v, a, b), (v, b, c), (v, c, a))]
+    return Mesh(np.concatenate([col, np.array(tris)]), name="spike", kind="test")
+
+
+def test_05_tilted_spike_with_a_flat_ring_is_an_island():
+    rep, r = rules(spike_on_a_wall(), supports="off", orient_mode="asis")
+    assert r["closed"]["status"] == "pass" and r["overhang"]["values"]["steep_mm2"] == 0
+    assert r["islands"]["status"] == "fail" and r["islands"]["values"]["lowest_z_mm"] == 10
+
+
+def test_bed_rules_judge_each_body():
+    # A cube beside a lone pin: the pin's own 9 mm2 and its aspect decide, not the pair's combined footprint.
+    _, r = rules(shapes.boxes((0, 20, 0, 20, 0, 20), (40, 43, 0, 3, 0, 40)), orient_mode="asis")
+    assert r["bed_contact"]["status"] == "fail" and r["bed_contact"]["values"]["contact_mm2"] == pytest.approx(9)
+    assert r["bed_contact"]["values"]["bodies_on_bed"] == 2
+    assert r["tip_over"]["status"] == "fail" and r["tip_over"]["values"]["aspect"] == pytest.approx(13.33)
+
+
+def test_brim_rings_each_contact_patch():
+    # One body on two 2 x 2 feet 100 mm apart: a 1 mm brim is a ring around each foot, not the 102 mm square.
+    _, r = rules(shapes.boxes((0, 2, 0, 2, 0, 5), (100, 102, 100, 102, 0, 5), (0, 102, 0, 102, 5, 10)),
+                 orient_mode="asis", brim_mm=1)
+    b = r["bed_contact"]["values"]
+    assert b["contact_mm2"] == pytest.approx(8) and b["brim_mm2"] == pytest.approx(2 * (16 - 4))
+    assert r["bed_contact"]["status"] == "warn"
+
+
+def test_nothing_on_the_bed_skips_warp():
+    _, r = rules(shapes.sphere(10), "ABS", ENCLOSED, supports="off", orient_mode="asis")
+    assert r["warp"]["status"] == "skip" and r["tip_over"]["status"] == "skip"
+
+
+def test_printer_material_uses_check_rules():
+    rep, r = rules(shapes.cube(30), "TPU")
+    pm = r["printer_material"]
+    assert pm["status"] == "fail" and pm["values"]["checks"]["direct drive for flexible"] == "fail"
+    assert "direct drive" in pm["fix"] and rep["verdict"] == "will_fail"
+    _, r = rules(shapes.cube(30), "TPU", slicing.PRINTERS["elegoo-centauri-carbon"])
+    assert r["printer_material"]["values"]["checks"]["direct drive for flexible"] == "pass"
+
+
+def test_supports_pass_with_a_note():
+    rep, r = rules(shapes.mushroom(), supports="auto", orient_mode="asis")
+    assert r["overhang"]["status"] == "pass" and "scar" in r["overhang"]["fix"] and "overhang" in rep["notes"]
+
+
+def test_cavity_is_neither_a_body_nor_an_island():
+    _, r = rules(shapes.hollow_cube(), supports="off", orient_mode="asis")
+    assert r["closed"]["status"] == "pass"
+    assert r["floating_body"]["status"] == "pass" and r["floating_body"]["values"]["bodies"] == 1
+    assert r["islands"]["status"] == "pass" and r["islands"]["values"]["count"] == 0
+
+
 def test_06_mushroom_overhang_fails_with_supports_off():
     _, r = rules(shapes.mushroom(), supports="off", orient_mode="asis")
     assert r["overhang"]["status"] == "fail" and r["overhang"]["values"]["steep_mm2"] == 800
@@ -91,11 +176,15 @@ def test_08_chamfer_between_45_and_60_degrees_warns():
     assert o["status"] == "warn" and o["values"]["droop_mm2"] > 0 and o["values"]["steep_mm2"] == 0
 
 
-@pytest.mark.parametrize("span, status", [(30, "warn"), (60, "fail")])
+@pytest.mark.parametrize("span, status", [(15, "pass"), (30, "warn"), (60, "fail")])
 def test_09_10_bridge_span(span, status):
-    _, r = rules(shapes.arch(span), supports="off", orient_mode="asis")
+    # The ceiling between the pillars is judged by the bridge rule alone: it is not an overhang or an island.
+    rep, r = rules(shapes.arch(span), supports="off", orient_mode="asis")
     b = r["bridge"]
     assert b["status"] == status and b["values"]["longest_bridge_mm"] == pytest.approx(span, rel=0.05)
+    assert r["overhang"]["status"] == "pass" and r["overhang"]["values"]["bridged_mm2"] == pytest.approx(span * 10)
+    assert r["islands"]["status"] == "pass" and r["floating_body"]["status"] == "pass"
+    assert ("bridge" in rep["fails"]) == (status == "fail") and rep["fails"] in ([], ["bridge"])
 
 
 def test_11_sphere_on_its_pole_has_no_bed_contact():
@@ -162,7 +251,7 @@ def test_21_same_inputs_give_identical_json(capsys, tmp_path):
     assert first[0] == second[0] == 0 and without_seconds(first[1]) == without_seconds(second[1])
     d = json.loads(first[1])
     assert set(d) == {"verdict", "model", "printer", "material", "supports", "brim_mm", "orientation", "rules",
-                      "fails", "warns", "seconds", "next"}
+                      "fails", "warns", "notes", "seconds", "next"}
     assert d["printer"] == risk.DEFAULT_PRINTER and d["seconds"] >= 0
 
 
@@ -177,15 +266,20 @@ def test_22_malformed_stl_exits_2_without_a_traceback(capsys, tmp_path, data):
 
 def test_cli_text_and_exit_status(capsys, tmp_path):
     path = str(pmesh.write_stl(tmp_path / "m.stl", shapes.mushroom()))
-    rc, out, _ = run(capsys, "risk", path, "--supports", "off", "--orient", "asis", "--model", "generic-marlin-220")
+    rc, out, _ = run(capsys, "risk", path, "--supports", "off", "--orient", "asis", "--printer", "generic-marlin-220")
     assert rc == 3 and "WILL FAIL" in out.splitlines()[0]
     assert any(line.startswith("  FAIL: overhang") and "turn supports on" in line for line in out.splitlines())
     assert out.rstrip().splitlines()[-1].startswith("NEXT:")
     rc, out, _ = run(capsys, "risk", str(pmesh.write_stl(tmp_path / "c.stl", shapes.cube(30))), "--printer",
                      "generic-marlin-220")
     assert rc == 0 and "SHOULD PRINT" in out
+    rc, out, _ = run(capsys, "risk", path, "--orient", "asis")
+    assert rc == 0 and any(line.startswith("  NOTE: overhang:") and "scar" in line for line in out.splitlines())
     rc, _, err = run(capsys, "risk", path, "--material", "UNOBTAINIUM")
     assert rc == 2 and "UNOBTAINIUM" in err
+    for brim in ("-1", "1e200", "nan"):
+        rc, out, err = run(capsys, "risk", path, "--brim", brim, "--json")
+        assert rc == 2 and "brim" in err and "Traceback" not in out + err
 
 
 def test_a_million_triangles_in_budget_and_the_skip_says_why():

@@ -4,7 +4,9 @@ One mesh in one orientation on one printer with one filament. Nothing is sliced,
 and the network is never used. Every rule returns check.py's shape {rule, status, formula, values, fix}.
 The verdict is will_fail if any rule fails, at_risk if none fails and any warns, should_print otherwise; a
 skip never changes it. Supports are a setting: rules that supports cure (floating body, islands, overhang,
-bridge) fail only with supports off. A brim counts as extra bed contact and widens the base against tipping.
+bridge) fail only with supports off; with them auto or on (the same here: both put supports wherever they are
+needed) those rules pass with what supports cost and a note, listed in notes. Bed contact, tipping and warp are
+judged per body that touches the bed, and a brim adds a ring around each contact patch and widens the base.
 """
 
 from __future__ import annotations
@@ -50,7 +52,8 @@ class Part:
     settings: dict             # optimize.settings_for: first layer and line width
     supports: str
     brim_mm: float
-    contact: tuple[float, float] | None   # the bed contact's bounding rectangle, x by y, or None
+    bases: list[dict]          # _bases: each body that touches the bed
+    bridges: list[tuple[dict, list[int]]]  # orient.bridge_regions of the placed part: each bridge and its facets
 
     @property
     def held(self) -> bool:
@@ -89,11 +92,11 @@ def fits(p: Part) -> dict:
               "" if c.fits else "Scale the part down, split it, or use a bigger printer")
 
 
-def _components(faces: np.ndarray) -> np.ndarray:
-    """Per vertex, the smallest vertex id it connects to: hook each root to its smallest neighbour's root,
-    then jump pointers until every vertex points at its root, until no edge joins two roots."""
-    parent = np.arange(int(faces.max()) + 1)
-    a, b = faces.ravel(), np.roll(faces, 1, axis=1).ravel()
+def _components(n: int, a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """Per vertex of n, the smallest vertex id it connects to through the edges a[i]-b[i]: hook each root to
+    its smallest neighbour's root, then jump pointers until every vertex points at its root, until no edge
+    joins two roots."""
+    parent = np.arange(n)
     while True:
         pa, pb = parent[a], parent[b]
         if (pa == pb).all():
@@ -108,7 +111,9 @@ def _components(faces: np.ndarray) -> np.ndarray:
 
 def floating_body(p: Part) -> dict:
     t, flh = p.placed.tris, float(p.settings["first_layer_height_mm"])
-    _, comp = np.unique(_components(p.placed.faces)[p.placed.faces[:, 0]], return_inverse=True)
+    f = p.placed.faces
+    parent = _components(int(f.max()) + 1, f.ravel(), np.roll(f, 1, axis=1).ravel())
+    _, comp = np.unique(parent[f[:, 0]], return_inverse=True)
     vol = np.bincount(comp, weights=np.einsum("ij,ij->i", t[:, 0], np.cross(t[:, 1], t[:, 2])) / 6.0)
     low = np.full(len(vol), np.inf)
     np.minimum.at(low, comp, corner_z(t))
@@ -128,24 +133,60 @@ def islands(p: Part) -> dict:
     z = np.empty(int(f.max()) + 1)
     z[f.ravel()] = m.tris[:, :, 2].ravel()
     a, b = m.edges[0].T
-    below = np.full(len(z), np.inf)
-    np.minimum.at(below, a, z[b])
-    np.minimum.at(below, b, z[a])
-    # The facets around the vertex face down on balance: material is above it. A cavity's lowest point, a
-    # floor with its facets facing up, is held from below.
-    facing = np.bincount(f.ravel(), weights=np.repeat(m.normals[:, 2] * m.areas, 3), minlength=len(z))
-    isl = (z > flh) & (z < below - LOWER_MM) & (facing < 0)
-    return _cured(p, "islands", "no vertex above the first layer lower than all its neighbours, or supports on",
-                  {"count": int(isl.sum()), "lowest_z_mm": float(z[isl].min()) if isl.any() else None,
+    # A plateau: vertices joined by level edges, so a hanging ridge or flat bottom counts as one low point.
+    level = np.abs(z[a] - z[b]) <= LOWER_MM
+    _, pl = np.unique(_components(len(z), a[level], b[level]), return_inverse=True)
+    zp = np.full(pl.max() + 1, np.inf)
+    np.minimum.at(zp, pl, z)
+    out = pl[a] != pl[b]
+    below = np.full(len(zp), np.inf)
+    np.minimum.at(below, pl[a[out]], z[b[out]])
+    np.minimum.at(below, pl[b[out]], z[a[out]])
+    low = (zp > flh) & (zp < below - LOWER_MM)
+    isl = low & (_slice_above(m, z, pl, zp, low) < 0)
+    return _cured(p, "islands", "no vertex or level plateau above the first layer lower than all its neighbours "
+                                "with solid just above it, or supports on",
+                  {"count": int(isl.sum()), "lowest_z_mm": float(zp[isl].min()) if isl.any() else None,
                    "first_layer_mm": flh},
                   bool(isl.any()), True,
                   "A point hangs lower than everything around it, so its first layer prints on air: turn supports "
                   "on, turn the part, or add a cone under it")
 
 
+def _slice_above(m: Mesh, z: np.ndarray, pl: np.ndarray, zp: np.ndarray, low: np.ndarray) -> np.ndarray:
+    """Per plateau marked low, the sign of the area of the horizontal slice just above it: negative where the
+    slice is solid (a part starts there), positive where it is a cavity's floor, 0 if no facet decides.
+
+    A facet lying in the plateau adds its own signed xy area; a facet with one edge in it adds a strip that grows
+    with the height above, area x n_z / the rise of its third corner; a facet with one corner in it adds a fan
+    that grows with the square, area x n_z / the product of its other corners' rises. The first of the three
+    sums that is not zero decides, so neither the tilt nor the length of the facets can hide a point that starts
+    in mid-air."""
+    f = m.faces
+    pf = pl[f]
+    sel = low[pf].any(axis=1)
+    f, pf = f[sel], pf[sel]
+    w = (m.areas * m.normals[:, 2])[sel]
+    same = pf[:, :, None] == pf[:, None, :]           # corners i and j on one plateau
+    rise = z[f][:, None, :] - zp[pf][:, :, None]      # corner j's height above corner i's plateau
+    k = same.sum(axis=2)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        term = (w[:, None] / np.where(same, 1.0, rise).prod(axis=2) / k).ravel()
+    keep = low[pf].ravel()                            # a low plateau's other corners are all above it
+    key = (pf * 3 + 3 - k).ravel()[keep]              # order 0, 1 or 2 per plateau
+    total = np.bincount(key, weights=term[keep], minlength=3 * len(zp)).reshape(-1, 3)
+    scale = np.bincount(key, weights=np.abs(term[keep]), minlength=3 * len(zp)).reshape(-1, 3)
+    decided = np.abs(total) > 1e-9 * scale
+    first = total[np.arange(len(zp)), decided.argmax(axis=1)]
+    return np.where(decided.any(axis=1), np.sign(first), 0.0)
+
+
 def overhang(p: Part) -> dict:
     m = p.placed
     nz, off_bed = m.normals[:, 2], corner_z(m.tris, np.maximum) > orient.BED_CONTACT_MM
+    bridged = np.zeros(len(nz), bool)       # a ceiling held at both ends is the bridge rule's to judge
+    bridged[np.array([i for _, facets in p.bridges for i in facets], np.intp)] = True
+    off_bed &= ~bridged
     fail_deg = max(OVERHANG_FAIL_DEG, p.fil.max_overhang_deg)
     proj = m.areas * -nz
     steep = off_bed & (nz < -math.sin(math.radians(fail_deg)))
@@ -154,7 +195,8 @@ def overhang(p: Part) -> dict:
     return _cured(p, "overhang", f"no area past {fail_deg:g} degrees from vertical (fail) or past the "
                                  f"material's {p.fil.max_overhang_deg:g} (warn), or supports on",
                   {"max_overhang_deg": p.fil.max_overhang_deg, "fail_deg": fail_deg,
-                   "droop_mm2": droop_mm2, "steep_mm2": steep_mm2},
+                   "droop_mm2": droop_mm2, "steep_mm2": steep_mm2,
+                   "bridged_mm2": float((m.areas * -nz)[bridged].sum())},
                   steep_mm2 + droop_mm2 > 0, steep_mm2 > 0,
                   "Faces hang past what the material bridges in open air: turn supports on, or turn the part so "
                   "they face up or sideways" if steep_mm2 else
@@ -163,7 +205,7 @@ def overhang(p: Part) -> dict:
 
 
 def bridge(p: Part) -> dict:
-    worst = max((b["span_mm"] for b in p.cand.bridges), default=0.0)
+    worst = max((b["span_mm"] for b, _ in p.bridges), default=0.0)
     return _cured(p, "bridge", f"longest bridge <= {BRIDGE_WARN_MM:g} mm (warn) and <= {BRIDGE_FAIL_MM:g} mm "
                                "(fail) without supports",
                   {"longest_bridge_mm": worst, "warn_mm": BRIDGE_WARN_MM, "fail_mm": BRIDGE_FAIL_MM},
@@ -172,28 +214,30 @@ def bridge(p: Part) -> dict:
 
 
 def bed_contact(p: Part) -> dict:
-    area, b = p.cand.bed_contact_mm2, p.brim_mm
-    brim = (p.contact[0] + 2 * b) * (p.contact[1] + 2 * b) - p.contact[0] * p.contact[1] if p.contact else 0.0
+    worst = min(p.bases, key=lambda b: b["contact_mm2"] + b["brim_mm2"], default=None)
+    area, brim = (worst["contact_mm2"], worst["brim_mm2"]) if worst else (0.0, 0.0)
     total = area + brim
     st = "fail" if total < CONTACT_FAIL_MM2 else "warn" if total < CONTACT_WARN_MM2 else "pass"
-    return _r("bed_contact", st, f"bed contact + brim >= {CONTACT_FAIL_MM2:g} mm2 (fail), "
-                                 f">= {CONTACT_WARN_MM2:g} mm2 (warn)",
-              {"contact_mm2": area, "brim_mm2": brim, "total_mm2": total},
+    return _r("bed_contact", st, f"each body's bed contact + brim around each contact patch >= {CONTACT_FAIL_MM2:g} "
+                                 f"mm2 (fail), >= {CONTACT_WARN_MM2:g} mm2 (warn)",
+              {"contact_mm2": area, "brim_mm2": brim, "total_mm2": total, "bodies_on_bed": len(p.bases)},
               "" if st == "pass" else
               "Too little of the part touches the bed to hold it: turn it onto a flat face, add a brim, or add a "
               "flat base")
 
 
 def tip_over(p: Part) -> dict:
-    if not p.contact:
-        return _r("tip_over", "skip", "height / narrower side of the bed contact", {"reason": "nothing touches the "
-                  "bed, so there is no base to tip over; see bed_contact"})
-    width = min(p.contact) + 2 * p.brim_mm
-    aspect = p.cand.height_mm / max(width, 1e-9)
+    formula = (f"each body's height / (narrower side of its bed contact + 2 x brim) <= {TIP_WARN_ASPECT:g} (warn), "
+               f"<= {TIP_FAIL_ASPECT:g} (fail)")
+    if not p.bases:
+        return _r("tip_over", "skip", formula, {"reason": "nothing touches the bed, so there is no base to tip "
+                                                          "over; see bed_contact"})
+    aspect, b = max(((b["height_mm"] / max(min(b["width_mm"], b["depth_mm"]) + 2 * p.brim_mm, 1e-9), b)
+                     for b in p.bases), key=lambda x: x[0])
     st = "fail" if aspect > TIP_FAIL_ASPECT else "warn" if aspect > TIP_WARN_ASPECT else "pass"
-    return _r("tip_over", st, f"height / (narrower side of the bed contact + 2 x brim) <= {TIP_WARN_ASPECT:g} "
-                              f"(warn), <= {TIP_FAIL_ASPECT:g} (fail)",
-              {"height_mm": p.cand.height_mm, "base_mm": width, "brim_mm": p.brim_mm, "aspect": aspect},
+    return _r("tip_over", st, formula,
+              {"height_mm": b["height_mm"], "base_mm": min(b["width_mm"], b["depth_mm"]) + 2 * p.brim_mm,
+               "brim_mm": p.brim_mm, "aspect": aspect},
               "" if st == "pass" else
               "Tall and narrow on the bed, so the nozzle can knock it over: lay it down, add a brim, or add a "
               "wider base")
@@ -218,19 +262,32 @@ def thin_wall(p: Part) -> dict:
 
 
 def warp(p: Part) -> dict:
-    diag = math.hypot(*p.contact) if p.contact else 0.0
+    formula = ("longest bed contact diagonal of any body, for materials that need an enclosure; an enclosure "
+               "lowers the severity one step")
+    if not p.bases:
+        return _r("warp", "skip", formula, {"reason": "nothing touches the bed; see bed_contact"})
+    diag = max(math.hypot(b["width_mm"], b["depth_mm"]) for b in p.bases)
     values = {"needs_enclosure": p.fil.needs_enclosure, "enclosed": p.printer.enclosed, "contact_diagonal_mm": diag,
               "warn_mm": WARP_WARN_MM, "fail_mm": WARP_FAIL_MM, "shrinkage_pct": None}
     level = 0
     if p.fil.needs_enclosure:
         level = (2 if diag > WARP_FAIL_MM else 1 if diag > WARP_WARN_MM else 0) - (1 if p.printer.enclosed else 0)
     st = ("pass", "warn", "fail")[max(level, 0)]
-    return _r("warp", st, "longest bed contact diagonal, for materials that need an enclosure; an enclosure "
-                          "lowers the severity one step", values,
+    return _r("warp", st, formula, values,
               "" if st == "pass" else
-              f"{p.fil.name} shrinks as it cools and a long footprint lifts at the corners: add a brim, split the "
-              "part, " + ("keep the enclosure closed and warm" if p.printer.enclosed else
-                          "use an enclosed printer, or print it in PLA or PETG"))
+              f"{p.fil.name} shrinks as it cools and a long footprint lifts at the corners: split the part, " +
+              ("keep the enclosure closed and warm" if p.printer.enclosed else
+               "use an enclosed printer, or print it in PLA or PETG") +
+              " (a brim helps hold corners down, but this check does not count it)")
+
+
+def printer_material(p: Part) -> dict:
+    subs = checks.machine_fit(p.printer, p.fil)
+    bad = [s for s in subs if s["status"] != "pass"]
+    st = "fail" if any(s["status"] == "fail" for s in bad) else "warn" if bad else "pass"
+    return _r("printer_material", st, "check.py's printer and material rules at the material's coolest "
+                                      "temperatures: hotend, bed, enclosure, hardened nozzle, direct drive",
+              {"checks": {s["rule"]: s["status"] for s in subs}}, " ".join(s["fix"] for s in bad))
 
 
 def small_layer(p: Part) -> dict:
@@ -238,7 +295,8 @@ def small_layer(p: Part) -> dict:
     return checks.min_layer_time(p.fil, e) | {"rule": "small_layer"}
 
 
-RULES = (closed, fits, floating_body, islands, overhang, bridge, bed_contact, tip_over, thin_wall, warp, small_layer)
+RULES = (closed, fits, printer_material, floating_body, islands, overhang, bridge, bed_contact, tip_over, thin_wall,
+         warp, small_layer)
 
 
 def verdict(rules: list[dict]) -> str:
@@ -258,6 +316,41 @@ def _round(v):
     return v
 
 
+def _bases(placed: Mesh, brim_mm: float) -> list[dict]:
+    """Each body that touches the bed, in a fixed order: its contact area, the brim ring around each of its
+    contact patches, its contact's bounding rectangle (x by y) and its height."""
+    t, f, nz = placed.tris, placed.faces, placed.normals[:, 2]
+    top = corner_z(t, np.maximum)
+    on = (top <= orient.BED_CONTACT_MM) & (nz < orient.BED_NORMAL_Z)
+    if not on.any():
+        return []
+    n = int(f.max()) + 1
+    body = _components(n, f.ravel(), np.roll(f, 1, axis=1).ravel())[f[:, 0]]
+    fo = f[on]
+    patch = _components(n, fo.ravel(), np.roll(fo, 1, axis=1).ravel())[fo[:, 0]]
+    lo, hi = t[on][:, :, :2].min(axis=1), t[on][:, :, :2].max(axis=1)
+
+    def size(g, count):
+        a, b = np.full((count, 2), np.inf), np.full((count, 2), -np.inf)
+        np.minimum.at(a, g, lo)
+        np.maximum.at(b, g, hi)
+        return b - a
+
+    keys, bg = np.unique(body[on], return_inverse=True)
+    _, first, pg = np.unique(patch, return_index=True, return_inverse=True)
+    ps = size(pg, len(first))
+    ring = (ps[:, 0] + 2 * brim_mm) * (ps[:, 1] + 2 * brim_mm) - ps[:, 0] * ps[:, 1]
+    brim = np.bincount(bg[first], weights=ring, minlength=len(keys))
+    bs = size(bg, len(keys))
+    area = np.bincount(bg, weights=placed.areas[on], minlength=len(keys))
+    idx = np.minimum(np.searchsorted(keys, body), len(keys) - 1)
+    mine = keys[idx] == body
+    height = np.zeros(len(keys))
+    np.maximum.at(height, idx[mine], top[mine])
+    return [{"contact_mm2": float(area[i]), "brim_mm2": float(brim[i]), "width_mm": float(bs[i, 0]),
+             "depth_mm": float(bs[i, 1]), "height_mm": float(height[i])} for i in range(len(keys))]
+
+
 def report(m: Mesh, printer: PrinterProfile, material: str, supports: str = "auto", brim_mm: float = 0.0,
            orient_mode: str = "best") -> dict:
     """Every rule, in order, and the verdict. seconds is the run time, the one field that varies by run."""
@@ -266,8 +359,9 @@ def report(m: Mesh, printer: PrinterProfile, material: str, supports: str = "aut
         raise ConfigError(f"unknown supports setting {supports!r}", f"Use one of {', '.join(SUPPORTS)}")
     if orient_mode not in ORIENTS:
         raise ConfigError(f"unknown orientation {orient_mode!r}", f"Use one of {', '.join(ORIENTS)}")
-    if not (math.isfinite(brim_mm) and brim_mm >= 0):
-        raise ConfigError(f"a brim of {brim_mm} mm is not possible", "Give a brim width of 0 mm or more")
+    if not (math.isfinite(brim_mm) and 0 <= brim_mm <= max(printer.bed)):
+        raise ConfigError(f"a brim of {brim_mm} mm is not possible on the {printer.label}",
+                          f"Give a brim width from 0 to {max(printer.bed):g} mm")
     if printer.resin:
         raise ConfigError(f"Gantrel does not predict resin prints like the {printer.label}",
                           "Check it in CHITUBOX or VOXELDANCE TANGO")
@@ -278,15 +372,8 @@ def report(m: Mesh, printer: PrinterProfile, material: str, supports: str = "aut
     else:
         cand = orient.evaluate(m, np.array([0.0, 0.0, -1.0]), printer, fil)
     placed = cand.mesh
-    t, nz = placed.tris, placed.normals[:, 2]
-    on_bed = (corner_z(t, np.maximum) <= orient.BED_CONTACT_MM) & (nz < orient.BED_NORMAL_Z)
-    contact = None
-    if on_bed.any():
-        xy = t[on_bed][:, :, :2].reshape(-1, 2)
-        w, d = xy.max(axis=0) - xy.min(axis=0)
-        contact = (float(w), float(d))
     p = Part(m, cand, placed, printer, fil, optimize.settings_for("quality", printer, fil, placed, cand, turned=placed),
-             supports, float(brim_mm), contact)
+             supports, float(brim_mm), _bases(placed, float(brim_mm)), orient.bridge_regions(placed))
     rules = [rule(p) for rule in RULES]
     s = cand.summary()
     return _round({
@@ -295,9 +382,10 @@ def report(m: Mesh, printer: PrinterProfile, material: str, supports: str = "aut
         "orientation": {"mode": orient_mode, "rotate_xyz_deg": s["rotate_xyz_deg"], "down_vector": s["down_vector"],
                         "z_rotation_deg": s["z_rotation_deg"]},
         "rules": rules, "fails": [r["rule"] for r in rules if r["status"] == "fail"],
-        "warns": [r["rule"] for r in rules if r["status"] == "warn"], "seconds": time.perf_counter() - t0,
+        "warns": [r["rule"] for r in rules if r["status"] == "warn"],
+        "notes": [r["rule"] for r in rules if r["status"] == "pass" and r["fix"]], "seconds": time.perf_counter() - t0,
     })
 
 
 def to_json(rep: dict) -> str:
-    return json.dumps(rep, indent=2, sort_keys=True)
+    return json.dumps(rep, indent=2, sort_keys=True, allow_nan=False)

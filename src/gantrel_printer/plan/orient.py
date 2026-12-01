@@ -244,6 +244,12 @@ def evaluate(mesh: Mesh, down: np.ndarray, printer: PrinterProfile, fil: materia
 
 
 def find_bridges(m: Mesh) -> list[dict]:
+    """Flat ceilings held by walls on two sides that face each other, and their span: bridge_regions without
+    the facets."""
+    return [b for b, _ in bridge_regions(m)]
+
+
+def bridge_regions(m: Mesh) -> list[tuple[dict, list[int]]]:
     """Flat ceilings held by walls on two sides that face each other, and their span. Best effort.
 
     A boundary edge of a flat, downward region is held when the facet on its other side goes down from
@@ -333,9 +339,9 @@ def find_bridges(m: Mesh) -> list[dict]:
         tt = np.clip(tt, 0, 1)
         nearest = a[None] + tt[..., None] * ab[None]
         dist = np.linalg.norm(pts[:, None, :] - nearest, axis=2).min(axis=1)
-        out.append({"z_mm": round(z, 3), "span_mm": round(float(2 * dist.max()), 1),
-                    "area_mm2": round(float(area.sum()), 1)})
-    return sorted(out, key=lambda b: (-b["span_mm"], b["z_mm"], -b["area_mm2"]))
+        out.append(({"z_mm": round(z, 3), "span_mm": round(float(2 * dist.max()), 1),
+                     "area_mm2": round(float(area.sum()), 1)}, facets))
+    return sorted(out, key=lambda r: (-r[0]["span_mm"], r[0]["z_mm"], -r[0]["area_mm2"]))
 
 
 def _facing_regions(roots: np.ndarray, n_held: np.ndarray, a: np.ndarray, b: np.ndarray,

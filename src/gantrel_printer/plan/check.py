@@ -123,6 +123,12 @@ def _temps(s, printer, fil):
     return out
 
 
+def machine_fit(printer: PrinterProfile, fil: materials.Filament) -> list[dict]:
+    """The printer and material rules that hold for any settings: the material's coolest temperatures within
+    the printer's hotend and bed, and the enclosure, hardened nozzle and direct drive the material needs."""
+    return _temps({"nozzle_c": fil.nozzle_min_c, "bed_c": fil.bed_min_c}, printer, fil) + _material_fit({}, printer, fil)
+
+
 def _layers(s, n):
     lh, flh = float(s["layer_height_mm"]), float(s["first_layer_height_mm"])
     f = lh / n

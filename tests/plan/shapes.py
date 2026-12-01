@@ -189,3 +189,21 @@ def pyramid_arm() -> Mesh:
     tip = (30, 10, 10)
     cone = [[c[k], tip, c[(k + 1) % 4]] for k in range(4)]
     return outward(np.concatenate([t[~under], np.array(cone, float)]), "pyramid-arm")
+
+
+def ridge_arm() -> Mesh:
+    """pyramid_arm with a ridge in place of the pyramid: a prism hanging the arm's 20 mm depth, its lowest
+    edge level at 8 mm above the bed and its sides about 40 deg from vertical."""
+    m = boxes((0, 20, 0, 20, 0, 30), (20, 40, 0, 20, 20, 30))
+    t = m.tris
+    under = (t[:, :, 2] == 20).all(axis=1) & (t[:, :, 0] >= 20).all(axis=1)
+    a, b, c, d = (20, 0, 20), (40, 0, 20), (40, 20, 20), (20, 20, 20)
+    p, q = (30, 0, 8), (30, 20, 8)
+    ridge = [[a, p, b], [d, c, q], *_quad(a, d, q, p), *_quad(b, p, q, c)]
+    return outward(np.concatenate([t[~under], np.array(ridge, float)]), "ridge-arm")
+
+
+def hollow_cube(size: float = 30.0, wall: float = 10.0) -> Mesh:
+    """A cube with a closed cubic cavity in the middle: the cavity's shell is wound inward."""
+    inner = boxes((wall, size - wall, wall, size - wall, wall, size - wall))
+    return Mesh(np.concatenate([cube(size).tris, inner.tris[:, [0, 2, 1]]]), name="hollow-cube", kind="test")
