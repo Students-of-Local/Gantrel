@@ -1,6 +1,10 @@
 {
   "_about": "Device library: boards, sensors and connectors with the pins that mate. Facts are taken from the cited pages, written in our own words; a value no primary page publishes is null. Board `size_mm` is [short side, long side] in mm. Each `cite` maps a field to the source key (or keys) it came from. Checked 2026-12-01.",
   "sources": {
+    "adafruit-2652": "https://www.adafruit.com/product/2652",
+    "adafruit-2652-pinouts": "https://learn.adafruit.com/adafruit-bme280-humidity-barometric-pressure-temperature-sensor-breakout/pinouts",
+    "adafruit-3317": "https://www.adafruit.com/product/3317",
+    "adafruit-3317-pinouts": "https://learn.adafruit.com/adafruit-vl53l0x-micro-lidar-distance-sensor-breakout/pinouts",
     "adafruit-4210": "https://www.adafruit.com/product/4210",
     "adafruit-4440": "https://www.adafruit.com/product/4440",
     "adafruit-4885": "https://www.adafruit.com/product/4885",
@@ -85,6 +89,56 @@
     }
   },
   "devices": {
+    "adafruit-2652": {
+      "name": "BME280 temperature, humidity and pressure sensor, STEMMA QT",
+      "kind": "sensor",
+      "manufacturer": "Adafruit",
+      "mpn": "2652",
+      "lcsc": null,
+      "chip": "BME280",
+      "size_mm": [18.0, 25.2],
+      "holes": null,
+      "model_id": null,
+      "datasheet": "adafruit-2652",
+      "ports": [
+        {"id": "qt1", "connector": "jst-sh-4-header", "pinout": "qwiic", "logic_v": [3, 5],
+         "power": {"signal": "3V3", "role": "sink", "range": [3, 5]}, "i2c_addresses": ["0x76", "0x77"]},
+        {"id": "qt2", "connector": "jst-sh-4-header", "pinout": "qwiic", "logic_v": [3, 5],
+         "power": {"signal": "3V3", "role": "sink", "range": [3, 5]}, "i2c_addresses": ["0x76", "0x77"]}
+      ],
+      "cite": {
+        "manufacturer": "adafruit-2652", "mpn": "adafruit-2652", "chip": "adafruit-2652", "size_mm": "adafruit-2652",
+        "ports.qt1.connector": ["adafruit-2652", "sparkfun-qwiic"], "ports.qt1.pinout": ["adafruit-2652", "sparkfun-qwiic"],
+        "ports.qt1.logic_v": ["adafruit-2652", "adafruit-2652-pinouts"], "ports.qt1.power": "adafruit-2652-pinouts", "ports.qt1.i2c_addresses": "adafruit-2652-pinouts",
+        "ports.qt2.connector": ["adafruit-2652", "sparkfun-qwiic"], "ports.qt2.pinout": ["adafruit-2652", "sparkfun-qwiic"],
+        "ports.qt2.logic_v": ["adafruit-2652", "adafruit-2652-pinouts"], "ports.qt2.power": "adafruit-2652-pinouts", "ports.qt2.i2c_addresses": "adafruit-2652-pinouts"
+      }
+    },
+    "adafruit-3317": {
+      "name": "VL53L0X time-of-flight distance sensor, STEMMA QT",
+      "kind": "sensor",
+      "manufacturer": "Adafruit",
+      "mpn": "3317",
+      "lcsc": null,
+      "chip": "VL53L0X",
+      "size_mm": [18.0, 21.0],
+      "holes": {"count": 4, "diameter_mm": null},
+      "model_id": null,
+      "datasheet": "adafruit-3317",
+      "ports": [
+        {"id": "qt1", "connector": "jst-sh-4-header", "pinout": "qwiic", "logic_v": [3, 5],
+         "power": {"signal": "3V3", "role": "sink", "range": [3, 5]}, "i2c_addresses": ["0x29"]},
+        {"id": "qt2", "connector": "jst-sh-4-header", "pinout": "qwiic", "logic_v": [3, 5],
+         "power": {"signal": "3V3", "role": "sink", "range": [3, 5]}, "i2c_addresses": ["0x29"]}
+      ],
+      "cite": {
+        "manufacturer": "adafruit-3317", "mpn": "adafruit-3317", "chip": "adafruit-3317", "size_mm": "adafruit-3317", "holes": "adafruit-3317",
+        "ports.qt1.connector": ["adafruit-3317", "sparkfun-qwiic"], "ports.qt1.pinout": ["adafruit-3317", "sparkfun-qwiic"],
+        "ports.qt1.logic_v": ["adafruit-3317", "adafruit-3317-pinouts"], "ports.qt1.power": "adafruit-3317-pinouts", "ports.qt1.i2c_addresses": "adafruit-3317-pinouts",
+        "ports.qt2.connector": ["adafruit-3317", "sparkfun-qwiic"], "ports.qt2.pinout": ["adafruit-3317", "sparkfun-qwiic"],
+        "ports.qt2.logic_v": ["adafruit-3317", "adafruit-3317-pinouts"], "ports.qt2.power": "adafruit-3317-pinouts", "ports.qt2.i2c_addresses": "adafruit-3317-pinouts"
+      }
+    },
     "adafruit-4440": {
       "name": "Monochrome 0.91 in 128x32 I2C OLED, STEMMA QT",
       "kind": "display",

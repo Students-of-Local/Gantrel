@@ -75,5 +75,6 @@ unknown source, a pinout that doesn't fit its connector, or a bad LCSC number or
 
   It exits 0 when the ports connect, 1 for `no`, and 2 for an unknown device or port.
 
-The seed set is three Qwiic / STEMMA QT boards (QT Py RP2040, SHT40, 128x32 OLED), the JST SH 4-pin
-header and housing, and Adafruit's 100 mm JST SH cable.
+The seed set is five Qwiic / STEMMA QT boards (QT Py RP2040, SHT40, BME280, VL53L0X, 128x32 OLED), the
+JST SH 4-pin header and housing, and Adafruit's 100 mm JST SH cable. The same three commands are MCP tools:
+`parts_devices`, `parts_device` and `parts_compat`.
