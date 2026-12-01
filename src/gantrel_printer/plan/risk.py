@@ -388,10 +388,10 @@ def _bases(placed: Mesh, brim_mm: float) -> list[dict]:
              "depth_mm": float(bs[i, 1]), "height_mm": float(height[i])} for i in range(len(keys))]
 
 
-def report(m: Mesh, printer: PrinterProfile, material: str, supports: str = "auto", brim_mm: float = 0.0,
-           orient_mode: str = "best") -> dict:
-    """Every rule, in order, and the verdict. seconds is the run time, the one field that varies by run."""
-    t0 = time.perf_counter()
+def options(printer: PrinterProfile, material: str, supports: str = "auto", brim_mm: float = 0.0,
+            orient_mode: str = "best") -> materials.Filament:
+    """The filament, once every option is known good; ConfigError naming the first bad one. Callers run this
+    before they read the mesh, so a bad option is not reported after a long load."""
     if supports not in SUPPORTS:
         raise ConfigError(f"unknown supports setting {supports!r}", f"Use one of {', '.join(SUPPORTS)}")
     if orient_mode not in ORIENTS:
@@ -402,8 +402,15 @@ def report(m: Mesh, printer: PrinterProfile, material: str, supports: str = "aut
     if printer.resin:
         raise ConfigError(f"Gantrel does not predict resin prints like the {printer.label}",
                           "Check it in CHITUBOX or VOXELDANCE TANGO")
+    return materials.get(material)
+
+
+def report(m: Mesh, printer: PrinterProfile, material: str, supports: str = "auto", brim_mm: float = 0.0,
+           orient_mode: str = "best") -> dict:
+    """Every rule, in order, and the verdict. seconds is the run time, the one field that varies by run."""
+    t0 = time.perf_counter()
+    fil = options(printer, material, supports, brim_mm, orient_mode)
     fits_planner(m)
-    fil = materials.get(material)
     if orient_mode == "best":
         cand = orient.rank(m, printer, fil, "quality")[0]
     else:

@@ -570,15 +570,20 @@ def risk_for(path, printer=None, material="PLA", supports="auto", brim_mm=0.0, o
         if rot is None:
             raise ConfigError("the plan has no orientations[0].rotation_matrix",
                               "Pass the whole JSON that gantrel-printer plan --json printed")
+    mode = "asis" if rot is not None else orient or "best"
     try:
         prof = _plan_printer(printer or risk.DEFAULT_PRINTER, material)
+    except ValueError as err:
+        raise ConfigError(str(err), "Check the printer name") from None
+    material = slicing.pack_materials_family(prof) or material
+    risk.options(prof, material, supports, brim_mm, mode)   # every option before a long mesh load
+    try:
         m = pmesh.load(path)
     except ValueError as err:
-        raise ConfigError(str(err), "Check the file and the printer name") from None
+        raise ConfigError(str(err), "Check the file") from None
     if rot is not None:
         m = m.transformed(rot)
-    rep = risk.report(m, prof, slicing.pack_materials_family(prof) or material, supports, brim_mm,
-                      "asis" if rot is not None else orient or "best")
+    rep = risk.report(m, prof, material, supports, brim_mm, mode)
     if rot is not None:
         down = rot.T @ np.array([0.0, 0.0, -1.0])
         spin = rot @ geometry.rotation_to(down, [0.0, 0.0, -1.0]).T   # what turns about z after the tip
