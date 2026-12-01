@@ -45,9 +45,13 @@ def load(path: str | Path, lib: dict) -> dict:
     return prod
 
 
+# Refused in text that lands in exported files. Private-use glyphs (Co) are allowed: icon fonts use them.
+NOT_PLAIN = ("Cc", "Cf", "Cs", "Cn", "Zl", "Zp")
+PLAIN_RULE = "control, format, unassigned or line-separator characters"
+
+
 def _plain(s: str) -> bool:
-    """No control, format or line-separator characters: text that lands in exported files."""
-    return not any(unicodedata.category(ch)[0] == "C" or unicodedata.category(ch) in ("Zl", "Zp") for ch in s)
+    return not any(unicodedata.category(ch) in NOT_PLAIN for ch in s)
 
 
 def validate(prod: Any, lib: dict) -> None:
@@ -57,8 +61,7 @@ def validate(prod: Any, lib: dict) -> None:
         raise Refused(f"product: unknown keys {sorted(set(prod) - KEYS)}; allowed: {sorted(KEYS)}")
     if not (isinstance(prod.get("name"), str) and prod["name"]) \
             or not _plain(prod["name"]):
-        raise Refused("product: name: must be a non-empty string without control, format or line-separator "
-                      "characters")
+        raise Refused(f"product: name: must be a non-empty string without {PLAIN_RULE}")
     devs = prod.get("devices")
     if not (isinstance(devs, dict) and devs):
         raise Refused("product: devices: must map instance names to device ids")
@@ -90,8 +93,8 @@ def validate(prod: Any, lib: dict) -> None:
         if not (isinstance(enc, str) and enc) or Path(enc).is_absolute() or enc.startswith(("/", "\\")) \
                 or ".." in PurePosixPath(enc.replace("\\", "/")).parts \
                 or not _plain(enc):
-            raise Refused("product: enclosure: must be a path relative to the product file, without .. or "
-                          "control characters")
+            raise Refused(f"product: enclosure: must be a path relative to the product file, without .. or "
+                          f"{PLAIN_RULE}")
 
 
 class _Union:

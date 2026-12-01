@@ -93,7 +93,8 @@ A `product.json` names the boards in a product and how they plug together:
 }
 ```
 
-`name` can't hold control, format or line-separator characters. `devices` maps your own names to
+`name` and `enclosure` can't hold control, format, unassigned or line-separator characters
+(private-use icon glyphs are fine). `devices` maps your own names to
 library ids, so a product can hold two of one board. `i2c` (optional)
 pins an address; `enclosure` (optional) is a path next to the product file (its real folder,
 after links).
