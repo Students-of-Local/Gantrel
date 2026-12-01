@@ -136,23 +136,42 @@ def _every_triangle(o, d, tris, min_t):
     return best
 
 
+def _ray_sets(m, rng, n=300):
+    """Rays from the surface inward and outward, from the surface along an axis, and from anywhere any way."""
+    ids = rng.choice(len(m.tris), n)
+    a, b = rng.random(n), rng.random(n)
+    a, b = np.where(a + b > 1, 1 - a, a), np.where(a + b > 1, 1 - b, b)
+    t = m.tris[ids]
+    on = t[:, 0] + a[:, None] * (t[:, 1] - t[:, 0]) + b[:, None] * (t[:, 2] - t[:, 0])
+    lo, hi = m.bbox
+    anywhere = lo - (hi - lo) * 0.2 + (hi - lo) * 1.4 * rng.random((n, 3))
+    axes = np.eye(3)[rng.integers(0, 3, n)] * rng.choice([-1.0, 1.0], (n, 1))
+    return ((on, -m.normals[ids]), (on, m.normals[ids]), (on, axes), (anywhere, rng.normal(size=(n, 3))))
+
+
+RAY_SHAPES = (shapes.sphere(), shapes.hollow_cube(), shapes.mushroom(), Mesh(shapes.terrain_tris(24), name="t"))
+
+
 def test_ray_distances_match_every_triangle():
-    # The cluster and triangle sphere tests only skip pairs that cannot hit: rays from the surface both ways,
-    # along the axes, and from anywhere in any direction all land where testing every triangle lands.
+    # The cluster and triangle sphere tests only skip pairs that cannot hit: every kind of ray lands where
+    # testing every triangle lands. The mushroom's 68 triangles leave a padded last cluster.
+    assert any(len(m.tris) % geometry.CLUSTER for m in RAY_SHAPES)
     rng = np.random.default_rng(11)
-    for m in (shapes.sphere(), shapes.hollow_cube(), shapes.mushroom(), Mesh(shapes.terrain_tris(24), name="t")):
-        ids = rng.choice(len(m.tris), 300)
-        a, b = rng.random(300), rng.random(300)
-        a, b = np.where(a + b > 1, 1 - a, a), np.where(a + b > 1, 1 - b, b)
-        t = m.tris[ids]
-        on = t[:, 0] + a[:, None] * (t[:, 1] - t[:, 0]) + b[:, None] * (t[:, 2] - t[:, 0])
-        lo, hi = m.bbox
-        anywhere = lo - (hi - lo) * 0.2 + (hi - lo) * 1.4 * rng.random((300, 3))
-        axes = np.eye(3)[rng.integers(0, 3, 300)] * rng.choice([-1.0, 1.0], (300, 1))
-        for o, d in ((on, -m.normals[ids]), (on, m.normals[ids]), (on, axes), (anywhere, rng.normal(size=(300, 3)))):
+    for m in RAY_SHAPES:
+        sets = _ray_sets(m, rng)
+        for o, d in sets:
             assert np.array_equal(geometry.ray_distances(o, d, m.tris, min_t=1e-4), _every_triangle(o, d, m.tris, 1e-4))
         # Every shape is closed, so every inward ray hits.
-        assert np.isfinite(geometry.ray_distances(on, -m.normals[ids], m.tris, min_t=1e-4)).all()
+        assert np.isfinite(geometry.ray_distances(*sets[0], m.tris, min_t=1e-4)).all()
+
+
+def test_ray_distances_in_many_chunks(monkeypatch):
+    # A small CHUNK splits both the cluster pass and the triangle pass into many steps, as on a big part.
+    rng = np.random.default_rng(12)
+    monkeypatch.setattr(geometry, "CHUNK", 64)
+    for m in RAY_SHAPES[2:]:
+        for o, d in _ray_sets(m, rng, 100):
+            assert np.array_equal(geometry.ray_distances(o, d, m.tris, min_t=1e-4), _every_triangle(o, d, m.tris, 1e-4))
 
 
 def test_thin_walls():
