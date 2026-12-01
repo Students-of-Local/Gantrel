@@ -1,5 +1,5 @@
 {
-  "_about": "Device library: boards, sensors and connectors with the pins that mate. Facts are taken from the cited pages, written in our own words; a value no primary page publishes is null. Each `cite` maps a field to the source key (or keys) it came from. Checked 2026-12-01.",
+  "_about": "Device library: boards, sensors and connectors with the pins that mate. Facts are taken from the cited pages, written in our own words; a value no primary page publishes is null. Board `size_mm` is [short side, long side] in mm. Each `cite` maps a field to the source key (or keys) it came from. Checked 2026-12-01.",
   "sources": {
     "adafruit-4210": "https://www.adafruit.com/product/4210",
     "adafruit-4440": "https://www.adafruit.com/product/4440",
@@ -142,7 +142,7 @@
       "mpn": "4900",
       "lcsc": null,
       "chip": "RP2040",
-      "size_mm": [21.8, 17.8],
+      "size_mm": [17.8, 21.8],
       "holes": null,
       "model_id": null,
       "datasheet": "adafruit-4900",
