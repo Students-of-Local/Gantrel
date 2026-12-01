@@ -553,10 +553,15 @@ way along an axis gives the same answer). Each face goes to the mold half its no
 direction. The rules, in order, return the same shape as the check above:
 
 - `closed` fails when the mesh has open or nonmanifold edges, faces wound inward next to faces wound
-  out, or negative volume, or when two closed bodies overlap without being unioned: a ray up from a
-  body's first vertex crosses another body an odd number of times (a cavity, wound inward, is left
-  out). Then `undercut` and the wall rules are skipped (inside and outside are unknown) and `draft`
-  still runs. Only one vertex per body is tested, so an overlap that leaves that vertex outside is missed.
+  out, or negative volume. It also fails when bodies overlap without being unioned or a body is wound
+  inside out with no body round it. It seeds 4096 area-weighted points 0.01 mm off the surface on the
+  side each face points to, where a sound part has air, and counts the faces above each one: those
+  facing up minus those facing down. A point in air reads 0; over 0 means it lies inside another body
+  (`overlapping_shells`, fix: union them), under 0 inside a body wound inside out (`inside_out_shells`,
+  fix: repair). A cavity wound inward inside its body reads 0 and passes. Then `undercut` and the wall
+  rules are skipped with the reason (open, or bodies overlap or are wound inside out) and `draft` still
+  runs. Over 200000 triangles the bodies are not tested, as the rules that need them skip there too.
+  An overlap too small for any seeded point to land in is missed.
 - `draft` is asin(|n . pull|) per face. It counts a low-draft face when the region of low-draft faces it
   joins (at shared corners) is at least 0.5 mm deep along the pull, so a finely meshed wall counts.
   A region that holds faces leaning both ways along the pull is where the mold halves meet on a
@@ -571,21 +576,27 @@ direction. The rules, in order, return the same shape as the check above:
 - The wall rules measure 2048 seeded, area-weighted surface points. Each point's thickness is the
   diameter of the largest ball inside the part touching it, bounded by 20000 other surface points
   and capped by the inward ray, so a corner or a narrow post reads thinner than its ray. A point is
-  on a rib when its face has under 15 degrees of draft and the part lies on both sides: the ray out
-  from it hits the part, and the ray in, carried on past the far face, hits it again. Every other
-  point is wall. They run on the chosen pull only, after `--pull auto` picks it, and skip when no
+  on a rib when one mold half forms both of its sides: its face has under 15 degrees of draft, its
+  inward ray is at most 1.5 times its thickness (so the ray went straight across, not along a floor or
+  a wall seen end on), and the air just off its face and the air just past the far face both leave the
+  same single way along the pull (one is open only above, or only below). A perimeter wall has the
+  core on one side and the cavity on the other, so it stays wall even when a ray across a notch or the
+  cavity hits the part. Every other point is wall. They run on the chosen pull only, after `--pull auto` picks it, and skip when no
   point is wall.
 - `wall` warns when the nominal wall (the median wall-point thickness) is under 1.016 mm or over
   3.556 mm (0.040 to 0.140 in).
 - `thick` warns when over 2 percent of wall points are thicker than 2.5 times nominal; `at` lists up
-  to 5 of them.
+  to 5 of them. The nominal is the median over the whole part, standing in for the walls next to each
+  point: a jump from a 1.2 mm zone to a 3 mm zone is not flagged unless 3 mm is over 2.5 times the
+  median.
 - `rib` warns when the median rib thickness is over 0.6 times nominal, and passes with "no ribs
   found" when there are none.
 
 `--pull auto` tries `x`, `y` and `z` and keeps the one with the fewest failing rules, then the least
 undercut area, then the least area under 1 degree of draft, then the order `z`, `x`, `y`; `tried`
 shows each axis. The verdict is `needs_changes` if any rule fails, `at_risk` if none fails and any
-warns, and `ready` otherwise. The exit status is 0 for `ready` and `at_risk`, 3 for `needs_changes`
+warns, and `ready` otherwise. A `ready` part with rules skipped says in `next` which rules went
+unchecked and why, since a skip never changes the verdict. The exit status is 0 for `ready` and `at_risk`, 3 for `needs_changes`
 and 2 for bad input, which prints `{"error", "fix", "next"}` under `--json`. The same mesh gives the
 same JSON on every run.
 
@@ -595,13 +606,15 @@ polished faces, 3 to 5 on textured). The 0.5 degree failure, 0.5 mm depth and 1 
 defaults, uncited; [Stratasys's injection molding design
 guidelines](https://stratasys.com/siteassets/sdm/resources/design-guidelines/injection-molding/injection_molding_design_guidelines_2017.pdf)
 put the floor for ribs at 0.25 to 0.5 degrees and ribs at 50 to 60 percent of the wall they join.
-The wall range and the 2.5 times nominal limit come from [Protolabs on uniform wall
+The wall range comes from [Protolabs on uniform wall
 thickness](https://www.protolabs.com/resources/design-tips/improving-part-design-with-uniform-wall-thickness/)
-(0.040 to 0.140 in, and no wall under 40 percent of the walls next to it). The 0.6 rib limit also
+(0.040 to 0.140 in); its other rule, no wall under 40 percent of the walls next to it, gives the 2.5
+times limit, which Gantrel applies against the part's median wall, a Gantrel default. The 0.6 rib limit also
 matches [Autodesk Moldflow on sink
 marks](https://help.autodesk.com/cloudhelp/2014/ENU/MoldflowComm/files/GUID-E37E12FE-DE85-4173-BCD9-064513224425.htm)
 (a rib at or under 60 percent of the wall rarely shows sink). The 2 percent thick share, the 15
-degree rib draft and the sample counts are Gantrel defaults, uncited.
+degree rib draft, the 1.5 times rib crossing, the 0.01 mm air offset and the sample counts are Gantrel
+defaults, uncited.
 
 What it does not do: no parting-line search (it judges the axis you give or the best of three), no
 gate or flow analysis, no texture, and no slides or lifters. It does not judge a part

@@ -34,12 +34,18 @@ WALL_POINTS = 20_000                         # Gantrel default, uncited: surface
 BALL_EPS = 1e-9                              # Gantrel default, uncited: q must lie this far behind p's face
 WALL_MIN_MM = 1.016                          # Protolabs uniform wall thickness: walls 0.040 in and up
 WALL_MAX_MM = 3.556                          # Protolabs uniform wall thickness: walls up to 0.140 in
-THICK_RATIO = 2.5                            # Protolabs: a wall no less than 40 percent of the walls next to it
+THICK_RATIO = 2.5                            # Protolabs: a wall no less than 40 percent of the walls next to it;
+                                             # Gantrel default: against the part's median, not the walls next to it
 THICK_SHARE = 0.02                           # Gantrel default, uncited: share of wall samples that may be thick
 RIB_DRAFT_DEG = 15.0                         # Gantrel default, uncited: a rib's face runs along the pull
 RIB_RATIO = 0.6                              # Stratasys: ribs 50 to 60 percent of the wall; Moldflow: 60 percent
+RIB_CROSS = 1.5                              # Gantrel default, uncited: a rib's inward ray runs at most this x its
+                                             # thickness, so it crossed the rib and not a floor or wall end on
+AIR_MM = 0.01                                # Gantrel default, uncited: air points sit this far off a face
+SHELL_SAMPLES = 4096                         # Gantrel default, uncited: seeded air points for the overlap test
 OPEN = "the mesh is open, so inside and outside are unknown"
 TOO_BIG = "too many triangles for the ray test; simplify the mesh"
+OVERLAP = "bodies overlap or are wound inside out, so inside and outside are unknown"
 NO_WALL = "no wall samples to measure against"
 
 
@@ -51,38 +57,42 @@ def _flipped_edges(m: Mesh) -> int:
     return int((counts > 1).sum())
 
 
-def _overlapping_shells(m: Mesh) -> int:
-    """Closed shells, not cavities, whose first vertex lies inside another shell: a ray up from it crosses the
-    other shells' faces an odd number of times. A cavity (negative volume) sits inside its outer shell on
-    purpose, and a shell inside a cavity crosses both, an even count."""
+def _winding(m: Mesh, pts: np.ndarray) -> np.ndarray:
+    """How many bodies hold each point: of the faces a ray up from it crosses, those facing up minus those facing
+    down. 0 in air, 1 inside one body, 2 inside two that overlap, -1 inside one wound inside out."""
+    w = np.zeros(len(pts), int)
+    nz = m.normals[:, 2]
+    for sign, sel in ((1, nz > 0), (-1, nz < 0)):
+        cols = geometry.vertical_hits(pts[:, :2], m.tris[sel])
+        w += sign * np.array([int((c > pts[i, 2] + geometry.SAME_Z_MM).sum()) for i, c in enumerate(cols)], int)
+    return w
+
+
+def _shells(m: Mesh) -> tuple[int, int]:
+    """Shells that overlap another body, and shells wound inside out with no body around them, from seeded
+    points AIR_MM off the surface on the side the face points to, where a sound part has air (winding 0)."""
     f = m.faces
     shell = risk._components(int(f.max()) + 1, f.ravel(), np.roll(f, 1, axis=1).ravel())[f[:, 0]]
-    roots, inv = np.unique(shell, return_inverse=True)
-    if len(roots) < 2:
-        return 0
-    t = m.tris
-    vol = np.bincount(inv, weights=np.einsum("ij,ij->i", t[:, 0], np.cross(t[:, 1], t[:, 2])) / 6.0)
-    start = t.reshape(-1, 3)[np.unique(f.ravel(), return_index=True)[1][roots]]   # a shell's root is its least id
-    n = 0
-    for k in np.flatnonzero(vol > 0):
-        z = geometry.vertical_hits(start[k:k + 1, :2], t[inv != k])[0]
-        n += int((z > start[k, 2] + geometry.SAME_Z_MM).sum()) % 2
-    return n
+    face, p = _sample(m, np.flatnonzero(m.areas > 0), SHELL_SAMPLES, np.random.default_rng(orient.SEED))
+    w = _winding(m, p + m.normals[face] * AIR_MM)
+    return len(np.unique(shell[face[w > 0]])), len(np.unique(shell[face[w < 0]]))
 
 
 def closed(m: Mesh) -> dict:
     wt = m.watertight()
     flipped = _flipped_edges(m)
     shut = wt["watertight"] and flipped == 0 and m.volume > 0
-    overlap = _overlapping_shells(m) if shut else 0
-    ok = shut and not overlap
+    # Over MAX_TRIANGLES the shells are not tested, as undercut and the wall rules skip there too.
+    overlap, inverted = _shells(m) if shut and len(m.tris) <= MAX_TRIANGLES else (0, 0)
+    ok = shut and not overlap and not inverted
     return _r("closed", "pass" if ok else "fail",
-              "open edges + nonmanifold edges + edges between faces wound opposite ways + shells inside another "
-              "shell = 0, volume > 0",
+              "open edges + nonmanifold edges + edges between faces wound opposite ways + shells overlapping another "
+              "body + shells inside out on their own = 0, volume > 0",
               {"open_edges": wt["open_edges"], "nonmanifold_edges": wt["nonmanifold_edges"],
-               "flipped_edges": flipped, "overlapping_shells": overlap, "volume_mm3": float(m.volume)},
+               "flipped_edges": flipped, "overlapping_shells": overlap, "inside_out_shells": inverted,
+               "volume_mm3": float(m.volume)},
               "" if ok else
-              "Union the bodies in the CAD program so the part is one closed surface" if shut else
+              "Union the bodies in the CAD program so the part is one closed surface" if shut and not inverted else
               "Repair the mesh in the CAD program or a mesh repair tool so it is closed and every face points out: "
               "otherwise inside and outside are unknown")
 
@@ -151,11 +161,11 @@ def draft(m: Mesh, axis: str) -> dict:
               "slides off the mold")
 
 
-def undercut(m: Mesh, axis: str, is_closed: bool) -> dict:
+def undercut(m: Mesh, axis: str, unknown: str | None) -> dict:
     formula = ("no sample ray, cast from a face along the pull on the side its normal leans to, hits the part; "
                "area_mm2 = hits / samples x the area sampled, an estimate")
-    if not is_closed:
-        return _r("undercut", "skip", formula, {"reason": OPEN})
+    if unknown:
+        return _r("undercut", "skip", formula, {"reason": unknown})
     if len(m.tris) > MAX_TRIANGLES:
         return _r("undercut", "skip", formula, {"reason": TOO_BIG})
     pull = AXES[axis]
@@ -210,16 +220,31 @@ def _thickness(m: Mesh, p: np.ndarray, n: np.ndarray, q: np.ndarray, inward: np.
     return np.minimum(2 * r, inward)
 
 
-def walls(m: Mesh, axis: str, is_closed: bool) -> list[dict]:
+def _escape(m: Mesh, axis: str, pts: np.ndarray) -> np.ndarray:
+    """Which way the air at each point leaves along the pull, so which mold half forms the face beside it:
+    1 when only the way up is clear, -1 when only the way down is, 0 when both or neither are."""
+    perm = PERM[axis]
+    cols = geometry.vertical_hits(pts[:, perm[:2]], m.tris[:, :, perm])
+    z = pts[:, perm[2]]
+    above = np.array([(c > z[i] + MIN_HIT_MM).any() for i, c in enumerate(cols)], bool)
+    below = np.array([(c < z[i] - MIN_HIT_MM).any() for i, c in enumerate(cols)], bool)
+    return below.astype(int) - above.astype(int)
+
+
+def walls(m: Mesh, axis: str, unknown: str | None) -> list[dict]:
     """The wall rules on one pull: `wall` (nominal thickness), `thick` (sections past THICK_RATIO x nominal) and
-    `rib` (ribs against nominal). A sample is a rib when its face runs along the pull and the part lies on both
-    sides of it; every other sample is wall."""
+    `rib` (ribs against nominal). A sample is a rib when its face runs along the pull and one mold half forms both
+    of its sides: the air off its face and the air past the far face both escape the same single way along the
+    pull, and the inward ray runs straight across it (at most RIB_CROSS x its thickness), not along a floor or a
+    wall seen end on. A perimeter wall has the core on one side and the cavity on the other; every sample but a rib
+    is wall."""
     forms = {"wall": f"median wall-sample thickness (ball inside the part touching the sample, capped by the inward "
                      f"ray) from {WALL_MIN_MM:g} to {WALL_MAX_MM:g} mm",
              "thick": f"share of wall samples thicker than {THICK_RATIO:g} x nominal <= {THICK_SHARE:g}",
              "rib": f"median rib thickness / nominal <= {RIB_RATIO:g}; a rib face has under {RIB_DRAFT_DEG:g} "
-                    f"degrees of draft and the part on both sides"}
-    why = OPEN if not is_closed else TOO_BIG if len(m.tris) > MAX_TRIANGLES else None
+                    f"degrees of draft, its inward ray at most {RIB_CROSS:g} x its thickness, and the air on both "
+                    f"sides leaving the same single way along the pull"}
+    why = unknown or (TOO_BIG if len(m.tris) > MAX_TRIANGLES else None)
     if why:
         return [_r(k, "skip", f, {"reason": why}) for k, f in forms.items()]
     rng, every = np.random.default_rng(orient.SEED), np.flatnonzero(m.areas > 0)
@@ -228,12 +253,11 @@ def walls(m: Mesh, axis: str, is_closed: bool) -> list[dict]:
     n = m.normals[face]
     inward = geometry.ray_distances(p, -n, m.tris, min_t=MIN_HIT_MM)
     t = _thickness(m, p, n, q, inward)
-    rib = (_draft_deg(m, axis)[face] < RIB_DRAFT_DEG) & np.isfinite(inward)
+    rib = (_draft_deg(m, axis)[face] < RIB_DRAFT_DEG) & (inward <= RIB_CROSS * t)    # inf fails too
     c = np.flatnonzero(rib)
-    rib[c] = np.isfinite(geometry.ray_distances(p[c], n[c], m.tris, min_t=MIN_HIT_MM))      # part outside p
-    c = np.flatnonzero(rib)
-    far = p[c] - n[c] * inward[c, None]                                 # the far face, then on past it
-    rib[c] = np.isfinite(geometry.ray_distances(far, -n[c], m.tris, min_t=MIN_HIT_MM))
+    near = _escape(m, axis, p[c] + n[c] * AIR_MM)                        # the air off the sample's face
+    far = _escape(m, axis, p[c] - n[c] * (inward[c, None] + AIR_MM))     # the air past the far face
+    rib[c] = (near != 0) & (near == far)
     if rib.all():                                                       # no nominal wall to compare with
         return [_r(k, "skip", f, {"reason": NO_WALL}) for k, f in forms.items()]
     wt, rt = t[~rib], t[rib]
@@ -274,8 +298,16 @@ def verdict(rules: list[dict]) -> str:
     return "needs_changes" if "fail" in status else "at_risk" if "warn" in status else "ready"
 
 
+def _unknown(shut: dict) -> str | None:
+    """Why inside and outside are unknown, from the closed rule, or None when they are known."""
+    if shut["status"] == "pass":
+        return None
+    v = shut["values"]
+    return OVERLAP if v["overlapping_shells"] or v["inside_out_shells"] else OPEN
+
+
 def _rules(m: Mesh, axis: str, shut: dict) -> list[dict]:
-    return [shut, draft(m, axis), undercut(m, axis, shut["status"] == "pass")]
+    return [shut, draft(m, axis), undercut(m, axis, _unknown(shut))]
 
 
 def report(m: Mesh, pull: str = "z") -> dict:
@@ -296,7 +328,7 @@ def report(m: Mesh, pull: str = "z") -> dict:
         rules = runs[axis]
     else:
         axis, rules = pull, _rules(m, pull, shut)
-    rules = rules + walls(m, axis, shut["status"] == "pass")     # after the pick: walls never choose the pull
+    rules = rules + walls(m, axis, _unknown(shut))     # after the pick: walls never choose the pull
     out = {"verdict": verdict(rules), "pull": axis, "rules": rules, "triangles": len(m.tris),
            "notes": ["A straight-pull, two-plate mold only: no parting-line search, gate, flow, texture or "
                      "slides. The molder's own review still decides."]}
