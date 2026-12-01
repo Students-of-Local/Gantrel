@@ -88,7 +88,7 @@ def test_07_closed_cavity_is_an_undercut():
 def test_08_sphere_passes():
     _, r = rules(shapes.sphere())
     assert r["draft"]["status"] == "pass" and r["undercut"]["status"] == "pass"
-    rep, _ = rules(shapes.sphere(), "auto")      # every count ties, so the order z, x, y decides
+    rep, _ = rules(shapes.cube(), "auto")        # every count ties, so the order z, x, y decides
     assert rep["pull"] == "z" and len({json.dumps(v) for v in rep["tried"].values()}) == 1
 
 
@@ -151,3 +151,44 @@ def test_16_too_many_triangles_skips_undercut():
     _, r = rules(Mesh(shapes.terrain_tris(250), name="terrain"))
     assert r["undercut"]["status"] == "skip" and r["undercut"]["values"]["reason"] == dfm.TOO_BIG
     assert r["draft"]["status"] in ("pass", "warn", "fail")
+
+
+def test_02b_a_finely_meshed_wall_still_needs_draft():
+    """Review r1 F1: cut every face into 0.25 mm bands along z; no triangle spans DRAFT_DEPTH_MM, the walls do."""
+    bands = [(0, 2, 0, 2, k / 4, (k + 1) / 4) for k in range(80)]
+    m = shapes.boxes((0, 60, 0, 40, 0, 2), (0, 60, 0, 2, 0, 20), (0, 60, 38, 40, 0, 20), (0, 2, 0, 40, 0, 20),
+                     (58, 60, 0, 40, 0, 20), *bands, name="banded")
+    assert np.ptp(m.tris[:, :, 2], axis=1).max() < dfm.DRAFT_DEPTH_MM
+    rep, by = rules(m)
+    assert by["draft"]["status"] == "fail" and rep["verdict"] == "needs_changes"
+    assert by["draft"]["values"]["area_under_fail_mm2"] == pytest.approx(OUTER_SIDES + INNER_SIDES)
+
+
+def test_11b_faces_wound_inward_are_not_closed():
+    """Review r1 F4: a patch wound the wrong way, or a whole part inside out, would read as undercuts."""
+    cube = shapes.cube()
+    patch = cube.tris.copy()
+    patch[:2] = patch[:2][:, [0, 2, 1]]
+    for m in (Mesh(patch, name="patch", kind="test"), pmesh.inside_out(cube)):
+        rep, by = rules(m)
+        assert by["closed"]["status"] == "fail"
+        assert by["undercut"]["status"] == "skip"
+    assert rules(Mesh(patch, name="patch", kind="test"))[1]["closed"]["values"]["flipped_edges"] > 0
+
+
+def test_04b_two_undercuts_both_show_in_at():
+    """Review r1 F3: the spots to fix come from every undercut, not the first one in sort order."""
+    walls = [(0, 5, 0, 2, 0, 20), (15, 45, 0, 2, 0, 20), (55, 60, 0, 2, 0, 20),
+             (5, 15, 0, 2, 0, 8), (5, 15, 0, 2, 14, 20), (45, 55, 0, 2, 0, 8), (45, 55, 0, 2, 14, 20)]
+    m = shapes.boxes((0, 60, 0, 40, 0, 2), *walls, (0, 60, 38, 40, 0, 20), (0, 2, 0, 40, 0, 20),
+                     (58, 60, 0, 40, 0, 20), name="two-holes")
+    at = rules(m)[1]["undercut"]["values"]["at"]
+    assert any(p[0] < 20 for p in at) and any(p[0] > 40 for p in at)
+
+
+def test_06b_low_draft_area_breaks_a_tie():
+    """Review r1 F6: a 40 x 10 x 20 block fails draft once on every axis with no undercut; y leaves the least
+    low-draft area (1200 mm2 against 2000 on z and 2400 on x)."""
+    rep = dfm.report(shapes.boxes((0, 40, 0, 10, 0, 20)), "auto")
+    assert rep["pull"] == "y"
+    assert {k: v["low_draft_mm2"] for k, v in rep["tried"].items()} == {"x": 2400, "y": 1200, "z": 2000}

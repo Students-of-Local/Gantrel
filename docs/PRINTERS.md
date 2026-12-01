@@ -552,14 +552,17 @@ molding. The model is a two-plate mold opened along one axis (`z` by default; `+
 same answer). Each face goes to the mold half its normal leans toward and must slide out along that
 direction. The rules, in order, return the same shape as the check above:
 
-- `closed` fails when the mesh has open or nonmanifold edges. Then `undercut` is skipped (inside and
-  outside are unknown) and `draft` still runs.
-- `draft` is asin(|n . pull|) per face. It counts faces at least 0.5 mm deep along the pull, so the
-  thin band at a sphere's parting line is not a wall. It fails when over 1 mm2 of them have under 0.5
+- `closed` fails when the mesh has open or nonmanifold edges, faces wound inward next to faces wound
+  out, or negative volume. Then `undercut` is skipped (inside and outside are unknown) and `draft`
+  still runs.
+- `draft` is asin(|n . pull|) per face. It counts a low-draft face when the region of low-draft faces it
+  joins (at shared corners) is at least 0.5 mm deep along the pull, so a finely meshed wall counts
+  and the thin band at a sphere's parting line does not. It fails when over 1 mm2 of them have under 0.5
   degrees of draft, and warns when over 1 mm2 have under 1 degree.
 - `undercut` casts 4096 seeded, area-weighted rays from faces with at least 0.5 degrees of draft,
   each along the pull on its face's side. Any ray that hits the part fails it; `area_mm2` (hits /
-  samples x the area sampled) is an estimate and `at` lists up to 5 spots. It is skipped over 200000
+  samples x the area sampled) is an estimate and `at` lists up to 5 spots, spread so separate undercuts
+  all show. It is skipped over 200000
   triangles, as `thin_wall` is.
 
 `--pull auto` tries `x`, `y` and `z` and keeps the one with the fewest failing rules, then the least

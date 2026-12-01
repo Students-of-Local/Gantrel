@@ -31,25 +31,57 @@ OPEN = "the mesh is open, so inside and outside are unknown"
 TOO_BIG = "too many triangles for the ray test; simplify the mesh"
 
 
+def _flipped_edges(m: Mesh) -> int:
+    """Edges walked the same way by both their faces: where some faces point inward and their neighbours out."""
+    f = m.faces
+    d = np.stack([f.ravel(), np.roll(f, -1, axis=1).ravel()], axis=1)
+    _, counts = np.unique(d, axis=0, return_counts=True)
+    return int((counts > 1).sum())
+
+
 def closed(m: Mesh) -> dict:
     wt = m.watertight()
-    return _r("closed", "pass" if wt["watertight"] else "fail", "open edges + nonmanifold edges = 0",
-              {"open_edges": wt["open_edges"], "nonmanifold_edges": wt["nonmanifold_edges"]},
-              "" if wt["watertight"] else
-              "Repair the mesh in the CAD program or a mesh repair tool: with holes in it inside and outside are "
-              "unknown")
+    flipped = _flipped_edges(m)
+    ok = wt["watertight"] and flipped == 0 and m.volume > 0
+    return _r("closed", "pass" if ok else "fail",
+              "open edges + nonmanifold edges + edges between faces wound opposite ways = 0, volume > 0",
+              {"open_edges": wt["open_edges"], "nonmanifold_edges": wt["nonmanifold_edges"],
+               "flipped_edges": flipped, "volume_mm3": float(m.volume)},
+              "" if ok else
+              "Repair the mesh in the CAD program or a mesh repair tool so it is closed and every face points out: "
+              "otherwise inside and outside are unknown")
 
 
 def _draft_deg(m: Mesh, axis: str) -> np.ndarray:
     return np.degrees(np.arcsin(np.clip(np.abs(m.normals @ AXES[axis]), 0.0, 1.0)))
 
 
+def _walls(m: Mesh, axis: str, low: np.ndarray) -> np.ndarray:
+    """Per face: in `low` and part of a region of `low` faces (joined at shared corners) at least DRAFT_DEPTH_MM
+    deep along the pull. A region, not a face, so a finely meshed wall counts and a sphere's thin parting band
+    does not."""
+    f = m.faces[low]
+    out = np.zeros(len(low), bool)
+    if not len(f):
+        return out
+    corner = (m.tris[low] @ AXES[axis]).ravel()        # each corner's place along the pull
+    n = int(m.faces.max()) + 1
+    root = risk._components(n, f.ravel(), np.roll(f, 1, axis=1).ravel())[f[:, 0]]
+    lo, hi = np.full(n, np.inf), np.full(n, -np.inf)
+    np.minimum.at(lo, np.repeat(root, 3), corner)
+    np.maximum.at(hi, np.repeat(root, 3), corner)
+    out[np.flatnonzero(low)] = (hi - lo)[root] >= DRAFT_DEPTH_MM
+    return out
+
+
 def draft(m: Mesh, axis: str) -> dict:
     deg = _draft_deg(m, axis)
-    along = m.tris @ AXES[axis]
-    wall = np.ptp(along, axis=1) >= DRAFT_DEPTH_MM     # a face this deep along the pull is a wall
-    fail_mm2 = float(m.areas[wall & (deg < DRAFT_FAIL_DEG)].sum())
-    warn_mm2 = float(m.areas[wall & (deg < DRAFT_WARN_DEG)].sum())
+    real = m.areas > 0                                 # a sliver with no area has no normal to judge
+    warn_faces = _walls(m, axis, real & (deg < DRAFT_WARN_DEG))
+    fail_faces = _walls(m, axis, real & (deg < DRAFT_FAIL_DEG))
+    wall = real & (np.ptp(m.tris @ AXES[axis], axis=1) >= DRAFT_DEPTH_MM) | warn_faces
+    fail_mm2 = float(m.areas[fail_faces].sum())
+    warn_mm2 = float(m.areas[warn_faces].sum())
     st = "fail" if fail_mm2 > DRAFT_AREA_MM2 else "warn" if warn_mm2 > DRAFT_AREA_MM2 else "pass"
     return _r("draft", st,
               f"area of faces at least {DRAFT_DEPTH_MM:g} mm deep along the pull with draft under "
@@ -84,12 +116,22 @@ def undercut(m: Mesh, axis: str, is_closed: bool) -> dict:
     dirs = np.sign(m.normals[pick] @ pull)[:, None] * pull[None, :]
     hit = np.isfinite(geometry.ray_distances(pts, dirs, m.tris, min_t=MIN_HIT_MM))
     hits = int(hit.sum())
-    at = np.unique(np.round(pts[hit], 1), axis=0)[:5].tolist() if hits else []
+    at = _spread(np.unique(np.round(pts[hit], 1), axis=0)) if hits else []
     return _r("undercut", "fail" if hits else "pass", formula,
               {"area_mm2": round(hits / UNDERCUT_SAMPLES * total, 1), "samples": UNDERCUT_SAMPLES, "hits": hits,
                "at": at},
               "Open each spot in `at` to the parting line, or plan a side action or lifter in the mold, which the "
               "molder prices" if hits else "")
+
+
+def _spread(pts: np.ndarray, n: int = 5) -> list:
+    """Up to n of the sorted points, each the farthest from those already kept, so separate undercuts all show."""
+    keep = [0]
+    gap = np.linalg.norm(pts - pts[0], axis=1)
+    while len(keep) < min(n, len(pts)):
+        keep.append(int(np.argmax(gap)))
+        gap = np.minimum(gap, np.linalg.norm(pts - pts[keep[-1]], axis=1))
+    return pts[sorted(keep)].tolist()
 
 
 def verdict(rules: list[dict]) -> str:
