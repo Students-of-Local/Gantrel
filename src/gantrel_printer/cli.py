@@ -545,29 +545,83 @@ RISK_NEXT = {"will_fail": "Tell the person the print will fail and why, and offe
              "should_print": "Tell the person nothing predicts a failure; plan or slice it next"}
 
 
+def risk_for(path, printer=None, material="PLA", supports="auto", brim_mm=0.0, orient="best", plan=None) -> dict:
+    """The risk report behind `risk` and the MCP risk tool. Raises ConfigError (MeshError) for bad input only.
+
+    orient: best (the planner's) or asis (as drawn). plan: the whole plan --json result; the part is turned
+    its way and judged as it then sits, and orientation.mode is plan. A fault inside a rule is not caught.
+    """
+    import math
+
+    import numpy as np
+
+    from .plan import geometry, mesh as pmesh, risk
+    rot = None
+    if plan is not None:
+        if orient != "best":
+            raise ConfigError("a plan and an orientation both choose how the part sits",
+                              "Give the plan or the orientation, not both")
+        rot = _plan_rotation(plan)
+        if rot is None:
+            raise ConfigError("the plan has no orientations[0].rotation_matrix",
+                              "Pass the whole JSON that gantrel-printer plan --json printed")
+    try:
+        prof = _plan_printer(printer or risk.DEFAULT_PRINTER, material)
+        m = pmesh.load(path)
+    except ValueError as err:
+        raise ConfigError(str(err), "Check the file and the printer name") from None
+    if rot is not None and not pmesh.is_oriented_output(path):   # a --write-oriented file is already turned
+        m = m.transformed(rot)
+    rep = risk.report(m, prof, slicing.pack_materials_family(prof) or material, supports, brim_mm,
+                      "asis" if rot is not None else orient)
+    if rot is not None:
+        down = rot.T @ np.array([0.0, 0.0, -1.0])
+        spin = rot @ geometry.rotation_to(down, [0.0, 0.0, -1.0]).T   # what turns about z after the tip
+        rep["orientation"] = risk._round({
+            "mode": "plan", "rotate_xyz_deg": geometry.euler_xyz_deg(rot), "down_vector": [float(v) for v in down],
+            "z_rotation_deg": round(math.degrees(math.atan2(spin[1, 0], spin[0, 0]))) % 360})
+    return rep
+
+
+def _read_json(path: str, what: str):
+    p = Path(path).expanduser()
+    try:
+        return json.loads(p.read_text())
+    except FileNotFoundError:
+        raise ConfigError(f"no file at {p}", f"Give the path to {what}") from None
+    except (OSError, UnicodeDecodeError) as err:
+        raise ConfigError(f"can't read {p} ({err})", f"Give the path to {what}") from None
+    except json.JSONDecodeError as err:
+        raise ConfigError(f"{p} is not valid JSON ({err.msg} at line {err.lineno})", f"Give {what}") from None
+
+
 def cmd_risk(args):
     """Predict whether a part will fail to print, and why. Reads a file; contacts no printer, slices nothing."""
-    from .plan import mesh as pmesh, risk
-    # Only bad input exits 2: the loaders raise ConfigError (MeshError) or ValueError, and report raises
-    # ConfigError for its settings. Anything else from the rules is Gantrel's fault and is not caught here.
+    from .plan import risk
+    # Only bad input exits 2: risk_for raises ConfigError (MeshError) for it. Anything else from the rules is
+    # Gantrel's fault and is not caught here.
     try:
-        printer = _plan_printer(args.printer or risk.DEFAULT_PRINTER, args.material)
-        m = pmesh.load(args.file)
-    except (ConfigError, ValueError) as err:
-        print(f"ERROR: {err}", file=sys.stderr)
-        print("NEXT: tell the person what is wrong with the input and how to fix it", file=sys.stderr)
-        return EXIT_USAGE
-    try:
-        rep = risk.report(m, printer, slicing.pack_materials_family(printer) or args.material, args.supports,
-                          args.brim, args.orient)
+        plan = None
+        if args.plan:
+            if args.orient is not None:
+                raise ConfigError("--plan and --orient both choose how the part sits",
+                                  "Drop --orient: --plan turns the part the plan's way")
+            plan = _read_json(args.plan, "the JSON that gantrel-printer plan --json printed")
+        rep = risk_for(args.file, args.printer, args.material, args.supports, args.brim, args.orient or "best", plan)
     except ConfigError as err:
-        print(f"ERROR: {err}", file=sys.stderr)
-        print("NEXT: tell the person what is wrong with the input and how to fix it", file=sys.stderr)
+        nxt = "tell the person what is wrong with the input and how to fix it"
+        if args.json:
+            print(json.dumps({"error": err.message, "fix": err.hint or "Fix the input as the error says, then run "
+                              "gantrel-printer risk again", "next": nxt}, indent=2))
+        else:
+            print(f"ERROR: {err}", file=sys.stderr)
+            print(f"NEXT: {nxt}", file=sys.stderr)
         return EXIT_USAGE
     if args.json:
         print(risk.to_json({**rep, "next": RISK_NEXT[rep["verdict"]]}))
     else:
-        lines = [f"Risk for {rep['model']} on {printer.label}, {rep['material']}, supports {rep['supports']}, brim "
+        label = _plan_printer(args.printer or risk.DEFAULT_PRINTER, args.material).label
+        lines = [f"Risk for {rep['model']} on {label}, {rep['material']}, supports {rep['supports']}, brim "
                  f"{rep['brim_mm']:g} mm, orientation {rep['orientation']['mode']}: "
                  f"{rep['verdict'].replace('_', ' ').upper()} ({len(rep['fails'])} failed, "
                  f"{len(rep['warns'])} warning(s), {rep['seconds']:g} s)"]
@@ -935,8 +989,10 @@ def parser() -> argparse.ArgumentParser:
     sp.add_argument("--material", default="PLA")
     sp.add_argument("--supports", default="auto", choices=["off", "auto", "on"])
     sp.add_argument("--brim", type=float, default=0.0, metavar="MM", help="brim width in mm (default 0)")
-    sp.add_argument("--orient", default="best", choices=["best", "asis"],
-                    help="best: the planner's orientation; asis: the file's own")
+    sp.add_argument("--orient", choices=["best", "asis"],
+                    help="best (default): the planner's orientation; asis: the file's own")
+    sp.add_argument("--plan", metavar="PLAN.JSON", help="judge the part turned the way this plan --json output "
+                                                         "chose (not with --orient)")
     add("jobs", cmd_jobs, "files uploaded with this tool")
     add("prints", cmd_prints, "every print start or resume asked for through Local Studio, and its outcome")
     for name, fn, h in (("pause", cmd_pause, "pause now (safe)"),

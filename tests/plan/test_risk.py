@@ -295,7 +295,7 @@ def test_cli_text_and_exit_status(capsys, tmp_path):
     assert rc == 2 and "UNOBTAINIUM" in err
     for brim in ("-1", "1e200", "nan"):
         rc, out, err = run(capsys, "risk", path, "--brim", brim, "--json")
-        assert rc == 2 and "brim" in err and "Traceback" not in out + err
+        assert rc == 2 and "brim" in json.loads(out)["error"] and "Traceback" not in out + err
 
 
 def test_a_million_triangles_in_budget_and_the_skip_says_why():
