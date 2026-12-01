@@ -50,3 +50,30 @@ Y-up to Z-up rotation, flipped for `B.Cu` parts under `R_z(rz) @ R_x(180)`).
 
 `gantrel-mcp` exposes `parts_doctor`, `parts_search`, `parts_show`, `parts_match_pcb`,
 `parts_place`, and `parts_unplace`. None download files over the network or touch a printer.
+
+## Device library
+
+The KiCad catalog gives a part's shape. The device library says what a board or module can plug into.
+It lives in `src/gantrel_parts/data/devices.json` and is written in this repo from data sheets:
+facts in our own words, each one citing the page it came from. A value no primary page publishes is
+`null`; the library never guesses. `gantrel-parts` refuses to load a file with an uncited fact, an
+unknown source, a pinout that doesn't fit its connector, or a bad LCSC number or I2C address.
+
+- `gantrel-parts devices [--kind board|sensor|display|module] [--json]` lists the devices.
+- `gantrel-parts device ID [--json]` shows one device's ports, voltages, I2C addresses and sources.
+- `gantrel-parts compat DEV:PORT DEV:PORT [--json]` says whether two ports connect:
+  - `direct`: the two connectors plug together.
+  - `cable`: a listed cable joins them, every wire lands on a matching signal (TX on RX), and
+    every live pin has a wire. A cable is tried both ways round.
+  - `adapter`: the signals match, but the logic voltages need a level shifter, or no listed plug or
+    cable joins them (it prints the wiring by signal name).
+  - `no`: two power sources meet, a supply is outside the other board's range, a signal lands on an
+    unconnected pin, half a bus is wired (SDA without SCL), or no signal matches.
+
+  When a board doesn't publish its logic level or what it does on a power pin, the answer carries a
+  note to check before joining them.
+
+  It exits 0 when the ports connect, 1 for `no`, and 2 for an unknown device or port.
+
+The seed set is three Qwiic / STEMMA QT boards (QT Py RP2040, SHT40, 128x32 OLED), the JST SH 4-pin
+header and housing, and Adafruit's 100 mm JST SH cable.
