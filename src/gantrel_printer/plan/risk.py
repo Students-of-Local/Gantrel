@@ -1,6 +1,7 @@
 """Predict whether a part will fail to print, and why, from the mesh alone.
 
-One mesh in one orientation on one printer with one filament. Nothing is sliced, no printer is contacted
+One mesh in one orientation (with supports off and --orient best, chosen from the planner's first five)
+on one printer with one filament. Nothing is sliced, no printer is contacted
 and the network is never used. Every rule returns check.py's shape {rule, status, formula, values, fix}.
 The verdict is will_fail if any rule fails, at_risk if none fails and any warns, should_print otherwise; a
 skip never changes it. Supports are a setting: rules that supports cure (floating body, islands, overhang,
@@ -431,9 +432,10 @@ def report(m: Mesh, printer: PrinterProfile, material: str, supports: str = "aut
     fits_planner(m)
     if orient_mode == "best":
         # The planner ranks by what supports cost, which says nothing when supports are off. Then the rules
-        # judge its first few, and the one with the fewest fails, then warns, wins; ties keep the planner's order.
+        # judge its first few that fit the bed, and the one with the fewest fails, then warns, wins; ties keep
+        # the planner's order. One that does not fit is never traded for a fitting one's overhang.
         ranked = orient.rank(m, printer, fil, "quality")
-        tries = ranked[:JUDGE_TOP] if supports == "off" else ranked[:1]
+        tries = ([c for c in ranked[:JUDGE_TOP] if c.fits] or ranked[:1]) if supports == "off" else ranked[:1]
     else:
         tries = [orient.evaluate(m, np.array([0.0, 0.0, -1.0]), printer, fil)]
     cand, rules, judged = None, None, 0

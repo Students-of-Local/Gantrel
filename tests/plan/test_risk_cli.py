@@ -38,12 +38,14 @@ def test_case_4_plan_turns_the_part_the_plans_way(capsys, mushroom_plan):
     assert best["rotate_xyz_deg"] != [0, 0, 0]          # the plan really turns the mushroom
     rc, out, _ = run(capsys, "risk", stl, "--plan", plan, "--json")
     rep = json.loads(out)
-    assert rep["orientation"]["mode"] == "plan"
+    assert rep["orientation"]["mode"] == "plan" and rep["orientation"]["judged"] == 1
     # Angles compare modulo 360: -180 and 180 degrees are the same turn.
     assert all(abs((a - b + 180) % 360 - 180) <= 0.01
                for a, b in zip(rep["orientation"]["rotate_xyz_deg"], best["rotate_xyz_deg"], strict=True))
     assert rep["orientation"]["down_vector"] == pytest.approx(best["down_vector"], abs=0.01)
     assert rep["orientation"]["z_rotation_deg"] == best["z_rotation_deg"]
+    rc_off, out_off, _ = run(capsys, "risk", stl, "--plan", plan, "--supports", "off", "--json")
+    assert json.loads(out_off)["orientation"]["judged"] == 1     # a plan turns the part; nothing else is judged
     rc2, out2, _ = run(capsys, "risk", turned, "--orient", "asis", "--json")
     asis = json.loads(out2)
     assert (rc, rep["verdict"], rep["fails"], rep["warns"]) == (rc2, asis["verdict"], asis["fails"], asis["warns"])
