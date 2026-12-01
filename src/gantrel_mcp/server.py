@@ -510,7 +510,13 @@ def build() -> MCPServer:
         """Check a whole product.json: every connection, then each bus's I2C addresses, power source, voltages,
         current budget and logic levels. A product that fails is an answer, with each error in findings."""
         real = files.checked(path, "product")
-        r = parts("product", "check", "--json", "--", str(real))
+        try:
+            r = parts("product", "check", "--json", "--", str(real))
+        except Refused as err:
+            if not str(err).startswith("product:"):  # a timeout or an unreadable file keeps its own advice
+                raise
+            raise Refused(str(err), "Fix that field in the product file, then call parts_product_check again") \
+                from None
         said = {f["level"] for f in r.get("findings", [])}
         if r.get("result") == "fail":
             r["next"] = ("Fix each error in findings (parts_device and parts_compat show the facts), then call "

@@ -94,7 +94,8 @@ A `product.json` names the boards in a product and how they plug together:
 ```
 
 `devices` maps your own names to library ids, so a product can hold two of one board. `i2c` (optional)
-pins an address; `enclosure` (optional) is a path next to the product file.
+pins an address; `enclosure` (optional) is a path next to the product file (its real folder,
+after links).
 
 `gantrel-parts product check product.json [--json]` checks each connection with `compat`, then each bus:
 ports joined by a cable or by a board's own pass-through (`buses` in the library) are one bus. It fails
