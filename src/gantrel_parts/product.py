@@ -51,7 +51,8 @@ def validate(prod: Any, lib: dict) -> None:
     if set(prod) - KEYS:
         raise Refused(f"product: unknown keys {sorted(set(prod) - KEYS)}; allowed: {sorted(KEYS)}")
     if not (isinstance(prod.get("name"), str) and prod["name"]) \
-            or any(unicodedata.category(ch)[0] == "C" for ch in prod["name"]):  # it lands in exported files
+            or any(unicodedata.category(ch)[0] == "C" or unicodedata.category(ch) in ("Zl", "Zp")
+                   for ch in prod["name"]):  # it lands in exported files
         raise Refused("product: name: must be a non-empty string without control characters")
     devs = prod.get("devices")
     if not (isinstance(devs, dict) and devs):

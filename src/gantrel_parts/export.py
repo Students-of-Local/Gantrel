@@ -9,6 +9,7 @@ from __future__ import annotations
 import csv
 import io
 import os
+import re
 import tempfile
 from pathlib import Path
 
@@ -28,8 +29,9 @@ def _source(lib: dict, item: dict) -> str:
 
 
 def _part(lib: dict, kind: str, item_id: str, item: dict, qty: int, refs: list[str], sep: str) -> dict:
-    return {"qty": qty, "kind": kind, "item": item_id, "name": item["name"], "manufacturer": item["manufacturer"],
-            "mpn": item["mpn"], "lcsc": item.get("lcsc") or "", "refs": sep.join(refs), "source": _source(lib, item)}
+    return {"qty": qty, "kind": kind, "item": item_id, "name": item["name"],
+            "manufacturer": item.get("manufacturer") or "", "mpn": item.get("mpn") or "",
+            "lcsc": item.get("lcsc") or "", "refs": sep.join(refs), "source": _source(lib, item)}
 
 
 def bom(lib: dict, prod: dict, checked: dict) -> tuple[list[dict], list[dict], list[dict]]:
@@ -84,30 +86,47 @@ def bom_csv(lines: list[dict]) -> str:
     return out.getvalue()
 
 
+def _md_text(s: str) -> str:
+    """Escape Markdown and HTML so text from product.json shows as text, never as a link or a tag."""
+    return re.sub(r"([\\`*_{}\[\]()<>#+\-.!|~&:])", r"\\\1", s)
+
+
 def links_md(name: str, links: list[dict]) -> str:
     rows = [f"- {x['item']}: {x['url']}" for x in links]
-    return "\n".join([f"# {name}: where to buy", "", *rows, ""])
+    return "\n".join([f"# {_md_text(name)}: where to buy", "", *rows, ""])
 
 
-def _mode() -> int:
-    """The mode a plain open() would give a new file: 0666 less the umask."""
+def _read_umask() -> int:
     mask = os.umask(0)
     os.umask(mask)
-    return 0o666 & ~mask
+    return mask
+
+
+# Read once at import, before any thread starts, so a write never briefly clears the process umask.
+MODE = 0o666 & ~_read_umask()  # the mode a plain open() gives a new file
 
 
 def _write_all(texts: dict[Path, str]) -> None:
-    """Write every file to a temp file first, then rename each over its target, so a failed write leaves
-    the old files as they were and a reader never sees half a file."""
+    """Write every file to a temp file first, then rename each over its target. A failed write leaves the
+    old files as they were, and a reader never sees half a file. A rename can still fail after an earlier
+    one landed; the error then names the files that were updated."""
     tmps: dict[Path, str] = {}
     try:
         for path, text in texts.items():
             fd, tmps[path] = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
             with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
                 f.write(text)
-            os.chmod(tmps[path], _mode())  # mkstemp makes 0600; the person may share this folder
+            os.chmod(tmps[path], MODE)  # mkstemp makes 0600; the person may share this folder
+        done: list[str] = []
         for path, tmp in tmps.items():
-            os.replace(tmp, path)
+            try:
+                os.replace(tmp, path)
+            except OSError as exc:
+                if done:
+                    raise PartsError(f"export: {', '.join(done)} updated but {path.name} was not "
+                                     f"({exc.strerror or exc}), so they no longer match; export again") from None
+                raise
+            done.append(path.name)
     finally:
         for tmp in tmps.values():
             Path(tmp).unlink(missing_ok=True)
