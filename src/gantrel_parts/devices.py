@@ -255,6 +255,9 @@ def _device(lib: dict, item: str, d: dict) -> None:
 GROUPS = (frozenset({"SDA", "SCL"}), frozenset({"D+", "D-"}))
 NOT_DATA = POWER | {"GND", "NC"}
 SINKS_NOTE = "neither port supplies"  # a pairwise note; a product check judges power over the whole bus
+# Notes for data a port leaves out; a product check matches on these.
+POWER_UNKNOWN = "does not publish what it does on"
+LOGIC_UNKNOWN = "does not publish its logic level"
 
 
 def cite_keys(obj: dict) -> list[str]:
@@ -355,7 +358,7 @@ def _rails(rows: list[dict], a: str, pa: dict, b: str, pb: dict) -> tuple[list[s
             why, note = _power(wa, wb)
             clash += [why] if why else []
             notes += [note] if note else []
-        notes += [f"{ref} does not publish what it does on {sig}; check before joining"
+        notes += [f"{ref} {POWER_UNKNOWN} {sig}; check before joining"
                   for ref, w in ((a, wa), (b, wb)) if w is None]
     return clash, notes
 
@@ -422,7 +425,7 @@ def compat(lib: dict, a: str, b: str, names: dict | None = None) -> dict:
         out["needs"] = sorted(set(out["needs"]) | {"level shifter"})
         out["reasons"].append(f"logic {la[0]:g} to {la[1]:g} V and {lb[0]:g} to {lb[1]:g} V do not overlap")
     if data:
-        out["notes"] += [f"{ref} does not publish its logic level; check before joining"
+        out["notes"] += [f"{ref} {LOGIC_UNKNOWN}; check before joining"
                          for ref, lv in ((a, la), (b, lb)) if lv is None]
     out["notes"] = sorted(set(out["notes"]))
     return out
