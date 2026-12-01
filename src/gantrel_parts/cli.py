@@ -155,6 +155,7 @@ def _cmd_device(args) -> int:
     for p in d["ports"]:
         pw = p.get("power") or {}
         power = f", {pw['role']} {pw.get('v', pw.get('range'))} V on {pw['signal']}" if pw else ""
+        power += f", max {pw['max_ma']:g} mA" if pw.get("max_ma") else ""
         addr = f", I2C {' '.join(p['i2c_addresses'])}" if p.get("i2c_addresses") else ""
         logic = f"{p['logic_v']} V" if p.get("logic_v") else "not published"
         print(f"  port {p['id']}: {p['connector']}, pinout {p['pinout']}, logic {logic}{power}{addr}")

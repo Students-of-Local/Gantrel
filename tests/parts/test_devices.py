@@ -92,6 +92,9 @@ def test_01_seed_loads():
     assert sorted(SEED["devices"]) == ["adafruit-2652", "adafruit-3317", "adafruit-4440", "adafruit-4885",
                                        "adafruit-4900"]
     assert list(SEED["cables"]) == ["adafruit-4210"] and len(SEED["mates"]) == 1
+    d = SEED["devices"]
+    assert d["adafruit-4440"]["draw_ma"] == 20 and d["adafruit-4900"]["ports"][0]["power"]["max_ma"] == 500
+    assert d["adafruit-4885"]["buses"] == [["qt1", "qt2"]] and d["adafruit-4900"].get("buses") is None
 
 
 def test_02b_qt_py_to_bme280_by_cable():
@@ -259,6 +262,14 @@ BREAKS = [
     (lambda lib: lib["devices"][SHT].update(model_id="bad id!"), "model_id: not a kicad-3d-glb id"),
     (lambda lib: lib["devices"]["adafruit-4440"].update(size_mm=[35.0, 20.0]), "size_mm: must be [short, long]"),
     (lambda lib: lib["devices"]["adafruit-3317"]["holes"].update(count=0), "adafruit-3317: holes: must be"),
+    (lambda lib: lib["devices"][SHT].update(buses=[["qt1", "zz"]]), "adafruit-4885: buses: each port must exist"),
+    (lambda lib: lib["devices"][SHT].update(buses=[["qt1", "qt2"], ["qt2", "qt1"]]), "buses: each port must exist"),
+    (lambda lib: lib["devices"][SHT].update(buses=[["qt1"]]), "adafruit-4885: buses: must be a list"),
+    (lambda lib: lib["devices"]["adafruit-4440"].update(draw_ma=0), "adafruit-4440: draw_ma: must be a positive"),
+    (lambda lib: lib["devices"]["adafruit-4440"].update(draw_ma="20"), "adafruit-4440: draw_ma: must be a positive"),
+    (lambda lib: lib["devices"][SHT]["ports"][0]["power"].update(max_ma=5), "ports.qt1.power: a sink has only"),
+    (lambda lib: lib["devices"]["adafruit-4900"]["ports"][0]["power"].update(max_ma=-1),
+     "ports.qt.power.max_ma: must be a positive"),
     (lambda lib: lib["devices"]["adafruit-3317"]["holes"].update(count="4"), "adafruit-3317: holes: must be"),
     (lambda lib: lib["devices"]["adafruit-3317"]["holes"].update(diameter_mm=-1), "adafruit-3317: holes: must be"),
     (lambda lib: lib["devices"]["adafruit-3317"]["holes"].pop("diameter_mm"), "adafruit-3317: holes: must be"),
@@ -341,7 +352,7 @@ def test_15_cli_adapter_exits_0(monkeypatch, capsys):
 def test_16_device_shows_ports(capsys):
     assert cli.main(["device", "adafruit-4900"]) == 0
     out = capsys.readouterr().out
-    assert "port qt: jst-sh-4-header, pinout qwiic, logic [3.3, 3.3] V, source 3.3 V on 3V3" in out
+    assert "port qt: jst-sh-4-header, pinout qwiic, logic [3.3, 3.3] V, source 3.3 V on 3V3, max 500 mA" in out
     assert cli.main(["device", "adafruit-4900", "--json"]) == 0
     info = json.loads(capsys.readouterr().out)
     assert info["sources"]["adafruit-4900"] == "https://www.adafruit.com/product/4900"
