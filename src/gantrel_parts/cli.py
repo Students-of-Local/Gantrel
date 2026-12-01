@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -165,7 +166,8 @@ def _cmd_device(args) -> int:
 
 def _cmd_product(args) -> int:
     lib = devices.load()
-    r = product.check(lib, product.load(args.path, lib), Path(args.path).parent)
+    # The enclosure sits next to the real product file, after links, as the MCP tool sees it.
+    r = product.check(lib, product.load(args.path, lib), Path(os.path.realpath(args.path)).parent)
     if args.json:
         emit(r)
     else:

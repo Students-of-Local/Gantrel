@@ -80,8 +80,9 @@ def validate(prod: Any, lib: dict) -> None:
     enc = prod.get("enclosure")
     if enc is not None:
         if not (isinstance(enc, str) and enc) or Path(enc).is_absolute() or enc.startswith(("/", "\\")) \
-                or ".." in PurePosixPath(enc.replace("\\", "/")).parts:
-            raise Refused("product: enclosure: must be a path relative to the product file, without ..")
+                or ".." in PurePosixPath(enc.replace("\\", "/")).parts or any(ord(ch) < 0x20 for ch in enc):
+            raise Refused("product: enclosure: must be a path relative to the product file, without .. or "
+                          "control characters")
 
 
 class _Union:
@@ -275,6 +276,8 @@ def check(lib: dict, prod: dict, base: Path) -> dict:
             add("error", f"enclosure {enc} leads outside the product folder")
         elif not target.exists():
             add("error", f"enclosure {enc} does not exist next to the product file")
+        elif not target.is_file():
+            add("error", f"enclosure {enc} is a folder, not a file")
     findings.sort(key=lambda f: (LEVELS.index(f["level"]), f["bus"] or 0, f["text"]))
     fail = any(f["level"] == "error" for f in findings)
     return {"ok": True, "result": "fail" if fail else "pass", "name": prod["name"], "connections": conns,

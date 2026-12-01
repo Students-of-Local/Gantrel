@@ -206,7 +206,10 @@ def test_mcp_product_check_warnings(tmp_path, monkeypatch):
 def test_mcp_product_check_refuses(tmp_path, monkeypatch):
     _device_env(tmp_path, monkeypatch)
     r = call("parts_product_check", {"path": _product(tmp_path, WEATHER | {"extra": 1})})
-    assert r.is_error and "unknown keys ['extra']" in r.text
+    assert r.is_error and "ERROR (refused): product: unknown keys ['extra']" in r.text
+    assert "Fix that field in the product file, then call parts_product_check again" in r.text
+    r = call("parts_product_check", {"path": _product(tmp_path, WEATHER | {"enclosure": "a\x00b"}, "nul.json")})
+    assert r.is_error and "enclosure: must be a path relative" in r.text
     r = call("parts_product_check", {"path": str(tmp_path / "none.json")})
     assert r.is_error and "no file at" in r.text
     r = call("parts_product_check", {"path": "/etc/hosts"})

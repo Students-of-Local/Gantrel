@@ -127,6 +127,8 @@ def test_12_a_level_shifter_is_a_warning():
     (lambda p: p["devices"].update(Bad="adafruit-4885"), "'Bad' must be lowercase"),
     (lambda p: p.update(enclosure="../x.json"), "enclosure: must be a path relative"),
     (lambda p: p.update(enclosure="/etc/x"), "enclosure: must be a path relative"),
+    (lambda p: p.update(enclosure="a\x00b"), "enclosure: must be a path relative"),
+    (lambda p: p.update(enclosure="a\nb"), "enclosure: must be a path relative"),
     (lambda p: p.update(extra=1), "unknown keys ['extra']"),
     (lambda p: p["connections"].append({"a": "mcu:zz", "b": "th:qt1"}), "has no port 'zz'"),
     (lambda p: p["connections"].append({"a": "who:qt", "b": "th:qt1"}), "unknown instance 'who'"),
@@ -160,6 +162,25 @@ def test_14b_enclosure_must_stay_in_the_folder(tmp_path):
     (tmp_path / "prod" / "gone.json").symlink_to(tmp_path / "nothing.json")
     p["enclosure"] = "gone.json"
     assert _errors(_check(p, base=tmp_path / "prod")) == ["enclosure gone.json leads outside the product folder"]
+
+
+def test_14c_enclosure_is_a_file(tmp_path):
+    (tmp_path / "sub").mkdir()
+    p = copy.deepcopy(WEATHER) | {"enclosure": "sub"}
+    assert _errors(_check(p, base=tmp_path)) == ["enclosure sub is a folder, not a file"]
+    p["enclosure"] = "."
+    assert _errors(_check(p, base=tmp_path)) == ["enclosure . is a folder, not a file"]
+
+
+def test_14d_a_linked_product_finds_its_enclosure_by_its_real_folder(tmp_path, capsys):
+    (tmp_path / "real").mkdir()
+    (tmp_path / "link").mkdir()
+    prod = tmp_path / "real" / "product.json"
+    prod.write_text(json.dumps(WEATHER | {"enclosure": "case.json"}))
+    (tmp_path / "real" / "case.json").write_text("{}")
+    (tmp_path / "link" / "product.json").symlink_to(prod)
+    assert cli.main(["product", "check", str(tmp_path / "link" / "product.json"), "--json"]) == 0
+    capsys.readouterr()
 
 
 def test_15_cli_exit_codes(tmp_path, capsys):
