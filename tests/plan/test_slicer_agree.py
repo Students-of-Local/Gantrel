@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+import corpus
 import shapes
 from gantrel_printer import materials, slicing
 from gantrel_printer.errors import ConfigError
@@ -148,8 +149,8 @@ CORPUS = {
 }
 
 
-def test_10_12_corpus_agrees_with_prusaslicer(tmp_path):
-    floor = json.loads(FLOOR.read_text())
+def _prusaslicer(floor: dict) -> list[str]:
+    """The argv prefix for the PrusaSlicer version the floor was measured with; skip (or fail in CI) without it."""
     found = slicing.find_slicers().get("prusaslicer")
     version = slicing.run_slicer(found + ["--help"], 60)[1].splitlines()[:1] if found else []
     if not version or floor["version"] not in version[0]:
@@ -157,22 +158,52 @@ def test_10_12_corpus_agrees_with_prusaslicer(tmp_path):
         if os.environ.get("GANTREL_REQUIRE_SLICER") == "1":
             pytest.fail(f"GANTREL_REQUIRE_SLICER=1 but {why}")
         pytest.skip(why)
-    s = slicing.settings(GENERIC, slicing.material("PLA")) | {
-        "support": "on", "support_threshold_deg": 90 - materials.get("PLA").max_overhang_deg}
-    rows = []
-    for name, build in CORPUS.items():
-        stl = pmesh.write_stl(tmp_path / f"{name}.stl", build())
-        out = tmp_path / f"{name}.gcode"
-        argv = found + ["--export-gcode"] + slicing.prusa_args(s, GENERIC) + ["--output", str(out), str(stl)]
-        code, stdout, stderr = slicing.run_slicer(argv, 300)
-        assert code == 0, f"{name}: PrusaSlicer exit {code}: {(stderr or stdout)[-600:]}"
-        warn = [ln for ln in (stdout + stderr).splitlines() if "warn" in ln.lower()]
-        row = {"model": name, "predicted": agree.predict(build(), GENERIC),
-               "support_mm": round(slicing.gcode_features(out)["support_mm"], 1), "warnings": warn}
-        print(json.dumps(row))
-        assert not warn, f"{name}: PrusaSlicer warned; slicer_agreement.json says it does not"
-        rows.append(row)
-    got = agree.table(rows)
+    return found
+
+
+SETTINGS = slicing.settings(GENERIC, slicing.material("PLA")) | {
+    "support": "on", "support_threshold_deg": 90 - materials.get("PLA").max_overhang_deg}
+
+
+def _row(found: list[str], tmp_path: Path, name: str, mesh) -> dict:
+    """Slice one part with supports on at risk's angle and pair the slicer's support with risk's prediction."""
+    stl = pmesh.write_stl(tmp_path / f"{name}.stl", mesh)
+    out = tmp_path / f"{name}.gcode"
+    argv = found + ["--export-gcode"] + slicing.prusa_args(SETTINGS, GENERIC) + ["--output", str(out), str(stl)]
+    code, stdout, stderr = slicing.run_slicer(argv, 300)
+    assert code == 0, f"{name}: PrusaSlicer exit {code}: {(stderr or stdout)[-600:]}"
+    warn = [ln for ln in (stdout + stderr).splitlines() if "warn" in ln.lower()]
+    row = {"model": name, "predicted": agree.predict(mesh, GENERIC),
+           "support_mm": round(slicing.gcode_features(out)["support_mm"], 1), "warnings": warn}
+    print(json.dumps(row))
+    assert not warn, f"{name}: PrusaSlicer warned; slicer_agreement.json says it does not"
+    out.unlink()
+    return row
+
+
+def test_10_12_corpus_agrees_with_prusaslicer(tmp_path):
+    floor = json.loads(FLOOR.read_text())
+    found = _prusaslicer(floor)
+    got = agree.table([_row(found, tmp_path, name, build()) for name, build in CORPUS.items()])
     print(json.dumps(got, indent=2))
     problems = agree.ratchet(got, floor["rows"])
+    assert not problems, "\n".join(problems)
+
+
+GENERATED_PER_FAMILY = 16
+
+
+def test_13_generated_corpus_agrees_with_prusaslicer(tmp_path):
+    """Slice 3b: the generated corpus (corpus.py), 16 parts a family. toobig is left out: it does not fit the
+    bed, so the slicer refuses it. Each disagreement is printed with its family."""
+    floor = json.loads(FLOOR.read_text())
+    found = _prusaslicer(floor)
+    rows = [_row(found, tmp_path, c.name, c.build()) for c in corpus.generate(0, GENERATED_PER_FAMILY)
+            if c.family != "toobig"]
+    for r in rows:
+        if (r["support_mm"] > agree.SUPPORT_MIN_MM) != bool(r["predicted"]):
+            print("disagrees:", r["model"], r["predicted"], r["support_mm"])
+    got = agree.table(rows)
+    print(json.dumps(got, indent=2))
+    problems = agree.ratchet(got, floor["generated"])
     assert not problems, "\n".join(problems)

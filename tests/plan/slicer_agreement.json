@@ -1,13 +1,57 @@
 {
   "slicer": "PrusaSlicer 2.7.2 (Ubuntu 24.04 prusa-slicer 2.7.2+dfsg-1build2)",
   "version": "PrusaSlicer-2.7.2",
-  "note": "Measured by tests/plan/test_slicer_agree.py in CI's slicer job. Any change fails until this file is edited in the same PR. The 2.7.2 command line printed no warning lines for any part, and the test fails if it starts to.",
+  "note": "Measured by tests/plan/test_slicer_agree.py in CI's slicer job. Any change fails until this file is edited in the same PR. The 2.7.2 command line printed no warning lines for any part, and the test fails if it starts to. generated: tests/plan/corpus.py, seed 0, 16 parts a family, toobig left out.",
   "rows": {
-    "floating_body": {"agree": 0, "total": 0},
-    "islands": {"agree": 2, "total": 2},
-    "overhang": {"agree": 5, "total": 5},
-    "several": {"agree": 1, "total": 1},
-    "none": {"agree": 8, "total": 8},
-    "all": {"agree": 16, "total": 16}
+    "floating_body": {
+      "agree": 0,
+      "total": 0
+    },
+    "islands": {
+      "agree": 2,
+      "total": 2
+    },
+    "overhang": {
+      "agree": 5,
+      "total": 5
+    },
+    "several": {
+      "agree": 1,
+      "total": 1
+    },
+    "none": {
+      "agree": 8,
+      "total": 8
+    },
+    "all": {
+      "agree": 16,
+      "total": 16
+    }
+  },
+  "generated": {
+    "floating_body": {
+      "agree": 0,
+      "total": 0
+    },
+    "islands": {
+      "agree": 0,
+      "total": 0
+    },
+    "overhang": {
+      "agree": 0,
+      "total": 0
+    },
+    "several": {
+      "agree": 0,
+      "total": 0
+    },
+    "none": {
+      "agree": 0,
+      "total": 0
+    },
+    "all": {
+      "agree": 0,
+      "total": 0
+    }
   }
 }
