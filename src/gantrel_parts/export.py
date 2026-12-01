@@ -1,17 +1,25 @@
 """Production export for a product that passes its check (`gantrel-parts product export`).
 
 It writes a bill of materials and the buy links the library cites. Every value comes from the library;
-nothing is guessed, and Gantrel never orders, quotes or pays: the person opens the links.
+nothing is guessed, and Gantrel never orders, quotes or pays: the person opens the links. When the
+enclosure is a mesh or a built SolidCraft design, the molding check runs on it as advice for a quote; it
+never stops the export.
 """
 
 from __future__ import annotations
 
 import csv
 import io
+import json
 import os
 import re
 import secrets
+import unicodedata
 from pathlib import Path
+
+from gantrel_printer.plan import dfm, mesh
+from gantrel_solid import build as solid
+from gantrel_solid.cli import Refused as Unbuildable
 
 from . import product
 from .catalog import PartsError, Refused
@@ -19,6 +27,7 @@ from .catalog import PartsError, Refused
 COLUMNS = ("line", "qty", "kind", "item", "name", "manufacturer", "mpn", "lcsc", "refs", "source")
 FORMULA = ("=", "+", "-", "@", "\t", "\r")  # a spreadsheet runs a cell that starts with one of these
 LCSC_URL = "https://www.lcsc.com/product-detail/{}.html"  # the form the library's own LCSC sources use
+MESHES = (".stl", ".3mf")   # enclosure files the molding check reads as they are
 
 
 def _source(lib: dict, item: dict) -> str:
@@ -96,6 +105,77 @@ def links_md(name: str, links: list[dict]) -> str:
     return "\n".join([f"# {_md_text(name)}: where to buy", "", *rows, ""])
 
 
+def _finding(level: str, text: str) -> dict:
+    """A molding finding. Text quoted from a file (a 3MF's error, a design's command) has its control, format and
+    line-separator characters written as \\uXXXX, so it cannot move the cursor or flip text in a terminal."""
+    text = "".join(f"\\u{ord(c):04x}" if unicodedata.category(c) in product.NOT_PLAIN else c for c in text)
+    return {"level": level, "bus": None, "text": f"molding: {text}"}
+
+
+def _stamp(stamp: Path) -> object:
+    """The design gantrel-solid build left in its output folder, or None when it is missing or will not parse."""
+    try:
+        return json.loads(stamp.read_bytes())
+    except (OSError, ValueError, RecursionError):
+        return None
+
+
+def molding(prod: dict, base: Path) -> tuple[dict | None, list[dict]]:
+    """Run the molding check on the enclosure: the dfm result (or None) and its findings. `base` is the
+    product folder; product.check has already proved the enclosure is a regular file inside it."""
+    enc = prod.get("enclosure")
+    if enc is None:
+        return None, []
+    suffix = Path(enc).suffix.lower()
+    if suffix in MESHES:
+        part = Path(enc)
+    elif suffix == ".json":
+        # A SolidCraft design: gantrel-solid build writes its part and the design it ran beside the design.
+        part = Path(enc).parent / solid.OUT / solid.PART
+        stamp = part.parent / solid.STAMP
+        root = os.path.realpath(base)
+        for p in (part, stamp):  # before either is opened, so nothing outside the folder is read
+            if not Path(os.path.realpath(base / p)).is_relative_to(root):
+                return None, [_finding("warn", f"{p.as_posix()} leads outside the product folder")]
+        try:
+            design = solid.read_design(base / enc)
+        except (Unbuildable, RecursionError) as exc:
+            why = str(exc) if isinstance(exc, Unbuildable) else "it is nested too deeply"
+            return None, [_finding("note", f"{enc} is not a design gantrel-solid can build ({why}), so there is no "
+                                           "built part to check")]
+        if not (base / part).exists():
+            return None, [_finding("note", "build the enclosure with gantrel-solid build to check it for molding")]
+        got = _stamp(base / stamp)
+        if got is None:
+            return None, [_finding("warn", f"{stamp.as_posix()} is missing or unreadable, so {part.as_posix()} cannot "
+                                           f"be matched to {enc}; rebuild it with gantrel-solid build to check it")]
+        if json.dumps(got, sort_keys=True) != json.dumps(design, sort_keys=True):  # 1 is not true, 60 not 60.0
+            return None, [_finding("warn", f"{part.as_posix()} was built from a different design than {enc}; "
+                                           "rebuild it with gantrel-solid build to check the current one")]
+    else:
+        return None, [_finding("note", "the check reads an STL or 3MF enclosure, or a SolidCraft design.json; "
+                                       f"{enc} is neither")]
+    rel = part.as_posix()
+    try:
+        m = mesh.load(base / part)
+    except mesh.MeshError as exc:
+        return None, [_finding("warn", f"could not read {rel}: {exc.message}")]
+    except OSError as exc:
+        return None, [_finding("warn", f"could not read {rel}: {exc.strerror or exc}")]
+    rep = dfm.report(m, "auto")
+    pull, findings, skipped = rep["pull"], [], {}
+    for r in rep["rules"]:
+        if r["status"] == "fail":
+            findings.append(_finding("warn", f"{r['rule']} fails on the {pull} pull: {r['fix']}"))
+        elif r["status"] == "warn":
+            findings.append(_finding("note", f"{r['rule']} warns on the {pull} pull: {r['fix']}"))
+        elif r["status"] == "skip":
+            skipped.setdefault(r["values"].get("reason", ""), []).append(r["rule"])
+    for reason, rules in skipped.items():
+        findings.append(_finding("note", f"{', '.join(rules)} skipped: {reason}"))
+    return {"source": rel, "verdict": rep["verdict"], "pull": pull, "rules": rep["rules"]}, findings
+
+
 def _write_all(texts: dict[Path, str]) -> None:
     """Write every file to a temp file first, then rename each over its target. A failed write leaves the
     old files as they were, and a reader never sees half a file. A rename can still fail after an earlier
@@ -126,7 +206,8 @@ def _write_all(texts: dict[Path, str]) -> None:
 
 
 def export(path: str | Path, lib: dict, out: str | Path | None = None) -> dict:
-    """Check the product, then write DIR/bom.csv and DIR/links.md. A failing product writes nothing."""
+    """Check the product, then write DIR/bom.csv and DIR/links.md and run the molding check on the enclosure.
+    A failing product writes nothing and is not checked for molding."""
     real = Path(os.path.realpath(path))
     prod = product.load(path, lib)
     checked = product.check(lib, prod, real.parent)
@@ -139,7 +220,7 @@ def export(path: str | Path, lib: dict, out: str | Path | None = None) -> dict:
             errors.append({"level": "warn", "bus": None, "text": f"{' and '.join(old)} in {target} are from an "
                                                                  "earlier export and do not match this product"})
         return {"ok": True, "result": "fail", "name": prod["name"], "bom": [], "links": [], "files": [],
-                "findings": errors}
+                "dfm": None, "findings": errors}
     if (target.exists() or target.is_symlink()) and not target.is_dir():
         raise Refused(f"export: {target} is not a folder")
     lines, links, own = bom(lib, prod, checked)
@@ -148,7 +229,11 @@ def export(path: str | Path, lib: dict, out: str | Path | None = None) -> dict:
         _write_all({files[0]: bom_csv(lines), files[1]: links_md(prod["name"], links)})
     except OSError as exc:
         raise PartsError(f"export: could not write to {target}: {exc.strerror or exc}") from None
-    findings = [f for f in checked["findings"] if f["level"] != "error"] + own
+    try:
+        report, molded = molding(prod, real.parent)
+    except Exception as exc:  # noqa: BLE001  advice for a quote: a fault in it must not hide the files just written
+        report, molded = None, [_finding("warn", f"the check could not run ({type(exc).__name__}: {exc})")]
+    findings = [f for f in checked["findings"] if f["level"] != "error"] + own + molded
     findings.sort(key=lambda f: (product.LEVELS.index(f["level"]), f["bus"] or 0, f["text"]))
     return {"ok": True, "result": "exported", "name": prod["name"], "bom": lines, "links": links,
-            "files": [str(f) for f in files], "findings": findings}
+            "files": [str(f) for f in files], "dfm": report, "findings": findings}

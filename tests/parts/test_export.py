@@ -1,4 +1,5 @@
-"""Slice 6a: the bill of materials and buy links for a product that passes its check."""
+"""Slice 6a: the bill of materials and buy links for a product that passes its check. Slice 6b3: the
+molding check on its enclosure, from test_22 on."""
 
 import copy
 import csv
@@ -6,13 +7,23 @@ import io
 import json
 import os
 import re
+import sys
+import zipfile
+from pathlib import Path
 
 import pytest
 
 from gantrel_parts import catalog, cli, export
+from gantrel_printer.plan import dfm, mesh as pmesh
+from gantrel_solid import build as solid
 
 from test_devices import SEED, _dev, _lib
 from test_product import WEATHER, _prod
+
+PLAN = str(Path(__file__).resolve().parent.parent / "plan")   # the shared mesh builders
+if PLAN not in sys.path:
+    sys.path.append(PLAN)
+import shapes  # noqa: E402
 
 
 def _write(tmp_path, prod, lib=None, name="product.json"):
@@ -246,3 +257,288 @@ def test_21_files_open_in_binary_mode_where_the_os_has_one(tmp_path, monkeypatch
     monkeypatch.setattr(export.os, "open", spy)
     _export(tmp_path, WEATHER)
     assert flags and all(f & 0x8000 for f in flags)
+
+
+# Slice 6b3: product export runs the molding check on the enclosure.
+
+DESIGN = {"commands": [{"command": "solid.box", "params": {"w": 60}}]}
+
+
+def _tray(draft_deg: float = 2.0):
+    return shapes.tray(60, 40, 20, 2, draft_deg)
+
+
+def _box_tray():
+    """The tray with no draft, built by shapes.boxes (as test_dfm's box_tray)."""
+    return shapes.boxes((0, 60, 0, 40, 0, 2), (0, 60, 0, 2, 0, 20), (0, 60, 38, 40, 0, 20), (0, 2, 0, 40, 0, 20),
+                        (58, 60, 0, 40, 0, 20), name="box-tray")
+
+
+def _stl(path, tris):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(pmesh.stl_bytes(tris))
+    return path
+
+
+def _3mf(path, tris):
+    """A minimal 3MF: one model part holding one object and a build item that names it."""
+    verts = "".join(f'<vertex x="{x!r}" y="{y!r}" z="{z!r}"/>' for x, y, z in tris.reshape(-1, 3).tolist())
+    faces = "".join(f'<triangle v1="{3 * i}" v2="{3 * i + 1}" v3="{3 * i + 2}"/>' for i in range(len(tris)))
+    model = (f'<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xmlns="{pmesh.CORE_NS[1:-1]}">'
+             f'<resources><object id="1" type="model"><mesh><vertices>{verts}</vertices><triangles>{faces}'
+             '</triangles></mesh></object></resources><build><item objectid="1"/></build></model>')
+    with zipfile.ZipFile(path, "w") as z:
+        z.writestr("3D/3dmodel.model", model)
+    return path
+
+
+def _design(folder, built=True, stamp="build", design=DESIGN):
+    """case/design.json, and when built, case/build/part.stl (the drafted tray) and the stamp: by default the one
+    gantrel-solid build's own code writes for this design, else the given design's, or none."""
+    (folder / "case").mkdir(parents=True)
+    (folder / "case" / "design.json").write_text(json.dumps(design), encoding="utf-8")
+    if built:
+        _stl(folder / "case" / solid.OUT / solid.PART, _tray().tris)
+        if stamp == "build":
+            stamp = solid.read_design(folder / "case" / "design.json")
+        if stamp is not None:
+            (folder / "case" / solid.OUT / solid.STAMP).write_text(solid.stamp(stamp), encoding="utf-8")
+
+
+def _molding(r):
+    return [f for f in r["findings"] if f["text"].startswith("molding:")]
+
+
+def _rule(r, name):
+    return next(x for x in r["dfm"]["rules"] if x["rule"] == name)
+
+
+def test_22_a_drafted_stl_case_is_checked(tmp_path):
+    _stl(tmp_path / "case.stl", _tray().tris)
+    r = _export(tmp_path, WEATHER | {"enclosure": "case.stl"})
+    assert r["result"] == "exported"
+    assert (r["dfm"]["source"], r["dfm"]["pull"]) == ("case.stl", "z")
+    assert _rule(r, "draft")["status"] == "pass" and _rule(r, "undercut")["status"] == "pass"
+    assert not [f for f in _molding(r) if f["text"].startswith(("molding: draft", "molding: undercut"))]
+    assert set(r["dfm"]) == {"source", "verdict", "pull", "rules"}   # tried and notes are left out
+
+
+def test_23_an_undrafted_case_still_exports_with_a_warning(tmp_path):
+    _stl(tmp_path / "case.stl", _box_tray().tris)
+    r = _export(tmp_path, WEATHER | {"enclosure": "case.stl"})
+    assert r["result"] == "exported"
+    assert (tmp_path / "export" / "bom.csv").is_file() and (tmp_path / "export" / "links.md").is_file()
+    assert r["dfm"]["verdict"] == "needs_changes"
+    fails = [f for f in _molding(r) if f["text"].startswith("molding: draft fails on the ")]
+    assert len(fails) == 1 and fails[0]["level"] == "warn" and fails[0]["bus"] is None
+    assert fails[0]["text"].endswith(": " + _rule(r, "draft")["fix"])
+
+
+def test_24_a_3mf_case_in_capitals_is_read(tmp_path):
+    _3mf(tmp_path / "CASE.3MF", _tray(0.75).tris)
+    r = _export(tmp_path, WEATHER | {"enclosure": "CASE.3MF"})
+    assert r["dfm"]["source"] == "CASE.3MF" and _rule(r, "draft")["status"] == "warn"
+    notes = [f for f in _molding(r) if f["text"].startswith("molding: draft warns on the ")]
+    assert len(notes) == 1 and notes[0]["level"] == "note"
+
+
+def test_25_a_built_design_is_checked(tmp_path):
+    _design(tmp_path)
+    r = _export(tmp_path, WEATHER | {"enclosure": "case/design.json"})
+    assert r["dfm"]["source"] == "case/build/part.stl"
+    assert _rule(r, "draft")["status"] == "pass" and _rule(r, "undercut")["status"] == "pass"
+
+
+def test_25b_a_design_written_as_a_bare_list_matches_its_build(tmp_path):
+    # gantrel-solid build writes {"commands": [...]} for a design given as a bare list of commands.
+    _design(tmp_path, design=DESIGN["commands"])
+    r = _export(tmp_path, WEATHER | {"enclosure": "case/design.json"})
+    assert r["dfm"]["source"] == "case/build/part.stl" and not _molding(r)
+
+
+def test_25c_keys_build_does_not_keep_do_not_make_it_stale(tmp_path):
+    # Build keeps only commands and sources, so a name or note in the design is not a difference.
+    _design(tmp_path, design=DESIGN | {"name": "case", "sources": "not a list"})
+    r = _export(tmp_path, WEATHER | {"enclosure": "case/design.json"})
+    assert r["dfm"]["source"] == "case/build/part.stl" and not _molding(r)
+
+
+def test_25d_a_design_build_would_refuse_is_a_note(tmp_path):
+    _design(tmp_path, stamp=DESIGN, design={"commands": []})
+    r = _export(tmp_path, WEATHER | {"enclosure": "case/design.json"})
+    assert r["result"] == "exported" and r["dfm"] is None
+    assert [f["level"] for f in _molding(r)] == ["note"]
+    assert _molding(r)[0]["text"].startswith("molding: case/design.json is not a design gantrel-solid can build (")
+
+
+def test_26_an_unbuilt_design_is_a_note(tmp_path):
+    _design(tmp_path, built=False)
+    r = _export(tmp_path, WEATHER | {"enclosure": "case/design.json"})
+    assert r["result"] == "exported" and r["dfm"] is None
+    assert _molding(r) == [{"level": "note", "bus": None, "text": "molding: build the enclosure with gantrel-solid "
+                                                                  "build to check it for molding"}]
+
+
+STALE = ("molding: case/build/part.stl was built from a different design than case/design.json; rebuild it with "
+         "gantrel-solid build to check the current one")
+
+
+def test_27_a_part_built_from_another_design_is_not_checked(tmp_path, monkeypatch):
+    _design(tmp_path, stamp={"commands": [{"command": "solid.box", "params": {"w": 61}}]})
+    calls = []
+    monkeypatch.setattr(pmesh, "load", lambda p: calls.append(p))
+    r = _export(tmp_path, WEATHER | {"enclosure": "case/design.json"})
+    assert r["dfm"] is None and calls == []
+    assert _molding(r) == [{"level": "warn", "bus": None, "text": STALE}]
+
+
+MISSING = ("molding: case/build/design.json is missing or unreadable, so case/build/part.stl cannot be matched to "
+           "case/design.json; rebuild it with gantrel-solid build to check it")
+
+
+def test_28_a_part_with_no_design_beside_it_is_not_checked(tmp_path):
+    _design(tmp_path, stamp=None)
+    r = _export(tmp_path, WEATHER | {"enclosure": "case/design.json"})
+    assert r["dfm"] is None and _molding(r) == [{"level": "warn", "bus": None, "text": MISSING}]
+    (tmp_path / "case" / "build" / "design.json").write_text("{not json", encoding="utf-8")
+    r = _export(tmp_path, WEATHER | {"enclosure": "case/design.json"})
+    assert r["dfm"] is None and _molding(r) == [{"level": "warn", "bus": None, "text": MISSING}]
+
+
+def test_28b_a_part_that_is_a_folder_is_a_warning(tmp_path):
+    _design(tmp_path)
+    part = tmp_path / "case" / "build" / "part.stl"
+    part.unlink()
+    part.mkdir()
+    r = _export(tmp_path, WEATHER | {"enclosure": "case/design.json"})
+    assert r["result"] == "exported" and r["dfm"] is None and (tmp_path / "export" / "bom.csv").is_file()
+    assert [f["level"] for f in _molding(r)] == ["warn"]
+    assert _molding(r)[0]["text"].startswith("molding: could not read case/build/part.stl: ")
+
+
+@pytest.mark.skipif(os.name == "nt" or os.geteuid() == 0, reason="mode 000 still reads on Windows or as root")
+def test_28c_a_part_that_cannot_be_read_is_a_warning(tmp_path):
+    _design(tmp_path)
+    part = tmp_path / "case" / "build" / "part.stl"
+    part.chmod(0)
+    try:
+        r = _export(tmp_path, WEATHER | {"enclosure": "case/design.json"})
+    finally:
+        part.chmod(0o644)
+    assert r["result"] == "exported" and r["dfm"] is None
+    assert _molding(r) == [{"level": "warn", "bus": None, "text": "molding: could not read case/build/part.stl: "
+                                                                  "Permission denied"}]
+
+
+def test_29_another_kind_of_file_is_a_note(tmp_path):
+    (tmp_path / "case.step").write_text("ISO-10303-21;")
+    r = _export(tmp_path, WEATHER | {"enclosure": "case.step"})
+    assert r["dfm"] is None
+    assert _molding(r) == [{"level": "note", "bus": None, "text": "molding: the check reads an STL or 3MF enclosure, "
+                                                                  "or a SolidCraft design.json; case.step is neither"}]
+
+
+def test_30_a_mesh_that_will_not_load_is_a_warning(tmp_path):
+    (tmp_path / "case.stl").write_bytes(b"0123456789")
+    with pytest.raises(pmesh.MeshError) as err:
+        pmesh.load(tmp_path / "case.stl")
+    r = _export(tmp_path, WEATHER | {"enclosure": "case.stl"})
+    assert r["result"] == "exported" and r["dfm"] is None
+    assert (tmp_path / "export" / "bom.csv").is_file()
+    assert _molding(r) == [{"level": "warn", "bus": None,
+                            "text": "molding: could not read case.stl: " + err.value.message}]
+
+
+def test_31_a_link_out_of_the_product_folder_is_never_opened(tmp_path, monkeypatch):
+    home = tmp_path / "product"
+    _design(home)
+    outside = _stl(tmp_path / "outside.stl", _tray().tris)
+    part = home / "case" / "build" / "part.stl"
+    part.unlink()
+    part.symlink_to(outside)
+    calls = []
+    monkeypatch.setattr(pmesh, "load", lambda p: calls.append(p))
+    r = export.export(_write(home, WEATHER | {"enclosure": "case/design.json"}), SEED)
+    assert r["result"] == "exported" and r["dfm"] is None and calls == []
+    assert _molding(r) == [{"level": "warn", "bus": None,
+                            "text": "molding: case/build/part.stl leads outside the product folder"}]
+    part.unlink()   # the stamp leading out is refused the same way, naming it
+    _stl(part, _tray().tris)
+    stamp = home / "case" / "build" / "design.json"
+    (tmp_path / "stamp.json").write_text(stamp.read_text())
+    stamp.unlink()
+    stamp.symlink_to(tmp_path / "stamp.json")
+    r = export.export(home / "product.json", SEED)
+    assert r["dfm"] is None and calls == []
+    assert _molding(r) == [{"level": "warn", "bus": None,
+                            "text": "molding: case/build/design.json leads outside the product folder"}]
+
+
+def test_32_no_enclosure_no_molding_check(tmp_path):
+    r = _export(tmp_path, WEATHER)
+    assert r["result"] == "exported" and r["dfm"] is None and _molding(r) == []
+
+
+def test_33_a_failing_product_is_not_checked(tmp_path, monkeypatch):
+    _stl(tmp_path / "case.stl", _box_tray().tris)
+    calls = []
+    monkeypatch.setattr(pmesh, "load", lambda p: calls.append(p))
+    r = _export(tmp_path, _prod({"mcu": "adafruit-4900", "a": "adafruit-4885", "b": "adafruit-4885"},
+                                [("mcu:qt", "a:qt1"), ("a:qt2", "b:qt1")], enclosure="case.stl"))
+    assert r["result"] == "fail" and r["dfm"] is None and r["files"] == [] and calls == []
+    assert not (tmp_path / "export").exists()
+
+
+def test_34_an_open_mesh_fails_closed_and_skips_the_rest(tmp_path):
+    _stl(tmp_path / "case.stl", _tray().tris[1:])
+    r = _export(tmp_path, WEATHER | {"enclosure": "case.stl"})
+    assert _rule(r, "closed")["status"] == "fail" and _rule(r, "undercut")["status"] == "skip"
+    texts = [f["text"] for f in _molding(r)]
+    assert [f["level"] for f in _molding(r) if f["text"].startswith("molding: closed fails on the ")] == ["warn"]
+    skips = [f for f in _molding(r) if " skipped: " in f["text"]]
+    assert len(skips) == 1 and skips[0]["level"] == "note", texts
+    assert skips[0]["text"].startswith("molding: undercut") and skips[0]["text"].endswith(" skipped: " + dfm.OPEN)
+
+
+def test_35_cli_text_names_the_molding_verdict(tmp_path, capsys):
+    _stl(tmp_path / "case.stl", _box_tray().tris)
+    path = _write(tmp_path, WEATHER | {"enclosure": "case.stl"})
+    assert cli.main(["product", "export", str(path)]) == 0
+    out = capsys.readouterr().out
+    line = next(x for x in out.splitlines() if x.startswith("  molding: needs_changes on the "))
+    assert line.endswith(" pull (case.stl)")
+    assert out.index("  wrote ") < out.index(line)
+
+
+def test_36_a_rerun_gives_the_same_json(tmp_path):
+    _stl(tmp_path / "case.stl", _box_tray().tris)
+    prod = WEATHER | {"enclosure": "case.stl"}
+    first = json.dumps(_export(tmp_path, prod))
+    assert json.dumps(_export(tmp_path, prod)) == first
+
+
+def test_37_a_fault_in_the_check_is_a_warning_not_a_crash(tmp_path, monkeypatch):
+    def boom(m, pull):
+        raise RuntimeError("boom")
+    monkeypatch.setattr(dfm, "report", boom)
+    _stl(tmp_path / "case.stl", _tray().tris)
+    r = _export(tmp_path, WEATHER | {"enclosure": "case.stl"})
+    assert r["result"] == "exported" and r["dfm"] is None and (tmp_path / "export" / "bom.csv").is_file()
+    assert _molding(r) == [{"level": "warn", "bus": None,
+                            "text": "molding: the check could not run (RuntimeError: boom)"}]
+
+
+def test_38_text_from_a_file_cannot_drive_the_terminal(tmp_path):
+    # build quotes a refused command in its message; an escape or a bidi override in it is written as text.
+    _design(tmp_path, built=False, design={"commands": [{"command": "solid.export\x1b[2J\u202e", "params": {}}]})
+    r = _export(tmp_path, WEATHER | {"enclosure": "case/design.json"})
+    text = _molding(r)[0]["text"]
+    assert "\x1b" not in text and "\u202e" not in text
+    assert "solid.export\\u001b[2J\\u202e" in text
+
+
+def test_39_auto_finds_a_case_that_opens_along_x(tmp_path):
+    _stl(tmp_path / "case.stl", _tray().tris[:, :, [2, 0, 1]])   # z to x, a turn, so the faces stay outward
+    r = _export(tmp_path, WEATHER | {"enclosure": "case.stl"})
+    assert r["dfm"]["pull"] == "x"
+    assert _rule(r, "draft")["status"] == "pass" and _rule(r, "undercut")["status"] == "pass"
