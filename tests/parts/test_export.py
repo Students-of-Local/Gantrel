@@ -1,0 +1,137 @@
+"""Slice 6a: the bill of materials and buy links for a product that passes its check."""
+
+import copy
+import csv
+import io
+import json
+
+import pytest
+
+from gantrel_parts import catalog, cli, export
+
+from test_devices import SEED, _dev, _lib
+from test_product import WEATHER, _prod
+
+
+def _write(tmp_path, prod, lib=None, name="product.json"):
+    path = tmp_path / name
+    path.write_text(json.dumps(prod), encoding="utf-8")
+    return path
+
+
+def _export(tmp_path, prod, lib=None, out=None):
+    return export.export(_write(tmp_path, prod), lib or SEED, out)
+
+
+def _rows(r):
+    return [(x["kind"], x["item"], x["qty"], x["refs"]) for x in r["bom"]]
+
+
+def test_01_weather_station(tmp_path):
+    r = _export(tmp_path, WEATHER)
+    assert r["result"] == "exported"
+    assert _rows(r) == [("device", "adafruit-4440", 1, "oled"), ("device", "adafruit-4885", 1, "th"),
+                        ("device", "adafruit-4900", 1, "mcu"),
+                        ("cable", "adafruit-4210", 2, "mcu:qt to th:qt1; th:qt2 to oled:qt1")]
+    assert [x["line"] for x in r["bom"]] == [1, 2, 3, 4]
+    assert r["bom"][2]["source"] == "https://www.adafruit.com/product/4900"
+    assert r["links"][0] == {"item": "adafruit-4440", "kind": "page", "url": "https://www.adafruit.com/product/4440"}
+    here = tmp_path.resolve() / "export"  # the default folder sits next to the real product file
+    assert r["files"] == [str(here / "bom.csv"), str(here / "links.md")]
+    rows = list(csv.DictReader(io.StringIO((tmp_path / "export" / "bom.csv").read_text(encoding="utf-8"))))
+    assert list(rows[0]) == list(export.COLUMNS) and rows[3]["qty"] == "2" and rows[0]["mpn"] == "4440"
+    md = (tmp_path / "export" / "links.md").read_text(encoding="utf-8")
+    assert md.startswith("# t: where to buy\n")
+    assert "- adafruit-4210: https://www.adafruit.com/product/4210" in md
+
+
+def test_02_one_line_per_device_with_its_count(tmp_path):
+    r = _export(tmp_path, _prod({"mcu": "adafruit-4900", "b2": "adafruit-2652", "b1": "adafruit-2652"},
+                                [("mcu:qt", "b1:qt1"), ("b1:qt2", "b2:qt1")]))
+    assert ("device", "adafruit-2652", 2, "b1 b2") in _rows(r)
+
+
+def test_03_a_failing_product_writes_nothing(tmp_path):
+    r = _export(tmp_path, _prod({"mcu": "adafruit-4900", "a": "adafruit-4885", "b": "adafruit-4885"},
+                                [("mcu:qt", "a:qt1"), ("a:qt2", "b:qt1")]))
+    assert r["result"] == "fail" and r["files"] == [] and r["bom"] == []
+    assert r["findings"] and all(f["level"] == "error" for f in r["findings"])
+    assert not (tmp_path / "export").exists()
+
+
+def test_04_a_need_is_a_line_and_a_warning(tmp_path):
+    r = _export(tmp_path, _prod({"mcu": "adafruit-4900", "l5": "logic5"}, [("mcu:qt", "l5:qt")]), _lib())
+    assert ("needs", "level shifter", 1, "mcu:qt to l5:qt") in _rows(r)
+    assert {"level": "warn", "bus": None, "text": "find a part for: level shifter"} in r["findings"]
+
+
+def test_04b_hand_wiring_is_not_a_part(tmp_path):
+    r = _export(tmp_path, _prod({"mcu": "adafruit-4900", "p": "dm"}, [("mcu:qt", "p:p")]), _lib())
+    assert r["result"] == "exported"
+    assert [x["kind"] for x in r["bom"]] == ["device", "device"]
+
+
+def test_05_an_lcsc_number_gives_a_link(tmp_path):
+    lib = copy.deepcopy(SEED)
+    lib["devices"]["adafruit-4885"]["lcsc"] = "C123"
+    r = _export(tmp_path, WEATHER, lib)
+    assert [x["lcsc"] for x in r["bom"] if x["item"] == "adafruit-4885"] == ["C123"]
+    assert {"item": "adafruit-4885", "kind": "lcsc", "url": "https://www.lcsc.com/product-detail/C123.html"} \
+        in r["links"]
+
+
+def test_06_a_formula_is_written_as_text(tmp_path):
+    lib = copy.deepcopy(SEED)
+    lib["devices"]["adafruit-4885"]["name"] = "=SUM(A1)"
+    _export(tmp_path, WEATHER, lib)
+    rows = list(csv.reader(io.StringIO((tmp_path / "export" / "bom.csv").read_text(encoding="utf-8"))))
+    assert rows[2][4] == "'=SUM(A1)"
+    assert export.bom_csv([dict.fromkeys(export.COLUMNS, v) for v in ("+1", "-1", "@x", "\tx", "ok")]) \
+        .splitlines()[1:] == ["'+1,'+1,'+1,'+1,'+1,'+1,'+1,'+1,'+1,'+1", "'-1," * 9 + "'-1", "'@x," * 9 + "'@x",
+                              "'\tx," * 9 + "'\tx", "ok," * 9 + "ok"]
+
+
+def test_07_out_must_be_a_folder(tmp_path):
+    (tmp_path / "taken").write_text("x")
+    with pytest.raises(catalog.Refused, match="is not a folder"):
+        _export(tmp_path, WEATHER, out=tmp_path / "taken")
+
+
+def test_08_the_enclosure_is_the_last_line(tmp_path):
+    (tmp_path / "case.json").write_text("{}")
+    r = _export(tmp_path, WEATHER | {"enclosure": "case.json"})
+    assert _rows(r)[-1] == ("enclosure", "case.json", 1, "")
+
+
+def test_09_no_source_and_no_lcsc_is_a_note(tmp_path):
+    lib = _lib()
+    lib["devices"]["bare"] = _dev([{"id": "qt", "connector": "jst-sh-4-header", "pinout": "qwiic",
+                                    "logic_v": [3.3, 3.3], "power": {"signal": "3V3", "role": "sink",
+                                                                     "range": [3, 5]}}])
+    del lib["devices"]["bare"]["cite"]["mpn"]
+    r = _export(tmp_path, _prod({"mcu": "adafruit-4900", "bare": "bare"}, [("mcu:qt", "bare:qt")]), lib)
+    assert [x["source"] for x in r["bom"] if x["item"] == "bare"] == [""]
+    assert {"level": "note", "bus": None, "text": "no buy link for bare"} in r["findings"]
+
+
+def test_10_export_twice_touches_only_its_files(tmp_path):
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / "other.txt").write_text("keep")
+    _export(tmp_path, WEATHER, out=out)
+    first = (out / "bom.csv").read_bytes()
+    _export(tmp_path, WEATHER, out=out)
+    assert (out / "bom.csv").read_bytes() == first
+    assert sorted(p.name for p in out.iterdir()) == ["bom.csv", "links.md", "other.txt"]
+
+
+def test_11_cli(tmp_path, capsys):
+    path = _write(tmp_path, WEATHER)
+    assert cli.main(["product", "export", str(path)]) == 0
+    out = capsys.readouterr().out
+    assert "wrote " + str(tmp_path.resolve() / "export" / "bom.csv") in out and "links.md" in out
+    assert cli.main(["product", "export", str(path), "--out", str(tmp_path / "o"), "--json"]) == 0
+    assert json.loads(capsys.readouterr().out.strip().splitlines()[-1])["result"] == "exported"
+    (tmp_path / "f").write_text("x")
+    assert cli.main(["product", "export", str(path), "--out", str(tmp_path / "f"), "--json"]) == 2
+    capsys.readouterr()

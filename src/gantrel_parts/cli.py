@@ -8,7 +8,7 @@ import os
 import sys
 from pathlib import Path
 
-from . import catalog, devices, manifest, pcb, pin, product
+from . import catalog, devices, export, manifest, pcb, pin, product
 
 
 def emit(data: dict) -> None:
@@ -166,6 +166,17 @@ def _cmd_device(args) -> int:
 
 def _cmd_product(args) -> int:
     lib = devices.load()
+    if args.product_cmd == "export":
+        r = export.export(args.path, lib, args.out)
+        if args.json:
+            emit(r)
+        else:
+            print(f"{r['name']}: {r['result']}")
+            for f in r["files"]:
+                print(f"  wrote {f}")
+            for f in r["findings"]:
+                print(f"  {f['level']}: {f['text']}")
+        return 1 if r["result"] == "fail" else 0
     # The enclosure sits next to the real product file, after links, as the MCP tool sees it.
     r = product.check(lib, product.load(args.path, lib), Path(os.path.realpath(args.path)).parent)
     if args.json:
@@ -285,6 +296,10 @@ def make_parser() -> argparse.ArgumentParser:
     pc = prs.add_parser("check", help="judge every connection and bus; exit 0 pass, 1 fail, 2 refused")
     pc.add_argument("path", help="product.json")
     pc.add_argument("--json", action="store_true")
+    pe = prs.add_parser("export", help="write bom.csv and links.md for a product that passes; never orders")
+    pe.add_argument("path", help="product.json")
+    pe.add_argument("--out", help="folder for the files (default: export next to the product file)")
+    pe.add_argument("--json", action="store_true")
 
     return p
 
