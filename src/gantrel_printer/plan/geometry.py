@@ -2,8 +2,9 @@
 
 Work is done in chunks so no temporary array grows past CHUNK elements. Rays are never tested against
 every triangle: vertical rays are bucketed on an xy grid and each triangle meets only the rays in the
-cells its bounding box covers; other rays first pass a bounding-sphere test. Only the pairs that could
-hit get the exact test, so the cost follows the pairs that matter, not rays x triangles.
+cells its bounding box covers; other rays pass a sphere test on clusters of triangles, then on each
+triangle. Only the pairs that could hit get the exact test, so the cost follows the pairs that matter,
+not rays x triangles.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import numpy as np
 CHUNK = 2_000_000          # max rays x triangles per numpy step
 EDGE_EPS = 1e-9            # barycentric tolerance: a ray on a shared edge counts for both facets, then deduped
 SAME_Z_MM = 1e-6           # hits closer than this on one column are one hit
+CLUSTER = 8                # triangles per sphere in the ray prefilter's first level
 COLUMNS = 4096             # vertical rays for a cross-section profile (64 x 64 on a square part)
 # Grid points are nudged off round coordinates so they never land exactly on a mesh edge.
 JITTER = (0.1234567, 0.2345678)
@@ -186,11 +188,31 @@ def highest_below(points: np.ndarray, tris: np.ndarray) -> np.ndarray:
     return res
 
 
+def _clusters(cen: np.ndarray, rad: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Triangles in Morton order of their centroids, cut into runs of CLUSTER: each run's members (-1 pads the
+    last run) and the center and radius of a sphere holding every member's bounding sphere."""
+    lo, hi = cen.min(axis=0), cen.max(axis=0)
+    q = ((cen - lo) / np.maximum(hi - lo, 1e-12) * 1023).astype(np.int64)
+    code = np.zeros(len(cen), np.int64)
+    for bit in range(10):
+        for a in range(3):
+            code |= ((q[:, a] >> bit) & 1) << (3 * bit + a)
+    order = np.argsort(code, kind="stable")
+    members = np.full(-(-len(order) // CLUSTER) * CLUSTER, -1, np.int64)
+    members[:len(order)] = order
+    members = members.reshape(-1, CLUSTER)
+    full = np.where(members >= 0, members, members[:, :1])       # pads repeat the run's first member
+    ccen = cen[full].mean(axis=1)
+    crad = (np.linalg.norm(cen[full] - ccen[:, None, :], axis=2) + rad[full]).max(axis=1)
+    return members, ccen, crad
+
+
 def ray_distances(origins: np.ndarray, dirs: np.ndarray, tris: np.ndarray, min_t: float = 1e-6) -> np.ndarray:
     """Distance along each ray to the nearest triangle (Moller-Trumbore), inf when it hits nothing.
 
     A triangle is tested exactly only when the ray's line passes within its bounding sphere (centroid and
-    farthest corner) and the sphere is not wholly behind the origin."""
+    farthest corner) and the sphere is not wholly behind the origin. Rays meet those spheres a cluster at a
+    time: a ray tries a cluster's triangles only when it passes the cluster's sphere, which holds them all."""
     origins = np.asarray(origins, float)
     dirs = np.asarray(dirs, float)
     best = np.full(len(origins), np.inf)
@@ -211,20 +233,31 @@ def ray_distances(origins: np.ndarray, dirs: np.ndarray, tris: np.ndarray, min_t
     oo = np.einsum("ij,ij->i", o, o)
     od = np.einsum("ij,ij->i", o, dn)
     reach = (rad + tol) ** 2
+    members, ccen, crad = _clusters(cen, rad)
+    # A triangle that passes its own test lies within big of the line through the cluster center.
+    big = crad + 2 * tol + math.sqrt(2 * tol * scale)
+    kk = np.einsum("ij,ij->i", ccen, ccen)
     rows: list[np.ndarray] = []
-    cols: list[np.ndarray] = []
+    runs: list[np.ndarray] = []
     step = max(1, CHUNK // len(origins))
-    for s in range(0, len(tris), step):
-        c = cen[s:s + step]
+    for s in range(0, len(ccen), step):
+        c = ccen[s:s + step]
         along = c @ dn.T - od[None, :]                                 # (c - o) . d
-        dist2 = cc[s:s + step, None] + oo[None, :] - 2 * (c @ o.T) - along ** 2
-        near = (dist2 <= reach[s:s + step, None] + tol * scale) & (along >= -(rad[s:s + step, None] + tol))
-        ti, ri = np.nonzero(near)
+        dist2 = kk[s:s + step, None] + oo[None, :] - 2 * (c @ o.T) - along ** 2
+        near = (dist2 <= big[s:s + step, None] ** 2 + tol * scale) & (along >= -big[s:s + step, None])
+        ci, ri = np.nonzero(near)
         rows.append(ri)
-        cols.append(ti + s)
-    ri, j = np.concatenate(rows), np.concatenate(cols)
-    for s in range(0, len(ri), CHUNK):
-        r, jj = ri[s:s + CHUNK], j[s:s + CHUNK]
+        runs.append(ci + s)
+    ri, ci = np.concatenate(rows), np.concatenate(runs)
+    step = max(1, CHUNK // CLUSTER)
+    for s in range(0, len(ri), step):
+        r = np.repeat(ri[s:s + step], CLUSTER)
+        j = members[ci[s:s + step]].ravel()
+        r, j = r[j >= 0], j[j >= 0]
+        along = np.einsum("ij,ij->i", cen[j], dn[r]) - od[r]
+        dist2 = cc[j] + oo[r] - 2 * np.einsum("ij,ij->i", cen[j], o[r]) - along ** 2
+        near = (dist2 <= reach[j] + tol * scale) & (along >= -(rad[j] + tol))
+        r, jj = r[near], j[near]
         d = dirs[r]
         pvec = np.cross(d, e2[jj])
         det = np.einsum("ij,ij->i", pvec, e1[jj])
