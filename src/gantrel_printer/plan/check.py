@@ -123,6 +123,12 @@ def _temps(s, printer, fil):
     return out
 
 
+def machine_fit(printer: PrinterProfile, fil: materials.Filament) -> list[dict]:
+    """The printer and material rules that hold for any settings: the material's coolest temperatures within
+    the printer's hotend and bed, and the enclosure, hardened nozzle and direct drive the material needs."""
+    return _temps({"nozzle_c": fil.nozzle_min_c, "bed_c": fil.bed_min_c}, printer, fil) + _material_fit({}, printer, fil)
+
+
 def _layers(s, n):
     lh, flh = float(s["layer_height_mm"]), float(s["first_layer_height_mm"])
     f = lh / n
@@ -263,14 +269,19 @@ def _cooling(s, fil, part):
                       {"fan_percent": [lo, hi], "fan_min": fil.fan_min_pct, "fan_max": fil.fan_max_pct},
                       f"Set the fan between {fil.fan_min_pct} and {fil.fan_max_pct} percent"))
     if part and part.get("smallest_layer_seconds") is not None:
-        t = float(part["smallest_layer_seconds"])
-        ok = t >= fil.min_layer_time_s
-        out.append(_r("minimum layer time", "pass" if ok else "warn", "fastest layer >= material min layer time",
-                      {"fastest_layer_s": t, "min_layer_time_s": fil.min_layer_time_s,
-                       "layers_below": part.get("layers_below_min_layer_time")},
-                      "The smallest layers print too fast to cool and will sag: the slicer will slow them. "
-                      "Print two copies, lay the part down, or add a cooling tower"))
+        out.append(min_layer_time(fil, part))
     return out
+
+
+def min_layer_time(fil, part: dict) -> dict:
+    """part (or an estimate) carries smallest_layer_seconds and layers_below_min_layer_time."""
+    t = float(part["smallest_layer_seconds"])
+    ok = t >= fil.min_layer_time_s
+    return _r("minimum layer time", "pass" if ok else "warn", "fastest layer >= material min layer time",
+              {"fastest_layer_s": t, "min_layer_time_s": fil.min_layer_time_s,
+               "layers_below": part.get("layers_below_min_layer_time")},
+              "The smallest layers print too fast to cool and will sag: the slicer will slow them. "
+              "Print two copies, lay the part down, or add a cooling tower")
 
 
 def _part(s, n, part):

@@ -27,6 +27,7 @@ from .errors import ConfigError, PrinterError, Refused, SafetyError
 from .model import clip, fmt_duration, material_family
 
 EXIT_ERROR, EXIT_USAGE, EXIT_SAFETY = 1, 2, 3
+EXIT_WILL_FAIL = 3   # gantrel-printer risk: the part is predicted to fail
 REMOTE_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.(gcode|bgcode|3mf|ctb|goo)$")
 RESIN_EXT = ("ctb", "goo")  # pre-sliced resin files; only adapters with accepts_resin take them
 
@@ -422,10 +423,10 @@ def _plan_printer(key: str, material: str | None = None):
         return slicing.PRINTERS[key]
 
 
-def _rule_lines(result: dict) -> list[str]:
+def _rule_lines(result: dict, statuses: tuple[str, ...] = ("fail", "warn")) -> list[str]:
     lines = []
     for r in result["rules"]:
-        if r["status"] in ("fail", "warn"):
+        if r["status"] in statuses:
             vals = ", ".join(f"{k}={v}" for k, v in r["values"].items())
             lines.append(f"  {r['status'].upper()}: {r['rule']} ({r['formula']}; {vals}). {r['fix']}")
     return lines
@@ -537,6 +538,43 @@ def cmd_check(args):
            "The settings pass; tell the person about any warnings")
     out(args, {"printer": printer.key, "material": fil.name, "part_orientation": turned, **c}, "\n".join(lines), nxt)
     return 0 if c["ok"] else EXIT_ERROR
+
+
+RISK_NEXT = {"will_fail": "Tell the person the print will fail and why, and offer each FAIL line's fix before slicing",
+             "at_risk": "Tell the person each warning and its fix; it can print as it is",
+             "should_print": "Tell the person nothing predicts a failure; plan or slice it next"}
+
+
+def cmd_risk(args):
+    """Predict whether a part will fail to print, and why. Reads a file; contacts no printer, slices nothing."""
+    from .plan import mesh as pmesh, risk
+    # Only bad input exits 2: the loaders raise ConfigError (MeshError) or ValueError, and report raises
+    # ConfigError for its settings. Anything else from the rules is Gantrel's fault and is not caught here.
+    try:
+        printer = _plan_printer(args.printer or risk.DEFAULT_PRINTER, args.material)
+        m = pmesh.load(args.file)
+    except (ConfigError, ValueError) as err:
+        print(f"ERROR: {err}", file=sys.stderr)
+        print("NEXT: tell the person what is wrong with the input and how to fix it", file=sys.stderr)
+        return EXIT_USAGE
+    try:
+        rep = risk.report(m, printer, slicing.pack_materials_family(printer) or args.material, args.supports,
+                          args.brim, args.orient)
+    except ConfigError as err:
+        print(f"ERROR: {err}", file=sys.stderr)
+        print("NEXT: tell the person what is wrong with the input and how to fix it", file=sys.stderr)
+        return EXIT_USAGE
+    if args.json:
+        print(risk.to_json({**rep, "next": RISK_NEXT[rep["verdict"]]}))
+    else:
+        lines = [f"Risk for {rep['model']} on {printer.label}, {rep['material']}, supports {rep['supports']}, brim "
+                 f"{rep['brim_mm']:g} mm, orientation {rep['orientation']['mode']}: "
+                 f"{rep['verdict'].replace('_', ' ').upper()} ({len(rep['fails'])} failed, "
+                 f"{len(rep['warns'])} warning(s), {rep['seconds']:g} s)"]
+        lines += _rule_lines(rep, ("fail", "warn", "skip"))
+        lines += [f"  NOTE: {r['rule']}: {r['fix']}" for r in rep["rules"] if r["rule"] in rep["notes"]]
+        out(args, rep, "\n".join(lines), RISK_NEXT[rep["verdict"]])
+    return EXIT_WILL_FAIL if rep["verdict"] == "will_fail" else 0
 
 
 def check_settings(s: dict, printer_key: str, material: str, model: str | None = None, goal: str | None = None,
@@ -889,6 +927,16 @@ def parser() -> argparse.ArgumentParser:
     sp.add_argument("--material", required=True)
     sp.add_argument("--model", help="the STL or 3MF, as it will sit on the bed, for fit, overhang and layer checks")
     sp.add_argument("--goal", choices=["quality", "balanced", "speed"], help="default: the file's goal, else balanced")
+    sp = add("risk", cmd_risk, "predict whether a part will fail to print, and why (no printer contact, no "
+                               "slicing); exits 0 for should_print or at_risk, 3 for will_fail, 2 for bad input")
+    sp.add_argument("file", metavar="MODEL", help="an STL or 3MF file")
+    sp.add_argument("--printer", help="a paired printer, or a profile key from: gantrel-printer profiles "
+                                      "(default: generic-marlin-220)")
+    sp.add_argument("--material", default="PLA")
+    sp.add_argument("--supports", default="auto", choices=["off", "auto", "on"])
+    sp.add_argument("--brim", type=float, default=0.0, metavar="MM", help="brim width in mm (default 0)")
+    sp.add_argument("--orient", default="best", choices=["best", "asis"],
+                    help="best: the planner's orientation; asis: the file's own")
     add("jobs", cmd_jobs, "files uploaded with this tool")
     add("prints", cmd_prints, "every print start or resume asked for through Local Studio, and its outcome")
     for name, fn, h in (("pause", cmd_pause, "pause now (safe)"),
