@@ -148,8 +148,10 @@ note. The check is advice to settle before you ask a molder for a quote: it neve
 `bom.csv` and `links.md` are written whatever it finds.
 
 Over MCP, `parts_product_export` runs the same export. Its `out` is a folder name inside the product's
-folder (default `export`); an absolute path, a `..` or a link on the way is refused, so the model never
-chooses where files land outside the product it was given. Its `next` names the folder to hand the person,
+folder (default `export`); an absolute path, a `..`, the product folder itself, a character a terminal
+would not show as typed, or a link on the way is refused, so the model never chooses where files land
+outside the product it was given. It replaces an earlier `bom.csv` and `links.md` there, so it is marked
+destructive and an MCP client asks before it runs. Its `next` names the folder to hand the person,
 the molding verdict and pull when the product has an enclosure, and asks the model to pass on each molding
 finding before the person asks for a quote when the verdict is `at_risk` or `needs_changes`.
 

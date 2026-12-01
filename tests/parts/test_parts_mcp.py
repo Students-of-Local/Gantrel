@@ -260,7 +260,8 @@ def test_mcp_product_export_refuses_a_folder_outside(tmp_path, monkeypatch):
     (tmp_path / "elsewhere").mkdir()
     path = _product(tmp_path / "p", WEATHER)
     before = _files_under(tmp_path)
-    for bad in ("../x", "/tmp/gantrel-x", "a/../../x", "", "  ", "a\x00b"):
+    for bad in ("../x", "/tmp/gantrel-x", "a/../../x", "", "  ", "a\x00b", ".", "./",   # #89 r1 F2: not the
+                "export\u202e", "a\nb", "exp\x1bort"):                                  # product folder; F7
         r = call("parts_product_export", {"path": path, "out": bad})
         assert r.is_error and OUT_FIX in r.text, (bad, r.text)
     (tmp_path / "p" / "link").symlink_to(tmp_path / "elsewhere", target_is_directory=True)
@@ -289,6 +290,27 @@ def test_mcp_product_export_reports_the_molding_check(tmp_path, monkeypatch):
     assert ". Molding: needs_changes on the z pull. Tell the person each molding finding before they ask for a " \
            "quote" in r.data["next"]
     assert "Tell the person each warning before they build it" in r.data["next"]
+    _stl(tmp_path / "case.stl", _tray(0.75).tris)   # #89 review r1 F1: draft warns, so at_risk
+    r = call("parts_product_export", {"path": _product(tmp_path, WEATHER | {"enclosure": "case.stl"})})
+    assert not r.is_error and r.data["dfm"]["verdict"] == "at_risk"
+    assert ". Molding: at_risk on the z pull. Tell the person each molding finding before they ask for a quote" \
+           in r.data["next"]
+
+
+def test_mcp_product_export_replaces_a_planted_link_not_its_target(tmp_path, monkeypatch):
+    """#89 review r1 F5: a cloned product whose export/bom.csv is a link to a file outside. Export writes a
+    temporary file and renames it into place, so the link itself is replaced and its target is untouched."""
+    _device_env(tmp_path, monkeypatch)
+    (tmp_path / "p" / "export").mkdir(parents=True)
+    (tmp_path / "rc").write_text("keep me\n", encoding="utf-8")
+    for name in ("bom.csv", "links.md"):
+        (tmp_path / "p" / "export" / name).symlink_to(tmp_path / "rc")
+    r = call("parts_product_export", {"path": _product(tmp_path / "p", WEATHER)})
+    assert not r.is_error and r.data["result"] == "exported"
+    assert (tmp_path / "rc").read_text(encoding="utf-8") == "keep me\n"
+    for name in ("bom.csv", "links.md"):
+        f = tmp_path / "p" / "export" / name
+        assert not f.is_symlink() and f.is_file()
 
 
 def test_mcp_product_export_refusals_keep_their_advice(tmp_path, monkeypatch):
@@ -303,7 +325,7 @@ def test_mcp_product_export_refusals_keep_their_advice(tmp_path, monkeypatch):
     assert r.is_error and "Run gantrel-parts product in a terminal" in r.text and "Fix that field" not in r.text
 
 
-def test_mcp_product_export_is_a_local_write():
+def test_mcp_product_export_is_a_local_write_that_replaces():
     import asyncio
 
     from mcp import Client
@@ -315,5 +337,5 @@ def test_mcp_product_export_is_a_local_write():
             return {t.name: t for t in (await c.list_tools()).tools}
     tool = asyncio.run(go())["parts_product_export"]
     a = tool.annotations
-    assert (a.read_only_hint, a.destructive_hint, a.open_world_hint) == (False, False, False)
+    assert (a.read_only_hint, a.destructive_hint, a.open_world_hint) == (False, True, False)   # #89 r1 F6
     assert "never orders" in tool.description
