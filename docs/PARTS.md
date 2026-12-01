@@ -131,4 +131,14 @@ the product file) and leaves everything else in that folder alone:
 - `links.md`: where to buy each part, under the product's name with Markdown escaped: the product page the library cites, and the LCSC page when the part
   has an LCSC number. A part with neither is a note.
 
+When the product names an enclosure, export also runs the molding check on it (see Molding check in
+[PRINTERS.md](PRINTERS.md#molding-check)), trying the `x`, `y` and `z` pulls and keeping the best. It reads
+an `.stl` or `.3mf` enclosure as it is. For a SolidCraft `design.json` it reads `build/part.stl` beside
+it, the file `gantrel-solid build` writes, but only when `build/design.json` holds the same design;
+otherwise it asks you to rebuild. A file of another kind, a part not built yet, or a build file that
+links outside the product folder gets a note or a warning instead. `--json` adds `dfm`: the file
+checked, the verdict, the pull and each rule. A failing rule is a warning and a rule that warns is a
+note. The check is advice to settle before you ask a molder for a quote: it never stops the export, and
+`bom.csv` and `links.md` are written whatever it finds.
+
 Gantrel never orders, quotes or pays for anything: the person opens the links.

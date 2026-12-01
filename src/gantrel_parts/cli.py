@@ -174,6 +174,9 @@ def _cmd_product(args) -> int:
             print(f"{r['name']}: {r['result']}")
             for f in r["files"]:
                 print(f"  wrote {f}")
+            if r["dfm"]:
+                d = r["dfm"]
+                print(f"  molding: {d['verdict']} on the {d['pull']} pull ({d['source']})")
             for f in r["findings"]:
                 print(f"  {f['level']}: {f['text']}")
         return 1 if r["result"] == "fail" else 0
