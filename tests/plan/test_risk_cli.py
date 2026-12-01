@@ -105,9 +105,11 @@ def test_61_item_2_error_paths_and_text(capsys, tmp_path):
     assert rc == 2 and err.startswith("ERROR:") and "no-such-printer" in err and "Traceback" not in out + err
     rc, out, _ = run(capsys, "risk", cube, "--printer", "no-such-printer", "--json")
     assert rc == 2 and set(json.loads(out)) == {"error", "fix", "next"}
+    assert json.loads(out)["fix"] == "Run gantrel-printer list, or pair it with gantrel-printer pair"   # its own
     ball = str(pmesh.write_stl(tmp_path / "s.stl", shapes.sphere(10)))
     rc, out, _ = run(capsys, "risk", ball, "--printer", "creality-k1", "--material", "ABS", "--supports", "off",
                      "--orient", "asis")
+    assert rc == 3 and "WILL FAIL" in out.splitlines()[0]   # the ball touches the bed at a point: an island
     skips = [line for line in out.splitlines() if line.startswith("  SKIP: ")]
     assert {line.split()[1] for line in skips} >= {"warp", "tip_over"}
     chamfer = str(pmesh.write_stl(tmp_path / "ch.stl", shapes.chamfer(52)))
@@ -128,3 +130,5 @@ def test_61_item_3_options_are_checked_before_the_mesh_is_read(capsys, tmp_path,
     rc, out, err = run(capsys, "risk", str(junk), flag, value, "--json")
     d = json.loads(out)
     assert rc == 2 and named in d["error"] and "junk" not in d["error"] and "Traceback" not in out + err
+    rc, out, _ = run(capsys, "risk", str(junk), "--json")   # good options: now the file is what is wrong
+    assert rc == 2 and json.loads(out)["fix"] == "Export the part again as STL"
