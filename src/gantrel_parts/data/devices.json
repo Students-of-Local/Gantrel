@@ -1,0 +1,160 @@
+{
+  "_about": "Device library: boards, sensors and connectors with the pins that mate. Facts are taken from the cited pages, written in our own words; a value no primary page publishes is null. Each `cite` maps a field to the source key (or keys) it came from. Checked 2026-12-01.",
+  "sources": {
+    "adafruit-4210": "https://www.adafruit.com/product/4210",
+    "adafruit-4440": "https://www.adafruit.com/product/4440",
+    "adafruit-4885": "https://www.adafruit.com/product/4885",
+    "adafruit-4900": "https://www.adafruit.com/product/4900",
+    "lcsc-c160390": "https://www.lcsc.com/product-detail/C160390.html",
+    "lcsc-c160404": "https://www.lcsc.com/product-detail/C160404.html",
+    "sparkfun-qwiic": "https://www.sparkfun.com/qwiic"
+  },
+  "connectors": {
+    "jst-sh-4-header": {
+      "name": "JST SH 4-pin board header, 1.0 mm pitch",
+      "family": "jst-sh",
+      "gender": "header",
+      "pins": 4,
+      "pitch_mm": 1.0,
+      "parts": [
+        {"mpn": "SM04B-SRSS-TB(LF)(SN)", "manufacturer": "JST", "lcsc": "C160404", "mount": "right angle"},
+        {"mpn": "BM04B-SRSS-TB(LF)(SN)", "manufacturer": "JST", "lcsc": "C160390", "mount": "vertical"}
+      ],
+      "rated_a": 1.0,
+      "rated_v": 50,
+      "model_id": null,
+      "cite": {
+        "family": "sparkfun-qwiic",
+        "gender": "lcsc-c160404",
+        "pins": "lcsc-c160404",
+        "pitch_mm": "lcsc-c160404",
+        "parts": ["lcsc-c160404", "lcsc-c160390"],
+        "rated_a": ["lcsc-c160404", "lcsc-c160390"],
+        "rated_v": ["lcsc-c160404", "lcsc-c160390"]
+      }
+    },
+    "jst-sh-4-housing": {
+      "name": "JST SH 4-pin cable housing, 1.0 mm pitch",
+      "family": "jst-sh",
+      "gender": "housing",
+      "pins": 4,
+      "pitch_mm": 1.0,
+      "parts": [{"mpn": "SHR-04V-S", "manufacturer": "JST", "lcsc": null, "mount": "cable"}],
+      "rated_a": null,
+      "rated_v": null,
+      "model_id": null,
+      "cite": {
+        "family": "sparkfun-qwiic",
+        "gender": "sparkfun-qwiic",
+        "pins": "sparkfun-qwiic",
+        "pitch_mm": ["sparkfun-qwiic", "lcsc-c160404"],
+        "parts": "sparkfun-qwiic"
+      }
+    }
+  },
+  "pinouts": {
+    "qwiic": {
+      "pins": {"1": "GND", "2": "3V3", "3": "SDA", "4": "SCL"},
+      "cite": {"pins": ["sparkfun-qwiic", "adafruit-4210"]}
+    }
+  },
+  "mates": [
+    {
+      "a": "jst-sh-4-header",
+      "b": "jst-sh-4-housing",
+      "wires": [["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]],
+      "cite": {"a": "sparkfun-qwiic", "b": "sparkfun-qwiic", "wires": "sparkfun-qwiic"}
+    }
+  ],
+  "cables": {
+    "adafruit-4210": {
+      "name": "STEMMA QT / Qwiic JST SH 4-pin cable, 100 mm",
+      "manufacturer": "Adafruit",
+      "mpn": "4210",
+      "lcsc": null,
+      "length_mm": 100,
+      "ends": ["jst-sh-4-housing", "jst-sh-4-housing"],
+      "wires": [["1", "1"], ["2", "2"], ["3", "3"], ["4", "4"]],
+      "cite": {
+        "manufacturer": "adafruit-4210",
+        "mpn": "adafruit-4210",
+        "length_mm": "adafruit-4210",
+        "ends": ["adafruit-4210", "sparkfun-qwiic"],
+        "wires": "adafruit-4210"
+      }
+    }
+  },
+  "devices": {
+    "adafruit-4440": {
+      "name": "Monochrome 0.91 in 128x32 I2C OLED, STEMMA QT",
+      "kind": "display",
+      "manufacturer": "Adafruit",
+      "mpn": "4440",
+      "lcsc": null,
+      "chip": null,
+      "size_mm": [20.0, 35.0],
+      "holes": null,
+      "model_id": null,
+      "datasheet": "adafruit-4440",
+      "ports": [
+        {"id": "qt1", "connector": "jst-sh-4-header", "pinout": "qwiic", "logic_v": [3.3, 5.0],
+         "power": {"signal": "3V3", "role": "sink", "range": [3.3, 5.0]}, "i2c_addresses": ["0x3C"]},
+        {"id": "qt2", "connector": "jst-sh-4-header", "pinout": "qwiic", "logic_v": [3.3, 5.0],
+         "power": {"signal": "3V3", "role": "sink", "range": [3.3, 5.0]}, "i2c_addresses": ["0x3C"]}
+      ],
+      "cite": {
+        "manufacturer": "adafruit-4440", "mpn": "adafruit-4440", "size_mm": "adafruit-4440",
+        "ports.qt1.connector": ["adafruit-4440", "adafruit-4210"], "ports.qt1.pinout": ["adafruit-4440", "sparkfun-qwiic"],
+        "ports.qt1.logic_v": "adafruit-4440", "ports.qt1.power": "adafruit-4440", "ports.qt1.i2c_addresses": "adafruit-4440",
+        "ports.qt2.connector": ["adafruit-4440", "adafruit-4210"], "ports.qt2.pinout": ["adafruit-4440", "sparkfun-qwiic"],
+        "ports.qt2.logic_v": "adafruit-4440", "ports.qt2.power": "adafruit-4440", "ports.qt2.i2c_addresses": "adafruit-4440"
+      }
+    },
+    "adafruit-4885": {
+      "name": "SHT40 temperature and humidity sensor, STEMMA QT",
+      "kind": "sensor",
+      "manufacturer": "Adafruit",
+      "mpn": "4885",
+      "lcsc": null,
+      "chip": "SHT40",
+      "size_mm": null,
+      "holes": null,
+      "model_id": null,
+      "datasheet": "adafruit-4885",
+      "ports": [
+        {"id": "qt1", "connector": "jst-sh-4-header", "pinout": "qwiic", "logic_v": [3.0, 5.0],
+         "power": {"signal": "3V3", "role": "sink", "range": [3.3, 5.0]}, "i2c_addresses": ["0x44"]},
+        {"id": "qt2", "connector": "jst-sh-4-header", "pinout": "qwiic", "logic_v": [3.0, 5.0],
+         "power": {"signal": "3V3", "role": "sink", "range": [3.3, 5.0]}, "i2c_addresses": ["0x44"]}
+      ],
+      "cite": {
+        "manufacturer": "adafruit-4885", "mpn": "adafruit-4885", "chip": "adafruit-4885",
+        "ports.qt1.connector": ["adafruit-4885", "adafruit-4210"], "ports.qt1.pinout": ["adafruit-4885", "sparkfun-qwiic"],
+        "ports.qt1.logic_v": "adafruit-4885", "ports.qt1.power": "adafruit-4885", "ports.qt1.i2c_addresses": "adafruit-4885",
+        "ports.qt2.connector": ["adafruit-4885", "adafruit-4210"], "ports.qt2.pinout": ["adafruit-4885", "sparkfun-qwiic"],
+        "ports.qt2.logic_v": "adafruit-4885", "ports.qt2.power": "adafruit-4885", "ports.qt2.i2c_addresses": "adafruit-4885"
+      }
+    },
+    "adafruit-4900": {
+      "name": "QT Py RP2040",
+      "kind": "board",
+      "manufacturer": "Adafruit",
+      "mpn": "4900",
+      "lcsc": null,
+      "chip": "RP2040",
+      "size_mm": [21.8, 17.8],
+      "holes": null,
+      "model_id": null,
+      "datasheet": "adafruit-4900",
+      "ports": [
+        {"id": "qt", "connector": "jst-sh-4-header", "pinout": "qwiic", "logic_v": [3.3, 3.3],
+         "power": {"signal": "3V3", "role": "source", "v": 3.3}, "i2c_addresses": null}
+      ],
+      "cite": {
+        "manufacturer": "adafruit-4900", "mpn": "adafruit-4900", "chip": "adafruit-4900", "size_mm": "adafruit-4900",
+        "ports.qt.connector": ["adafruit-4900", "adafruit-4210"], "ports.qt.pinout": ["adafruit-4900", "sparkfun-qwiic"],
+        "ports.qt.logic_v": "adafruit-4900", "ports.qt.power": ["adafruit-4900", "sparkfun-qwiic"]
+      }
+    }
+  }
+}
