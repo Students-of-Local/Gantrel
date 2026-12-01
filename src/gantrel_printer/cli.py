@@ -589,7 +589,7 @@ def risk_for(path, printer=None, material="PLA", supports="auto", brim_mm=0.0, o
         spin = rot @ geometry.rotation_to(down, [0.0, 0.0, -1.0]).T   # what turns about z after the tip
         rep["orientation"] = risk._round({
             "mode": "plan", "rotate_xyz_deg": geometry.euler_xyz_deg(rot), "down_vector": [float(v) for v in down],
-            "z_rotation_deg": round(math.degrees(math.atan2(spin[1, 0], spin[0, 0]))) % 360})
+            "z_rotation_deg": round(math.degrees(math.atan2(spin[1, 0], spin[0, 0]))) % 360, "judged": 1})
     return rep
 
 

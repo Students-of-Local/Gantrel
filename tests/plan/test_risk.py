@@ -298,10 +298,12 @@ def test_cli_text_and_exit_status(capsys, tmp_path):
         assert rc == 2 and "brim" in json.loads(out)["error"] and "Traceback" not in out + err
 
 
-def test_a_million_triangles_in_budget_and_the_skip_says_why():
+@pytest.mark.parametrize("supports", ["auto", "off"])   # past JUDGE_MAX_TRIANGLES off judges one, as auto does
+def test_a_million_triangles_in_budget_and_the_skip_says_why(supports):
     m = pmesh.read_stl(pmesh.stl_bytes(shapes.terrain_tris(500)))
     t0 = time.perf_counter()
-    _, r = rules(m)
+    rep, r = rules(m, supports=supports)
+    assert rep["orientation"]["judged"] == 1
     elapsed = time.perf_counter() - t0
     assert len(m.tris) >= 1_000_000 and elapsed < BUDGET_S, f"risk on {len(m.tris)} triangles took {elapsed:.1f} s"
     assert r["thin_wall"]["status"] == "skip" and str(len(m.tris)) in r["thin_wall"]["values"]["reason"]
@@ -383,3 +385,70 @@ def test_small_layer_is_the_same_for_every_supports_setting_when_none_are_needed
     assert fastest(shapes.pyramid_arm(), supports) == fastest(shapes.pyramid_arm(), "auto")
     if supports != "off":
         assert fastest(shapes.mushroom(), supports) == fastest(shapes.mushroom(), "auto")
+
+
+@pytest.mark.parametrize("deg", [52, 70])
+def test_orient_best_with_supports_off_judges_the_planners_first_few(deg):
+    """#61 item 4: the planner ranks a chamfer by support cost, which is nothing with supports off, and its first
+    pick leaves the chamfer hanging. The rules judge its first few and print the one that should print."""
+    m = shapes.chamfer(deg)
+    first = orient.rank(m, GENERIC, materials.get("PLA"), "quality")[0]
+    assert risk.report(first.mesh, GENERIC, "PLA", "off", orient_mode="asis")["verdict"] == "at_risk"
+    rep = risk.report(m, GENERIC, "PLA", "off", orient_mode="best")
+    assert rep["verdict"] == "should_print" and 1 < rep["orientation"]["judged"] <= risk.JUDGE_TOP
+    on = risk.report(m, GENERIC, "PLA", "auto", orient_mode="best")
+    assert on["orientation"]["judged"] == 1 and on["orientation"]["down_vector"] == first.summary()["down_vector"]
+    assert risk.report(m, GENERIC, "PLA", "off", orient_mode="asis")["orientation"]["judged"] == 1
+
+
+@pytest.mark.parametrize("statuses, picked, judged", [
+    (["warn"] * 7, 0, risk.JUDGE_TOP),            # all tie: the planner's first, after judging the first five
+    (["warn", "fail", "pass", "pass"], 2, 3),     # the first that should print ends the judging
+    (["fail", "warn", "warn", "fail", "warn"], 1, risk.JUDGE_TOP),   # fewest fails, then the planner's order
+    (["pass"], 0, 1),                             # the planner's first should print: nothing else is judged
+])
+def test_judging_keeps_the_planners_order_on_ties(monkeypatch, statuses, picked, judged):
+    ranked = orient.rank(shapes.chamfer(52), GENERIC, materials.get("PLA"), "quality")
+    assert len(ranked) > risk.JUDGE_TOP
+    seen = []
+
+    def judge(m, cand, *a):
+        seen.append(cand)
+        i = next(k for k, c in enumerate(ranked) if c is cand)
+        return [{"rule": "x", "status": statuses[i] if i < len(statuses) else "warn", "fix": ""}]
+
+    monkeypatch.setattr(orient, "rank", lambda *a, **k: ranked)
+    monkeypatch.setattr(risk, "_judge", judge)
+    rep = risk.report(shapes.chamfer(52), GENERIC, "PLA", "off", orient_mode="best")
+    assert rep["orientation"]["judged"] == judged == len(seen)
+    assert rep["orientation"]["down_vector"] == ranked[picked].summary()["down_vector"]
+
+
+def test_judging_five_with_the_wall_test_running_is_in_budget():
+    """#94 review r1 F1: just under orient.THIN_MAX_TRIANGLES the wall test runs on each orientation judged."""
+    m = shapes.sphere(40, 310, 316)
+    assert len(m.tris) <= orient.THIN_MAX_TRIANGLES
+    t0 = time.perf_counter()
+    rep, r = rules(m, supports="off")
+    elapsed = time.perf_counter() - t0
+    assert rep["orientation"]["judged"] == risk.JUDGE_TOP and r["thin_wall"]["status"] != "skip"
+    assert elapsed < BUDGET_S, f"risk on {len(m.tris)} triangles took {elapsed:.1f} s"
+
+
+def test_an_orientation_that_does_not_fit_is_never_picked(monkeypatch):
+    """#94 review r1 F2: the planner's first fits and fails two rules; a later one fails only fits. Turning the
+    part is the fix, so the fitting one stays, and the one that does not fit is not judged."""
+    ranked = orient.rank(shapes.chamfer(52), GENERIC, materials.get("PLA"), "quality")
+    ranked[1].fits = False
+    seen = []
+
+    def judge(m, cand, *a):
+        seen.append(cand)
+        bad = 1 if cand is ranked[1] else 2
+        return [{"rule": f"x{k}", "status": "fail", "fix": ""} for k in range(bad)]
+
+    monkeypatch.setattr(orient, "rank", lambda *a, **k: ranked)
+    monkeypatch.setattr(risk, "_judge", judge)
+    rep = risk.report(shapes.chamfer(52), GENERIC, "PLA", "off", orient_mode="best")
+    assert ranked[1] not in seen and rep["orientation"]["judged"] == risk.JUDGE_TOP - 1
+    assert rep["orientation"]["down_vector"] == ranked[0].summary()["down_vector"]
