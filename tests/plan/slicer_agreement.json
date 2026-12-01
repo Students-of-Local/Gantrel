@@ -52,6 +52,10 @@
     "all": {
       "agree": 0,
       "total": 0
+    },
+    "thin_wall_empty": {
+      "agree": 0,
+      "total": 0
     }
   }
 }

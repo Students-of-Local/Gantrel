@@ -12,7 +12,7 @@ import corpus
 import shapes
 from gantrel_printer import materials, slicing
 from gantrel_printer.errors import ConfigError
-from gantrel_printer.plan import agree, mesh as pmesh
+from gantrel_printer.plan import agree, mesh as pmesh, risk
 
 GENERIC = slicing.PRINTERS["generic-marlin-220"]
 FLOOR = Path(__file__).with_name("slicer_agreement.json")
@@ -165,12 +165,19 @@ SETTINGS = slicing.settings(GENERIC, slicing.material("PLA")) | {
     "support": "on", "support_threshold_deg": 90 - materials.get("PLA").max_overhang_deg}
 
 
-def _row(found: list[str], tmp_path: Path, name: str, mesh) -> dict:
-    """Slice one part with supports on at risk's angle and pair the slicer's support with risk's prediction."""
+EMPTY = "The print is empty"   # PrusaSlicer's refusal when no wall is wide enough to extrude
+
+
+def _row(found: list[str], tmp_path: Path, name: str, mesh, allow_empty: bool = False) -> dict:
+    """Slice one part with supports on at risk's angle and pair the slicer's support with risk's prediction.
+    With allow_empty, a part the slicer refuses as empty comes back with refused set instead of failing."""
     stl = pmesh.write_stl(tmp_path / f"{name}.stl", mesh)
     out = tmp_path / f"{name}.gcode"
     argv = found + ["--export-gcode"] + slicing.prusa_args(SETTINGS, GENERIC) + ["--output", str(out), str(stl)]
     code, stdout, stderr = slicing.run_slicer(argv, 300)
+    if code != 0 and allow_empty and EMPTY in stdout + stderr:
+        print(json.dumps({"model": name, "refused": EMPTY}))
+        return {"model": name, "refused": True}
     assert code == 0, f"{name}: PrusaSlicer exit {code}: {(stderr or stdout)[-600:]}"
     warn = [ln for ln in (stdout + stderr).splitlines() if "warn" in ln.lower()]
     row = {"model": name, "predicted": agree.predict(mesh, GENERIC),
@@ -195,15 +202,27 @@ GENERATED_PER_FAMILY = 16
 
 def test_13_generated_corpus_agrees_with_prusaslicer(tmp_path):
     """Slice 3b: the generated corpus (corpus.py), 16 parts a family. toobig is left out: it does not fit the
-    bed, so the slicer refuses it. Each disagreement is printed with its family."""
+    bed, so the slicer refuses it. Walls risk fails as too thin are scored against the slicer refusing the part
+    as an empty print (thin_wall_empty). Each disagreement is printed with its family."""
     floor = json.loads(FLOOR.read_text())
     found = _prusaslicer(floor)
-    rows = [_row(found, tmp_path, c.name, c.build()) for c in corpus.generate(0, GENERATED_PER_FAMILY)
-            if c.family != "toobig"]
+    cases = [c for c in corpus.generate(0, GENERATED_PER_FAMILY) if c.family != "toobig"]
+    rows = [_row(found, tmp_path, c.name, c.build(), allow_empty=c.family == "thin") for c in cases]
+    # A wall risk fails as too thin to extrude is one the slicer should refuse as an empty print, and the
+    # reverse: scored on the thin family, the only family whose walls are that thin.
+    thin = [(c, r) for c, r in zip(cases, rows) if c.family == "thin"]
+    status = {c.name: next(x["status"] for x in risk.report(c.build(), GENERIC, "PLA", supports="off",
+                                                             orient_mode="asis")["rules"] if x["rule"] == "thin_wall")
+              for c, _ in thin}
+    empty = {"agree": sum((status[c.name] == "fail") == bool(r.get("refused")) for c, r in thin), "total": len(thin)}
+    for c, r in thin:
+        if (status[c.name] == "fail") != bool(r.get("refused")):
+            print("disagrees:", c.name, "thin_wall", status[c.name], "refused" if r.get("refused") else "sliced")
+    rows = [r for r in rows if not r.get("refused")]
     for r in rows:
         if (r["support_mm"] > agree.SUPPORT_MIN_MM) != bool(r["predicted"]):
             print("disagrees:", r["model"], r["predicted"], r["support_mm"])
-    got = agree.table(rows)
+    got = agree.table(rows) | {"thin_wall_empty": empty}
     print(json.dumps(got, indent=2))
     problems = agree.ratchet(got, floor["generated"])
     assert not problems, "\n".join(problems)
