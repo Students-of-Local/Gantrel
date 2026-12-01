@@ -654,13 +654,19 @@ DFM_NEXT = {"ready": "No draft, undercut or wall problems found; the molder's ow
 
 
 def dfm_next(rep: dict) -> str:
-    """DFM_NEXT for the verdict; a ready part with rules skipped names them, as nothing measured them."""
-    skipped = [r for r in rep["rules"] if r["status"] == "skip"]
-    if rep["verdict"] != "ready" or not skipped:
+    """DFM_NEXT for the verdict. A ready part with anything unmeasured names what passed and what went unchecked:
+    each skipped rule, and closed's body test when it did not run."""
+    unchecked = [(r["rule"], r["values"]["reason"]) for r in rep["rules"] if r["status"] == "skip"]
+    shells = next((r["values"].get("shells_reason") for r in rep["rules"] if r["rule"] == "closed"), None)
+    if shells:
+        unchecked.insert(0, ("the closed test for overlapping bodies", shells))
+    if rep["verdict"] != "ready" or not unchecked:
         return DFM_NEXT[rep["verdict"]]
-    why = "; ".join(dict.fromkeys(r["values"]["reason"] for r in skipped))
-    return (f"No draft problems found, but {', '.join(r['rule'] for r in skipped)} went unchecked ({why}); say so "
-            "and let the molder's own review decide")
+    passed = ", ".join("closed (edges and volume)" if r["rule"] == "closed" and shells else r["rule"]
+                       for r in rep["rules"] if r["status"] == "pass")
+    why = "; ".join(dict.fromkeys(w for _, w in unchecked))
+    return (f"No problems found in {passed}, but {', '.join(k for k, _ in unchecked)} went unchecked ({why}); say "
+            "so and let the molder's own review decide")
 
 
 def cmd_dfm(args):

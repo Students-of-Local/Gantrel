@@ -755,3 +755,26 @@ def test_55_a_name_a_note_cannot_show_gets_no_command(tmp_path):
     assert _molding(r) == [{"level": "note", "bus": None, "text": "molding: build the enclosure with gantrel-solid "
                             "build, run on that design from the product folder (its real path has characters a note "
                             "cannot show) to check it for molding"}]
+
+
+_WALLS = ((0, 60, 0, 2, 0, 20), (0, 60, 38, 40, 0, 20), (0, 2, 0, 40, 0, 20), (58, 60, 0, 40, 0, 20))
+
+
+@pytest.mark.parametrize("case, statuses", [
+    ("drafted", {"wall": "pass", "thick": "pass", "rib": "pass"}),
+    ("thick floor", {"wall": "pass", "thick": "warn", "rib": "pass"}),
+    ("full rib", {"wall": "pass", "thick": "pass", "rib": "warn"}),
+])
+def test_53_the_wall_rules_reach_the_export(tmp_path, case, statuses):
+    """#83 review r2 architect-P3-F2: export carries the wall, thick and rib rules' statuses, and a rule that
+    warns is a molding note naming it."""
+    part = {"drafted": _tray(),
+            "thick floor": shapes.boxes((0, 60, 0, 40, 0, 6), *_WALLS, name="thick-floor"),
+            "full rib": shapes.boxes((0, 60, 0, 40, 0, 2), *_WALLS, (29, 31, 2, 38, 2, 12), name="rib")}[case]
+    _stl(tmp_path / "case.stl", part.tris)
+    r = _export(tmp_path, WEATHER | {"enclosure": "case.stl"})
+    assert r["dfm"]["pull"] == "z"
+    assert {k: _rule(r, k)["status"] for k in statuses} == statuses
+    for rule, status in statuses.items():
+        noted = [f for f in _molding(r) if f["text"].startswith(f"molding: {rule} warns on the z pull: ")]
+        assert len(noted) == (status == "warn") and all(f["level"] == "note" for f in noted)

@@ -560,7 +560,8 @@ direction. The rules, in order, return the same shape as the check above:
   (`overlapping_shells`, fix: union them), under 0 inside a body wound inside out (`inside_out_shells`,
   fix: repair). A cavity wound inward inside its body reads 0 and passes. Then `undercut` and the wall
   rules are skipped with the reason (open, or bodies overlap or are wound inside out) and `draft` still
-  runs. Over 200000 triangles the bodies are not tested, as the rules that need them skip there too.
+  runs. Over 200000 triangles the bodies are not tested, as the rules that need them skip there too;
+  the two counts are then null and `shells_reason` says why (open, or too many triangles).
   An overlap too small for any seeded point to land in is missed.
 - `draft` is asin(|n . pull|) per face. It counts a low-draft face when the region of low-draft faces it
   joins (at shared corners) is at least 0.5 mm deep along the pull, so a finely meshed wall counts.
@@ -579,9 +580,12 @@ direction. The rules, in order, return the same shape as the check above:
   on a rib when one mold half forms both of its sides: its face has under 15 degrees of draft, its
   inward ray is at most 1.5 times its thickness (so the ray went straight across, not along a floor or
   a wall seen end on), and the air just off its face and the air just past the far face both leave the
-  same single way along the pull (one is open only above, or only below). A perimeter wall has the
-  core on one side and the cavity on the other, so it stays wall even when a ray across a notch or the
-  cavity hits the part. Every other point is wall. They run on the chosen pull only, after `--pull auto` picks it, and skip when no
+  same single way along the pull (one is open only above, or only below), and the part walls in both
+  airs alike: 8 rays across the pull, spread evenly, all hit the part from each, or not from either. A
+  perimeter wall has the core on one side and the cavity on the other, so it stays wall even when a ray
+  across a notch or the cavity hits the part; a tray on a wider flange has walled-in air inside and
+  open air past its wall, so its walls stay walls too, while a divider inside it is a rib. Every other
+  point is wall. They run on the chosen pull only, after `--pull auto` picks it, and skip when no
   point is wall.
 - `wall` warns when the nominal wall (the median wall-point thickness) is under 1.016 mm or over
   3.556 mm (0.040 to 0.140 in).
@@ -595,8 +599,9 @@ direction. The rules, in order, return the same shape as the check above:
 `--pull auto` tries `x`, `y` and `z` and keeps the one with the fewest failing rules, then the least
 undercut area, then the least area under 1 degree of draft, then the order `z`, `x`, `y`; `tried`
 shows each axis. The verdict is `needs_changes` if any rule fails, `at_risk` if none fails and any
-warns, and `ready` otherwise. A `ready` part with rules skipped says in `next` which rules went
-unchecked and why, since a skip never changes the verdict. The exit status is 0 for `ready` and `at_risk`, 3 for `needs_changes`
+warns, and `ready` otherwise. A `ready` part with anything unmeasured says in `next` which rules
+passed, then what went unchecked and why: the body test in `closed` when it did not run, and each
+skipped rule, since a skip never changes the verdict. The exit status is 0 for `ready` and `at_risk`, 3 for `needs_changes`
 and 2 for bad input, which prints `{"error", "fix", "next"}` under `--json`. The same mesh gives the
 same JSON on every run.
 
@@ -613,12 +618,15 @@ times limit, which Gantrel applies against the part's median wall, a Gantrel def
 matches [Autodesk Moldflow on sink
 marks](https://help.autodesk.com/cloudhelp/2014/ENU/MoldflowComm/files/GUID-E37E12FE-DE85-4173-BCD9-064513224425.htm)
 (a rib at or under 60 percent of the wall rarely shows sink). The 2 percent thick share, the 15
-degree rib draft, the 1.5 times rib crossing, the 0.01 mm air offset and the sample counts are Gantrel
-defaults, uncited.
+degree rib draft, the 1.5 times rib crossing, the 8 enclosure rays, the 0.01 mm air offset and the
+sample counts are Gantrel defaults, uncited.
 
 What it does not do: no parting-line search (it judges the axis you give or the best of three), no
 gate or flow analysis, no texture, and no slides or lifters. It does not judge a part
-drafted under 0.5 degrees both ways from a parting line it sits on (it reads that as a curved parting band). It
+drafted under 0.5 degrees both ways from a parting line it sits on (it reads that as a curved parting band). The
+rib test asks whether rays across the pull hit the part, not which pocket of air a face is in, so it misses
+two shapes: a divider in a U-tray that runs along the open side reads as wall, and a tray wall with a lip
+or a groove ring just outside it reads as a rib (and the rib rule may then warn). It
 names problems a molder's own review would raise; it never replaces that review and never contacts
 a molder.
 

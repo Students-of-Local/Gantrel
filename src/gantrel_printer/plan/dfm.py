@@ -41,6 +41,8 @@ RIB_DRAFT_DEG = 15.0                         # Gantrel default, uncited: a rib's
 RIB_RATIO = 0.6                              # Stratasys: ribs 50 to 60 percent of the wall; Moldflow: 60 percent
 RIB_CROSS = 1.5                              # Gantrel default, uncited: a rib's inward ray runs at most this x its
                                              # thickness, so it crossed the rib and not a floor or wall end on
+ENCLOSE_RAYS = 8                             # Gantrel default, uncited: rays across the pull (an even count)
+                                             # that test whether air is walled in on every side
 AIR_MM = 0.01                                # Gantrel default, uncited: air points sit this far off a face
 SHELL_SAMPLES = 4096                         # Gantrel default, uncited: seeded air points for the overlap test
 OPEN = "the mesh is open, so inside and outside are unknown"
@@ -82,15 +84,17 @@ def closed(m: Mesh) -> dict:
     wt = m.watertight()
     flipped = _flipped_edges(m)
     shut = wt["watertight"] and flipped == 0 and m.volume > 0
-    # Over MAX_TRIANGLES the shells are not tested, as undercut and the wall rules skip there too.
-    overlap, inverted = _shells(m) if shut and len(m.tris) <= MAX_TRIANGLES else (0, 0)
+    # Over MAX_TRIANGLES the shells are not tested, as undercut and the wall rules skip there too; the counts
+    # are then None and shells_reason says why.
+    skip = OPEN if not shut else TOO_BIG if len(m.tris) > MAX_TRIANGLES else None
+    overlap, inverted = (None, None) if skip else _shells(m)
     ok = shut and not overlap and not inverted
     return _r("closed", "pass" if ok else "fail",
               "open edges + nonmanifold edges + edges between faces wound opposite ways + shells overlapping another "
               "body + shells inside out on their own = 0, volume > 0",
               {"open_edges": wt["open_edges"], "nonmanifold_edges": wt["nonmanifold_edges"],
                "flipped_edges": flipped, "overlapping_shells": overlap, "inside_out_shells": inverted,
-               "volume_mm3": float(m.volume)},
+               "shells_reason": skip, "volume_mm3": float(m.volume)},
               "" if ok else
               "Union the bodies in the CAD program so the part is one closed surface" if shut and not inverted else
               "Repair the mesh in the CAD program or a mesh repair tool so it is closed and every face points out: "
@@ -231,6 +235,25 @@ def _escape(m: Mesh, axis: str, pts: np.ndarray) -> np.ndarray:
     return below.astype(int) - above.astype(int)
 
 
+def _enclosed(m: Mesh, axis: str, pts: np.ndarray) -> np.ndarray:
+    """Whether the part walls in the air at each point on every side: ENCLOSE_RAYS rays across the pull, spread
+    evenly round it, all hit the part. The air inside a box is walled in; the air past its outer wall is not.
+    Each pair of opposite rays is one line: the coordinates are turned so that line is the vertical, and the
+    bucketed vertical_hits finds its crossings, as _escape does along the pull."""
+    perm = PERM[axis]
+    u, v, w = pts[:, perm[0]], pts[:, perm[1]], pts[:, perm[2]]
+    tu, tv, tw = (m.tris[:, :, i] for i in perm)
+    shut = np.ones(len(pts), bool)
+    for k in range(ENCLOSE_RAYS // 2):
+        c, s = np.cos(np.pi * k / (ENCLOSE_RAYS // 2)), np.sin(np.pi * k / (ENCLOSE_RAYS // 2))
+        along, side = c * u + s * v, -s * u + c * v
+        cols = geometry.vertical_hits(np.column_stack([side, w]),
+                                      np.stack([-s * tu + c * tv, tw, c * tu + s * tv], axis=2))
+        for i in np.flatnonzero(shut):
+            shut[i] = (cols[i] > along[i] + MIN_HIT_MM).any() and (cols[i] < along[i] - MIN_HIT_MM).any()
+    return shut
+
+
 def walls(m: Mesh, axis: str, unknown: str | None) -> list[dict]:
     """The wall rules on one pull: `wall` (nominal thickness), `thick` (sections past THICK_RATIO x nominal) and
     `rib` (ribs against nominal). A sample is a rib when its face runs along the pull and one mold half forms both
@@ -255,9 +278,13 @@ def walls(m: Mesh, axis: str, unknown: str | None) -> list[dict]:
     t = _thickness(m, p, n, q, inward)
     rib = (_draft_deg(m, axis)[face] < RIB_DRAFT_DEG) & (inward <= RIB_CROSS * t)    # inf fails too
     c = np.flatnonzero(rib)
-    near = _escape(m, axis, p[c] + n[c] * AIR_MM)                        # the air off the sample's face
-    far = _escape(m, axis, p[c] - n[c] * (inward[c, None] + AIR_MM))     # the air past the far face
-    rib[c] = (near != 0) & (near == far)
+    a, b = p[c] + n[c] * AIR_MM, p[c] - n[c] * (inward[c, None] + AIR_MM)   # air off the face, past the far face
+    near = _escape(m, axis, a)
+    keep = (near != 0) & (near == _escape(m, axis, b))
+    c, a, b = c[keep], a[keep], b[keep]
+    keep = _enclosed(m, axis, a) == _enclosed(m, axis, b)   # a wall on a flange has walled-in air on one side only
+    rib[:] = False
+    rib[c[keep]] = True
     if rib.all():                                                       # no nominal wall to compare with
         return [_r(k, "skip", f, {"reason": NO_WALL}) for k, f in forms.items()]
     wt, rt = t[~rib], t[rib]

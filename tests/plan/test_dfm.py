@@ -115,6 +115,7 @@ def test_11_open_tray_skips_undercut():
     _, r = rules(Mesh(t.tris[1:], name="open"))
     assert r["closed"]["status"] == "fail" and r["draft"]["status"] == "pass"
     assert all(r[k]["status"] == "skip" and r[k]["values"]["reason"] == dfm.OPEN for k in WALL_RULES + ("undercut",))
+    assert r["closed"]["values"]["shells_reason"] == dfm.OPEN and r["closed"]["values"]["overlapping_shells"] is None
 
 
 def test_12_same_report_twice():
@@ -165,13 +166,28 @@ def test_16b_ready_with_rules_skipped_says_which(monkeypatch, capsys, tmp_path):
     rc, out, _ = run(capsys, "dfm", stl, "--json")
     rep = json.loads(out)
     assert rc == 0 and rep["verdict"] == "ready"
-    assert rep["next"] == ("No draft problems found, but undercut, wall, thick, rib went unchecked "
-                           f"({dfm.TOO_BIG}); say so and let the molder's own review decide")
+    assert rep["next"] == ("No problems found in closed (edges and volume), draft, but the closed test for "
+                           f"overlapping bodies, undercut, wall, thick, rib went unchecked ({dfm.TOO_BIG}); say so "
+                           "and let the molder's own review decide")   # #85 review r1 F3: closed is not both
     rc, text, _ = run(capsys, "dfm", stl)
     assert rc == 0 and f"NEXT: {rep['next']}" in text
     stl = str(pmesh.write_stl(tmp_path / "b.stl", box_tray()))    # fails draft: the usual next
     rc, out, _ = run(capsys, "dfm", stl, "--json")
     assert rc == 3 and json.loads(out)["next"] == cli.DFM_NEXT["needs_changes"]
+
+
+def test_16c_ready_with_only_the_wall_rules_skipped_names_what_passed(monkeypatch, capsys, tmp_path):
+    """#83 review r2 F2: undercut ran and passed, so the next line says so beside the skipped wall rules."""
+    monkeypatch.setattr(dfm, "RIB_DRAFT_DEG", 91.0)
+    monkeypatch.setattr(dfm, "RIB_CROSS", np.inf)
+    monkeypatch.setattr(dfm, "_escape", lambda m, axis, pts: np.ones(len(pts), int))
+    monkeypatch.setattr(dfm, "_enclosed", lambda m, axis, pts: np.ones(len(pts), bool))
+    stl = str(pmesh.write_stl(tmp_path / "t.stl", shapes.tray(60, 40, 20, 2, 2)))
+    rc, out, _ = run(capsys, "dfm", stl, "--json")
+    rep = json.loads(out)
+    assert rc == 0 and rep["verdict"] == "ready"
+    assert rep["next"] == (f"No problems found in closed, draft, undercut, but wall, thick, rib went unchecked "
+                           f"({dfm.NO_WALL}); say so and let the molder's own review decide")
 
 
 def test_02b_a_finely_meshed_wall_still_needs_draft():
@@ -328,6 +344,28 @@ def test_w07b_the_walls_round_a_notch_are_walls():
     assert r["wall"]["values"]["nominal_mm"] == pytest.approx(2, abs=0.02)
 
 
+FLANGE = (0, 80, 0, 60, 0, 2)   # a base plate 10 mm wider than the tray on every side
+
+
+def test_w07d_a_tray_on_a_wider_flange_has_walls_not_ribs():
+    """#83 review r2 architect F1: the air in the tray and the air past its wall, over the flange, both leave
+    upward, but only the tray's is walled in on every side, so the wall is wall."""
+    tray = [(x0 + 10, x1 + 10, y0 + 10, y1 + 10, z0 + 2, z1 + 2) for x0, x1, y0, y1, z0, z1 in
+            ((0, 60, 0, 40, 0, 2), (0, 60, 0, 2, 0, 20), (0, 60, 38, 40, 0, 20), (0, 2, 0, 40, 0, 20),
+             (58, 60, 0, 40, 0, 20))]
+    _, r = rules(shapes.boxes(FLANGE, *tray, name="flange-tray"))
+    assert r["rib"]["values"]["note"] == "no ribs found"
+    _, r = rules(shapes.boxes(FLANGE, *tray, (39.5, 40.5, 12, 48, 4, 20), name="flange-tray-rib"))
+    assert r["rib"]["status"] == "pass" and r["rib"]["values"]["ratio"] == pytest.approx(0.5, rel=0.1)
+    u = [(x0 + 10, x1 + 10, y0 + 10, y1 + 10, z0 + 2, z1 + 2) for x0, x1, y0, y1, z0, z1 in U_TRAY]
+    _, r = rules(shapes.boxes(FLANGE, *u, name="flange-u-tray"))   # rays across the notch hit both legs
+    assert r["rib"]["values"]["note"] == "no ribs found"
+    turn = np.radians(30)   # #85 review r1 F2: turned off the axes, the notch is open only along a diagonal ray
+    rz = np.array([[np.cos(turn), -np.sin(turn), 0], [np.sin(turn), np.cos(turn), 0], [0, 0, 1]])
+    _, r = rules(Mesh(tris=shapes.boxes(FLANGE, *u).tris @ rz.T, name="turned"))
+    assert r["rib"]["values"]["note"] == "no ribs found"
+
+
 def test_w07c_a_standing_plate_is_wall():
     """A lone 2 mm plate standing along the pull: the air on both sides is open up and down, so neither mold half
     alone forms it and it is no rib."""
@@ -393,7 +431,8 @@ def test_w08f_over_max_triangles_the_bodies_are_not_tested(monkeypatch):
     """Over MAX_TRIANGLES the shell test does not run, as undercut and the wall rules skip there too."""
     monkeypatch.setattr(dfm, "MAX_TRIANGLES", 10)
     v = dfm.closed(Mesh(np.concatenate([_cube(), _cube((10, 10, 10))]), name="overlap", kind="test"))
-    assert v["status"] == "pass" and v["values"]["overlapping_shells"] == 0
+    assert v["status"] == "pass" and v["values"]["shells_reason"] == dfm.TOO_BIG
+    assert v["values"]["overlapping_shells"] is None and v["values"]["inside_out_shells"] is None
 
 
 def test_w09_all_rib_samples_skip_the_wall_rules(monkeypatch):
@@ -405,3 +444,24 @@ def test_w09_all_rib_samples_skip_the_wall_rules(monkeypatch):
     out = dfm.walls(shapes.cube(), "z", None)
     assert [(x["rule"], x["status"], x["values"]["reason"]) for x in out] == \
         [(k, "skip", dfm.NO_WALL) for k in WALL_RULES]
+
+
+U_OPEN = ((0, 60, 0, 40, 0, 2), (0, 60, 0, 2, 0, 20), (0, 60, 38, 40, 0, 20), (0, 2, 0, 40, 0, 20))   # open at x=60
+LIP_TRAY = shapes.boxes((0, 80, 0, 60, 0, 2), (10, 70, 10, 12, 0, 20), (10, 70, 48, 50, 0, 20), (10, 12, 10, 50, 0, 20),
+                        (68, 70, 10, 50, 0, 20), (5, 75, 5, 7, 0, 8), (5, 75, 53, 55, 0, 8), (5, 7, 5, 55, 0, 8),
+                        (73, 75, 5, 55, 0, 8), name="lip-tray")
+
+
+@pytest.mark.parametrize("part, ribs", [
+    (shapes.boxes(*U_OPEN, (40, 41, 2, 38, 2, 12), name="u-divider"), 0),
+    (shapes.boxes((0, 60, 0, 40, 0, 2), (0, 2, 0, 40, 0, 20), (58, 60, 0, 40, 0, 20), (0, 60, 38, 40, 0, 20),
+                  (2, 58, 20, 21, 2, 12), name="u-divider-open-low-y"), 0),
+    (LIP_TRAY, "some"),
+])
+def test_w07e_the_misses_the_docs_name(part, ribs):
+    """#85 review r1 F1 and F4, listed under What it does not do in PRINTERS.md. The rib test asks whether rays
+    across the pull hit the part, not which pocket of air a face is in, so a divider in a U-tray that runs along
+    the open side reads as wall, and a tray wall inside a lip ring reads as a rib. This pins today's answer;
+    a pocket-based rib test should change it, and this test with it."""
+    rib = next(r for r in dfm.report(part, "z")["rules"] if r["rule"] == "rib")
+    assert (rib["values"]["ribs"] == 0) == (ribs == 0)
