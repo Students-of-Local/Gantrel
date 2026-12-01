@@ -28,16 +28,18 @@ SUPPORTS = ("off", "auto", "on")
 ORIENTS = ("best", "asis")
 DEFAULT_PRINTER = "generic-marlin-220"
 OVERHANG_FAIL_DEG = 60.0                     # Gantrel default, uncited; tuned in slice 2
-BRIDGE_WARN_MM = checks.BRIDGE_WARN_MM       # Gantrel default, uncited; tuned in slice 2
+BRIDGE_WARN_MM = checks.BRIDGE_WARN_MM       # owned by check.py, so the two agree
 BRIDGE_FAIL_MM = 50.0                        # Gantrel default, uncited; tuned in slice 2
 CONTACT_FAIL_MM2 = 10.0                      # Gantrel default, uncited; tuned in slice 2
 CONTACT_WARN_MM2 = 50.0                      # Gantrel default, uncited; tuned in slice 2
-TIP_WARN_ASPECT = optimize.BRIM_ASPECT       # Gantrel default, uncited; tuned in slice 2
+TIP_WARN_ASPECT = optimize.BRIM_ASPECT       # owned by optimize.py, whose brim heuristic it matches
 TIP_FAIL_ASPECT = 8.0                        # Gantrel default, uncited; tuned in slice 2
 THIN_FAIL_NOZZLE = 0.5                       # Gantrel default, uncited; tuned in slice 2
 WARP_WARN_MM = 50.0                          # Gantrel default, uncited; tuned in slice 2
 WARP_FAIL_MM = 100.0                         # Gantrel default, uncited; tuned in slice 2
 LOWER_MM = 1e-4                              # a vertex this much below all its neighbours is a local minimum
+UNREACHED = ("Supports are on, but Gantrel's support estimate puts none here (its faces are within the "
+             "material's overhang angle): check in the slicer's preview that supports reach it")
 SCAR = ("Supports hold it up, and leave a rough scar on about {:.0f} mm2 where they touch: turn the part to "
         "need fewer, or plan to sand those faces")
 
@@ -69,6 +71,8 @@ def _cured(p: Part, rule: str, formula: str, values: dict, needed: bool, fail: b
     values = values | {"supports": p.supports}
     if not needed:
         return _r(rule, "pass", formula, values)
+    if p.held and p.cand.support_volume_mm3 <= 0:
+        return _r(rule, "warn", formula, values | {"support_volume_mm3": 0.0}, UNREACHED)
     if p.held:
         values |= {"support_volume_mm3": p.cand.support_volume_mm3, "support_contact_mm2": p.cand.support_contact_mm2}
         return _r(rule, "pass", formula, values, SCAR.format(p.cand.support_contact_mm2))
@@ -312,7 +316,7 @@ def _round(v):
     if isinstance(v, np.generic):
         v = v.item()
     if isinstance(v, float):
-        return round(v, 2) + 0.0
+        return round(v, 2) + 0.0 if math.isfinite(v) else None
     return v
 
 

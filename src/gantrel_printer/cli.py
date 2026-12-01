@@ -548,12 +548,19 @@ RISK_NEXT = {"will_fail": "Tell the person the print will fail and why, and offe
 def cmd_risk(args):
     """Predict whether a part will fail to print, and why. Reads a file; contacts no printer, slices nothing."""
     from .plan import mesh as pmesh, risk
+    # Only bad input exits 2: the loaders raise ConfigError (MeshError) or ValueError, and report raises
+    # ConfigError for its settings. Anything else from the rules is Gantrel's fault and is not caught here.
     try:
         printer = _plan_printer(args.printer or risk.DEFAULT_PRINTER, args.material)
         m = pmesh.load(args.file)
+    except (ConfigError, ValueError) as err:
+        print(f"ERROR: {err}", file=sys.stderr)
+        print("NEXT: tell the person what is wrong with the input and how to fix it", file=sys.stderr)
+        return EXIT_USAGE
+    try:
         rep = risk.report(m, printer, slicing.pack_materials_family(printer) or args.material, args.supports,
                           args.brim, args.orient)
-    except (ConfigError, ValueError) as err:
+    except ConfigError as err:
         print(f"ERROR: {err}", file=sys.stderr)
         print("NEXT: tell the person what is wrong with the input and how to fix it", file=sys.stderr)
         return EXIT_USAGE
@@ -920,7 +927,8 @@ def parser() -> argparse.ArgumentParser:
     sp.add_argument("--material", required=True)
     sp.add_argument("--model", help="the STL or 3MF, as it will sit on the bed, for fit, overhang and layer checks")
     sp.add_argument("--goal", choices=["quality", "balanced", "speed"], help="default: the file's goal, else balanced")
-    sp = add("risk", cmd_risk, "predict whether a part will fail to print, and why (no printer contact, no slicing)")
+    sp = add("risk", cmd_risk, "predict whether a part will fail to print, and why (no printer contact, no "
+                               "slicing); exits 0 for should_print or at_risk, 3 for will_fail, 2 for bad input")
     sp.add_argument("file", metavar="MODEL", help="an STL or 3MF file")
     sp.add_argument("--printer", help="a paired printer, or a profile key from: gantrel-printer profiles "
                                       "(default: generic-marlin-220)")

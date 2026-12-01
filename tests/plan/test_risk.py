@@ -148,6 +148,22 @@ def test_supports_pass_with_a_note():
     assert r["overhang"]["status"] == "pass" and "scar" in r["overhang"]["fix"] and "overhang" in rep["notes"]
 
 
+def test_supports_that_reach_nothing_do_not_cure_an_island():
+    # The ridge's sides are within PLA's overhang angle, so the support estimate puts nothing under it.
+    rep, r = rules(shapes.ridge_arm(), supports="auto", orient_mode="asis")
+    i = r["islands"]
+    assert i["status"] == "warn" and i["values"]["support_volume_mm3"] == 0 and "preview" in i["fix"]
+    assert "islands" not in rep["notes"]
+
+
+def test_missing_file_and_resin_printer_exit_2(capsys, tmp_path):
+    rc, out, err = run(capsys, "risk", str(tmp_path / "no-such.stl"))
+    assert rc == 2 and "Traceback" not in out + err and err.startswith("ERROR:")
+    path = str(pmesh.write_stl(tmp_path / "c.stl", shapes.cube(30)))
+    rc, out, err = run(capsys, "risk", path, "--printer", "elegoo-mars-5-ultra")
+    assert rc == 2 and err.startswith("ERROR:") and "Traceback" not in out + err
+
+
 def test_cavity_is_neither_a_body_nor_an_island():
     _, r = rules(shapes.hollow_cube(), supports="off", orient_mode="asis")
     assert r["closed"]["status"] == "pass"
@@ -206,8 +222,8 @@ def test_13_brim_widens_the_base():
 
 
 def test_14_pin_on_a_base_stands():
-    _, r = rules(shapes.pin())
-    assert r["tip_over"]["status"] == "pass"
+    _, r = rules(shapes.pin(), orient_mode="asis")
+    assert r["tip_over"]["status"] == "pass" and r["tip_over"]["values"]["aspect"] == pytest.approx(42 / 20)
 
 
 @pytest.mark.parametrize("wall, status", [(0.15, "fail"), (0.35, "warn")])
