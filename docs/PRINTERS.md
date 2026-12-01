@@ -548,16 +548,18 @@ against a slicer.
 ### Molding check
 
 `gantrel-printer dfm <file> [--pull x|y|z|auto] [--json]` checks a mesh for straight-pull injection
-molding. The model is a two-plate mold opened along one axis (`z` by default; `+z` and `-z` give the
-same answer). Each face goes to the mold half its normal leans toward and must slide out along that
+molding. The model is a two-plate mold opened along one axis (`z` by default; the mold opening either
+way along an axis gives the same answer). Each face goes to the mold half its normal leans toward and must slide out along that
 direction. The rules, in order, return the same shape as the check above:
 
 - `closed` fails when the mesh has open or nonmanifold edges, faces wound inward next to faces wound
   out, or negative volume. Then `undercut` is skipped (inside and outside are unknown) and `draft`
   still runs.
 - `draft` is asin(|n . pull|) per face. It counts a low-draft face when the region of low-draft faces it
-  joins (at shared corners) is at least 0.5 mm deep along the pull, so a finely meshed wall counts
-  and the thin band at a sphere's parting line does not. It fails when over 1 mm2 of them have under 0.5
+  joins (at shared corners) is at least 0.5 mm deep along the pull, so a finely meshed wall counts.
+  A region that holds faces leaning both ways along the pull is where the mold halves meet on a
+  curved surface (a sphere or a rounded case parted at its widest point), so its leaning faces are
+  left out; faces running flat along the pull still count. It fails when over 1 mm2 of them have under 0.5
   degrees of draft, and warns when over 1 mm2 have under 1 degree.
 - `undercut` casts 4096 seeded, area-weighted rays from faces with at least 0.5 degrees of draft,
   each along the pull on its face's side. Any ray that hits the part fails it; `area_mm2` (hits /
@@ -583,7 +585,8 @@ and [Autodesk Moldflow on sink
 marks](https://help.autodesk.com/cloudhelp/2014/ENU/MoldflowComm/files/GUID-E37E12FE-DE85-4173-BCD9-064513224425.htm).
 
 What it does not do: no parting-line search (it judges the axis you give or the best of three), no
-gate or flow analysis, no texture, and no slides or lifters. It does not check wall thickness yet. It
+gate or flow analysis, no texture, and no slides or lifters. It does not check wall thickness yet, and it does not judge a part
+drafted under 0.5 degrees both ways from a parting line it sits on (it reads that as a curved parting band). It
 names problems a molder's own review would raise; it never replaces that review and never contacts
 a molder.
 

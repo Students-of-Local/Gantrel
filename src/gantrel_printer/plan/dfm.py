@@ -19,10 +19,11 @@ _r, _round, to_json = risk._r, risk._round, risk.to_json   # risk's rule shape, 
 
 PULLS = ("x", "y", "z", "auto")
 AXES = {"x": np.array([1.0, 0, 0]), "y": np.array([0, 1.0, 0]), "z": np.array([0, 0, 1.0])}
-AUTO_ORDER = ("z", "x", "y")                 # Gantrel default, uncited: the last tie-break in rule 5
+AUTO_ORDER = ("z", "x", "y")                 # Gantrel default, uncited: pull auto's last tie-break
 DRAFT_WARN_DEG = 1.0                         # Protolabs injection molding basics: 1 to 2 degrees to start
 DRAFT_FAIL_DEG = 0.5                         # Gantrel default, uncited; Stratasys's floor for ribs is 0.25 to 0.5
-DRAFT_DEPTH_MM = 0.5                         # Gantrel default, uncited: a face shallower along the pull is no wall
+DRAFT_DEPTH_MM = 0.5                         # Gantrel default, uncited: a shallower region is no wall
+FLAT = float(np.sin(np.radians(0.05)))       # Gantrel default, uncited: |n . pull| under this runs flat along it
 DRAFT_AREA_MM2 = 1.0                         # Gantrel default, uncited: low-draft area that counts as a problem
 UNDERCUT_SAMPLES = 4096                      # Gantrel default, uncited: seeded, area-weighted sample points
 MIN_HIT_MM = 1e-4                            # Gantrel default, uncited: a ray ignores hits closer than this
@@ -56,21 +57,43 @@ def _draft_deg(m: Mesh, axis: str) -> np.ndarray:
     return np.degrees(np.arcsin(np.clip(np.abs(m.normals @ AXES[axis]), 0.0, 1.0)))
 
 
-def _walls(m: Mesh, axis: str, low: np.ndarray) -> np.ndarray:
-    """Per face: in `low` and part of a region of `low` faces (joined at shared corners) at least DRAFT_DEPTH_MM
-    deep along the pull. A region, not a face, so a finely meshed wall counts and a sphere's thin parting band
-    does not."""
-    f = m.faces[low]
-    out = np.zeros(len(low), bool)
-    if not len(f):
-        return out
-    corner = (m.tris[low] @ AXES[axis]).ravel()        # each corner's place along the pull
+def _regions(m: Mesh, axis: str, sel: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """For the faces in `sel`, joined at shared corners: each face's region id and each region's depth along
+    the pull, indexed by that id."""
+    f = m.faces[sel]
     n = int(m.faces.max()) + 1
     root = risk._components(n, f.ravel(), np.roll(f, 1, axis=1).ravel())[f[:, 0]]
+    corner = (m.tris[sel] @ AXES[axis]).ravel()        # each corner's place along the pull
     lo, hi = np.full(n, np.inf), np.full(n, -np.inf)
     np.minimum.at(lo, np.repeat(root, 3), corner)
     np.maximum.at(hi, np.repeat(root, 3), corner)
-    out[np.flatnonzero(low)] = (hi - lo)[root] >= DRAFT_DEPTH_MM
+    return root, hi - lo
+
+
+def _band(m: Mesh, axis: str, low: np.ndarray) -> np.ndarray:
+    """Per face: a face of `low` that leans one way along the pull, in a region of `low` faces that also holds
+    faces leaning the other way. That is where the mold halves meet on a curved surface (a sphere or a rounded
+    case parted at its widest point), which needs no draft there."""
+    out = np.zeros(len(low), bool)
+    if not low.any():
+        return out
+    s = m.normals[low] @ AXES[axis]
+    root, _ = _regions(m, axis, low)
+    up, down = np.zeros(int(m.faces.max()) + 1, bool), np.zeros(int(m.faces.max()) + 1, bool)
+    up[root[s > FLAT]] = True
+    down[root[s < -FLAT]] = True
+    out[np.flatnonzero(low)] = up[root] & down[root] & (np.abs(s) > FLAT)
+    return out
+
+
+def _walls(m: Mesh, axis: str, low: np.ndarray) -> np.ndarray:
+    """Per face: in `low`, not in a parting band, and in a region of such faces at least DRAFT_DEPTH_MM deep
+    along the pull. A region, not a face, so a finely meshed wall counts."""
+    keep = low & ~_band(m, axis, low)
+    out = np.zeros(len(low), bool)
+    if keep.any():
+        root, depth = _regions(m, axis, keep)
+        out[np.flatnonzero(keep)] = depth[root] >= DRAFT_DEPTH_MM
     return out
 
 
@@ -79,14 +102,15 @@ def draft(m: Mesh, axis: str) -> dict:
     real = m.areas > 0                                 # a sliver with no area has no normal to judge
     warn_faces = _walls(m, axis, real & (deg < DRAFT_WARN_DEG))
     fail_faces = _walls(m, axis, real & (deg < DRAFT_FAIL_DEG))
-    wall = real & (np.ptp(m.tris @ AXES[axis], axis=1) >= DRAFT_DEPTH_MM) | warn_faces
+    steep = real & (deg < 45) & ~_band(m, axis, real & (deg < DRAFT_WARN_DEG))
     fail_mm2 = float(m.areas[fail_faces].sum())
     warn_mm2 = float(m.areas[warn_faces].sum())
     st = "fail" if fail_mm2 > DRAFT_AREA_MM2 else "warn" if warn_mm2 > DRAFT_AREA_MM2 else "pass"
     return _r("draft", st,
-              f"area of faces at least {DRAFT_DEPTH_MM:g} mm deep along the pull with draft under "
-              f"{DRAFT_FAIL_DEG:g} degrees (fail) or {DRAFT_WARN_DEG:g} (warn) <= {DRAFT_AREA_MM2:g} mm2",
-              {"min_draft_deg": float(deg[wall].min()) if wall.any() else None, "area_under_fail_mm2": fail_mm2,
+              f"area of faces in regions at least {DRAFT_DEPTH_MM:g} mm deep along the pull, parting bands left "
+              f"out, with draft under {DRAFT_FAIL_DEG:g} degrees (fail) or {DRAFT_WARN_DEG:g} (warn) "
+              f"<= {DRAFT_AREA_MM2:g} mm2",
+              {"min_draft_deg": float(deg[steep].min()) if steep.any() else None, "area_under_fail_mm2": fail_mm2,
                "area_under_warn_mm2": warn_mm2, "pull": axis},
               "" if st == "pass" else
               "Tilt the walls that run along the pull at least 1 degree (3 to 5 on textured faces) so the part "
@@ -118,7 +142,8 @@ def undercut(m: Mesh, axis: str, is_closed: bool) -> dict:
     hits = int(hit.sum())
     at = _spread(np.unique(np.round(pts[hit], 1), axis=0)) if hits else []
     return _r("undercut", "fail" if hits else "pass", formula,
-              {"area_mm2": round(hits / UNDERCUT_SAMPLES * total, 1), "samples": UNDERCUT_SAMPLES, "hits": hits,
+              {"area_mm2": max(round(hits / UNDERCUT_SAMPLES * total, 1), 0.1) if hits else 0.0,
+               "samples": UNDERCUT_SAMPLES, "hits": hits,
                "at": at},
               "Open each spot in `at` to the parting line, or plan a side action or lifter in the mold, which the "
               "molder prices" if hits else "")
@@ -163,7 +188,8 @@ def report(m: Mesh, pull: str = "z") -> dict:
         axis, rules = pull, _rules(m, pull, shut)
     out = {"verdict": verdict(rules), "pull": axis, "rules": rules, "triangles": len(m.tris),
            "notes": ["A straight-pull, two-plate mold only: no parting-line search, gate, flow, texture or "
-                     "slides. The molder's own review still decides."]}
+                     "slides. Wall thickness, thick sections and ribs are not checked yet. The molder's own review "
+                     "still decides."]}
     if tried:
         out["tried"] = tried
     return _round(out)

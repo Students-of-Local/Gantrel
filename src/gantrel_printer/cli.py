@@ -643,7 +643,8 @@ def cmd_risk(args):
     return EXIT_WILL_FAIL if rep["verdict"] == "will_fail" else 0
 
 
-DFM_NEXT = {"ready": "It can be quoted for straight-pull molding; the molder's own review still decides",
+DFM_NEXT = {"ready": "No draft or undercut problems found; wall thickness is not checked yet, and the molder's "
+                     "own review still decides",
             "at_risk": "Tell the person each warning and its fix before they ask for a quote",
             "needs_changes": "Fix each failing rule in the model, then run dfm again"}
 

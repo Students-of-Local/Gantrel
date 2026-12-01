@@ -192,3 +192,43 @@ def test_06b_low_draft_area_breaks_a_tie():
     rep = dfm.report(shapes.boxes((0, 40, 0, 10, 0, 20)), "auto")
     assert rep["pull"] == "y"
     assert {k: v["low_draft_mm2"] for k, v in rep["tried"].items()} == {"x": 2400, "y": 1200, "z": 2000}
+
+
+def test_08b_a_fine_sphere_parted_at_its_widest_point_needs_no_draft():
+    """Review r2 F7: R 40 mm in 0.5 degree rings; the faces by the equator lean both ways, a parting band."""
+    m = shapes.sphere(40, rings=360, sides=64)
+    _, r = rules(m)
+    assert r["draft"]["status"] == "pass", r["draft"]["values"]
+    assert r["draft"]["values"]["min_draft_deg"] >= dfm.DRAFT_WARN_DEG - 0.5
+
+
+def test_02c_a_finely_meshed_drafted_wall_reports_its_draft():
+    """Review r2 F8: walls cut into bands under 0.5 mm along z still give min_draft_deg."""
+    t = shapes.tray(60, 40, 20, 2, 2)
+    _, r = rules(Mesh(_banded(t.tris), name="banded-tray", kind="test"))
+    assert r["draft"]["status"] == "pass"
+    assert r["draft"]["values"]["min_draft_deg"] == pytest.approx(2.0, abs=0.01)
+
+
+def _banded(tris: np.ndarray, step: float = 0.45) -> np.ndarray:
+    """Split each triangle until none spans step mm or more along z (longest edge in two, again and again)."""
+    out, todo = [], [t for t in tris]
+    while todo:
+        t = todo.pop()
+        if np.ptp(t[:, 2]) < step:
+            out.append(t)
+            continue
+        i = int(np.argmax([np.linalg.norm(t[(k + 1) % 3] - t[k]) for k in range(3)]))
+        a, b, c = t[i], t[(i + 1) % 3], t[(i + 2) % 3]
+        mid = (a + b) / 2
+        todo += [np.array([a, mid, c]), np.array([mid, b, c])]
+    return np.array(out)
+
+
+def test_08c_a_flat_wall_between_leaning_faces_still_counts():
+    """A side that leans 0.3 degrees out, runs straight up 10 mm, then leans back in: the leaning faces are a
+    parting band, the straight 10 x 20 mm2 between them is a wall with no draft."""
+    m = shapes.prism_xz([(0, 0), (10, 0), (10.02, 4), (10.02, 14), (10, 18), (0, 18)], 20)
+    _, r = rules(m)
+    assert r["draft"]["status"] == "fail"
+    assert r["draft"]["values"]["area_under_fail_mm2"] > 360 + 200
