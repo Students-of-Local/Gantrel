@@ -1,4 +1,4 @@
-"""gantrel-printer dfm: the slice 6b1 case table, one test per row, meshes built in code."""
+"""gantrel-printer dfm: the slice 6b1 and 6b2 case tables, one test per row, meshes built in code."""
 
 import json
 import time
@@ -14,15 +14,17 @@ from gantrel_printer.plan.mesh import Mesh
 BUDGET_S = 10   # SPEC 6b1 case 15: a 150k-triangle part on CI
 OUTER_SIDES, INNER_SIDES = 2 * (60 + 40) * 20, 2 * (56 + 36) * 18
 HOLE = (25, 35, 0, 2, 8, 14)   # 10 x 2 x 6 through the long wall at y = 0
+WALL_RULES = ("wall", "thick", "rib")
 
 
-def box_tray(hole: bool = False, w: float = 60, d: float = 40, h: float = 20) -> Mesh:
-    """tray(w, d, h, 2) with no draft, built by boxes; with hole, a 10 x 2 x 6 hole through one long wall."""
+def box_tray(hole: bool = False, w: float = 60, d: float = 40, h: float = 20, extra: tuple = ()) -> Mesh:
+    """tray(w, d, h, 2) with no draft, built by boxes; with hole, a 10 x 2 x 6 hole through one long wall; extra
+    boxes join it (a post or a rib)."""
     x0, x1, _, _, z0, z1 = HOLE
     front = [(0, x0, 0, 2, 0, h), (x1, w, 0, 2, 0, h), (x0, x1, 0, 2, 0, z0), (x0, x1, 0, 2, z1, h)] if hole \
         else [(0, w, 0, 2, 0, h)]
     return shapes.boxes((0, w, 0, d, 0, 2), *front, (0, w, d - 2, d, 0, h), (0, 2, 0, d, 0, h),
-                        (w - 2, w, 0, d, 0, h), name="box-tray")
+                        (w - 2, w, 0, d, 0, h), *extra, name="box-tray")
 
 
 def rules(m, pull="z"):
@@ -40,7 +42,8 @@ def test_01_drafted_tray_is_ready():
     t = shapes.tray(60, 40, 20, 2, 2)
     assert t.watertight()["watertight"] and t.volume > 0
     rep, r = rules(t)
-    assert [(k, x["status"]) for k, x in r.items()] == [("closed", "pass"), ("draft", "pass"), ("undercut", "pass")]
+    assert [(k, x["status"]) for k, x in r.items()] == [("closed", "pass"), ("draft", "pass"), ("undercut", "pass"),
+                                                        ("wall", "pass"), ("thick", "pass"), ("rib", "pass")]
     assert rep["verdict"] == "ready" and r["draft"]["values"]["min_draft_deg"] == pytest.approx(2, abs=0.01)
 
 
@@ -71,8 +74,8 @@ def test_05_pull_x_finds_more_undercut():
 
 
 def test_06_auto_picks_z():
-    rep, _ = rules(box_tray(hole=True), "auto")
-    assert rep["pull"] == "z" and set(rep["tried"]) == {"x", "y", "z"}
+    rep, r = rules(box_tray(hole=True), "auto")
+    assert rep["pull"] == "z" and set(rep["tried"]) == {"x", "y", "z"} and r["rib"]["status"] == "pass"
     # Deep and narrow: y has more undercut but less low draft than z, so the undercut area must decide first.
     rep, _ = rules(box_tray(hole=True, d=10, h=40), "auto")
     t = rep["tried"]
@@ -111,7 +114,7 @@ def test_11_open_tray_skips_undercut():
     t = shapes.tray(60, 40, 20, 2, 2)
     _, r = rules(Mesh(t.tris[1:], name="open"))
     assert r["closed"]["status"] == "fail" and r["draft"]["status"] == "pass"
-    assert r["undercut"]["status"] == "skip" and r["undercut"]["values"]["reason"] == dfm.OPEN
+    assert all(r[k]["status"] == "skip" and r[k]["values"]["reason"] == dfm.OPEN for k in WALL_RULES + ("undercut",))
 
 
 def test_12_same_report_twice():
@@ -124,6 +127,7 @@ def test_13_cli_text_and_json(make, code, capsys, tmp_path):
     rc, out, _ = run(capsys, "dfm", stl, "--json")
     rep = json.loads(out)
     assert rc == code and rep["next"] == cli.DFM_NEXT[rep["verdict"]]
+    assert not any(r["status"] == "skip" for r in rep["rules"])
     rc, text, _ = run(capsys, "dfm", stl)
     assert rc == code and "NEXT:" in text
     assert all(r["fix"] in text for r in rep["rules"] if r["status"] == "fail")
@@ -149,8 +153,25 @@ def test_15_150k_triangles_in_budget():
 
 def test_16_too_many_triangles_skips_undercut():
     _, r = rules(Mesh(shapes.terrain_tris(250), name="terrain"))
-    assert r["undercut"]["status"] == "skip" and r["undercut"]["values"]["reason"] == dfm.TOO_BIG
+    assert all(r[k]["status"] == "skip" and r[k]["values"]["reason"] == dfm.TOO_BIG for k in WALL_RULES + ("undercut",))
     assert r["draft"]["status"] in ("pass", "warn", "fail")
+
+
+def test_16b_ready_with_rules_skipped_says_which(monkeypatch, capsys, tmp_path):
+    """Review r1 F7: over MAX_TRIANGLES a drafted tray is ready on closed and draft alone, so NEXT names the rules
+    nothing measured and why."""
+    monkeypatch.setattr(dfm, "MAX_TRIANGLES", 10)
+    stl = str(pmesh.write_stl(tmp_path / "t.stl", shapes.tray(60, 40, 20, 2, 2)))
+    rc, out, _ = run(capsys, "dfm", stl, "--json")
+    rep = json.loads(out)
+    assert rc == 0 and rep["verdict"] == "ready"
+    assert rep["next"] == ("No draft problems found, but undercut, wall, thick, rib went unchecked "
+                           f"({dfm.TOO_BIG}); say so and let the molder's own review decide")
+    rc, text, _ = run(capsys, "dfm", stl)
+    assert rc == 0 and f"NEXT: {rep['next']}" in text
+    stl = str(pmesh.write_stl(tmp_path / "b.stl", box_tray()))    # fails draft: the usual next
+    rc, out, _ = run(capsys, "dfm", stl, "--json")
+    assert rc == 3 and json.loads(out)["next"] == cli.DFM_NEXT["needs_changes"]
 
 
 def test_02b_a_finely_meshed_wall_still_needs_draft():
@@ -232,3 +253,155 @@ def test_08c_a_flat_wall_between_leaning_faces_still_counts():
     _, r = rules(m)
     assert r["draft"]["status"] == "fail"
     assert r["draft"]["values"]["area_under_fail_mm2"] > 360 + 200
+
+
+def test_w01_drafted_tray_has_a_2_mm_wall_and_no_ribs():
+    """SPEC 6b2 case 1. The inward ray caps the ball, whose sampled q points alone read about 3 percent thick."""
+    _, r = rules(shapes.tray(60, 40, 20, 2, 2))
+    assert [r[k]["status"] for k in WALL_RULES] == ["pass", "pass", "pass"]
+    assert r["wall"]["values"]["nominal_mm"] == pytest.approx(2, abs=0.02)
+    assert r["rib"]["values"]["note"] == "no ribs found" and r["rib"]["values"]["ribs"] == 0
+
+
+def test_w02_thin_or_thick_wall_warns():
+    for wall in (0.8, 5):
+        rep, r = rules(shapes.tray(60, 40, 20, wall, 2))
+        assert r["wall"]["status"] == "warn" and r["wall"]["values"]["nominal_mm"] == pytest.approx(wall, rel=0.05)
+        assert rep["verdict"] == "at_risk"
+
+
+def test_w03_a_solid_post_is_a_thick_rib():
+    """A 6 x 6 post from the floor to the rim: the air round it all leaves upward, so it is a rib (rule 2). Near
+    its corners the side faces hold the ball under 4 mm, so the 6 mm inward ray is not straight across and those
+    samples count as wall; the rest read about 2.6 x the wall. The ball reads no thicker than 6, so `thick` never
+    sees it."""
+    _, r = rules(box_tray(extra=((27, 33, 17, 23, 2, 20),)))
+    assert r["rib"]["status"] == "warn" and r["rib"]["values"]["ratio"] == pytest.approx(2.6, rel=0.1)
+    assert r["thick"]["status"] == "pass"
+
+
+PAD = (20, 40, 10, 30, -4, 2)   # a 20 x 20 pad under the floor: 6 mm of solid where the wall is 2
+
+
+def test_w03b_a_thick_floor_pad_is_a_thick_section():
+    _, r = rules(box_tray(extra=(PAD[:4] + (-4, 0),)))
+    x0, x1, y0, y1, z0, z1 = PAD
+    assert r["thick"]["status"] == "warn" and r["rib"]["values"]["note"] == "no ribs found"
+    assert r["thick"]["values"]["at"]
+    assert all(x0 <= x <= x1 and y0 <= y <= y1 and z0 <= z <= z1 for x, y, z in r["thick"]["values"]["at"])
+
+
+@pytest.mark.parametrize("t, status, ratio", [(1, "pass", 0.5), (2, "warn", 1.0)])
+def test_w04_w05_rib_across_the_tray(t, status, ratio):
+    """A rib t mm thick across the inside, from the floor to 2 mm under the rim."""
+    _, r = rules(box_tray(extra=((30 - t / 2, 30 + t / 2, 2, 38, 2, 18),)))
+    assert r["rib"]["status"] == status and r["rib"]["values"]["ratio"] == pytest.approx(ratio, rel=0.1)
+    assert r["wall"]["values"]["nominal_mm"] == pytest.approx(2, abs=0.02)
+
+
+def test_w06_a_solid_cube_has_no_wall():
+    """The ball touching a face is held in by the side faces, so the nominal reads near 5.9, not 20; the cube's
+    sides have no draft, so draft fails too."""
+    rep, r = rules(shapes.cube(20))
+    assert r["wall"]["status"] == "warn" and r["wall"]["values"]["nominal_mm"] > dfm.WALL_MAX_MM
+    assert r["thick"]["status"] == "warn" and r["draft"]["status"] == "fail" and rep["verdict"] == "needs_changes"
+
+
+def test_w07_a_rib_standing_on_a_plate_is_a_rib():
+    """A 1 mm rib on a 2 mm plate: the air on both of its sides leaves upward, so one mold half forms it."""
+    _, r = rules(shapes.boxes((0, 60, 0, 40, 0, 2), (29.5, 30.5, 0, 40, 2, 12), name="plate-rib"))
+    assert r["rib"]["status"] == "pass" and r["rib"]["values"]["ribs"] > 0
+    assert r["rib"]["values"]["ratio"] == pytest.approx(0.5, rel=0.1)
+
+
+U_TRAY = ((0, 60, 0, 20, 0, 2), (0, 20, 0, 40, 0, 2), (40, 60, 0, 40, 0, 2),          # floor around a 20 x 20 notch
+          (0, 60, 0, 2, 0, 20), (0, 2, 0, 40, 0, 20), (58, 60, 0, 40, 0, 20),         # front, left and right walls
+          (0, 20, 38, 40, 0, 20), (40, 60, 38, 40, 0, 20),                            # the back, either side
+          (18, 20, 18, 40, 0, 20), (40, 42, 18, 40, 0, 20), (18, 42, 18, 20, 0, 20))  # the notch walls
+
+
+def test_w07b_the_walls_round_a_notch_are_walls():
+    """Review r1 F6: a U-shaped tray. A ray across the notch hits the other leg and a ray across the cavity hits
+    the far wall, yet the core forms one face of each notch wall and the cavity the other, so neither is a rib."""
+    _, r = rules(shapes.boxes(*U_TRAY, name="u-tray"))
+    assert r["rib"]["status"] == "pass" and r["rib"]["values"]["note"] == "no ribs found"
+    assert r["wall"]["values"]["nominal_mm"] == pytest.approx(2, abs=0.02)
+
+
+def test_w07c_a_standing_plate_is_wall():
+    """A lone 2 mm plate standing along the pull: the air on both sides is open up and down, so neither mold half
+    alone forms it and it is no rib."""
+    _, r = rules(shapes.boxes((0, 2, 0, 40, 0, 20), name="plate"))
+    assert r["rib"]["values"]["note"] == "no ribs found"
+    assert r["wall"]["values"]["nominal_mm"] == pytest.approx(2, abs=0.02)
+
+
+def _cube(lo=(0, 0, 0), size: float = 20) -> np.ndarray:
+    return shapes.cube(size).tris + np.asarray(lo, float)
+
+
+def test_w08_overlapping_shells_are_not_closed():
+    """SPEC 6b2 rule 8: two cube shells that overlap, not unioned."""
+    rep, r = rules(Mesh(np.concatenate([_cube(), _cube((10, 10, 10))]), name="overlap", kind="test"))
+    v = r["closed"]["values"]
+    assert r["closed"]["status"] == "fail" and (v["overlapping_shells"], v["inside_out_shells"]) == (2, 0)
+    assert r["closed"]["fix"] == "Union the bodies in the CAD program so the part is one closed surface"
+    assert all(r[k]["status"] == "skip" and r[k]["values"]["reason"] == dfm.OVERLAP
+               for k in WALL_RULES + ("undercut",))
+    assert rep["verdict"] == "needs_changes"
+
+
+@pytest.mark.parametrize("lo", [(0, 0, 30), (-5, -5, 30), (30, 0, 0)])
+def test_w08b_separate_bodies_and_a_cavity_are_closed(lo):
+    """Review r1 F3: a second cube straight above the first (its corners over the first's), offset, or beside
+    it; and hollow_cube, whose cavity is wound inward inside its body."""
+    for m in (Mesh(np.concatenate([_cube(), _cube(lo)]), name="two", kind="test"), shapes.hollow_cube()):
+        v = rules(m)[1]["closed"]
+        assert v["status"] == "pass" and (v["values"]["overlapping_shells"], v["values"]["inside_out_shells"]) == (0, 0)
+
+
+def test_w08c_a_block_inside_two_crossed_bars_overlaps():
+    """Review r1 F8: two bars crossed in a plus with a block at the crossing, none unioned. The block lies inside
+    two bodies, which a parity count would read as outside."""
+    bars = [shapes.boxes((0, 60, 20, 30, 0, 10)).tris, shapes.boxes((20, 30, 0, 50, 0, 10)).tris,
+            shapes.boxes((22, 28, 22, 28, 2, 8)).tris]
+    _, r = rules(Mesh(np.concatenate(bars), name="plus", kind="test"))
+    assert r["closed"]["status"] == "fail" and r["closed"]["values"]["overlapping_shells"] == 3
+
+
+def test_w08d_a_body_wound_inside_out_on_its_own_is_not_closed():
+    """Review r1 F2: a cube beside a bigger one, wound inward but inside no body, reads as a cavity with nothing
+    round it. Its edges agree and the total volume stays over 0, so only the winding catches it."""
+    m = Mesh(np.concatenate([_cube(), _cube((30, 0, 0), 10)[:, [0, 2, 1]]]), name="inside-out", kind="test")
+    rep, r = rules(m)
+    v = r["closed"]["values"]
+    assert r["closed"]["status"] == "fail" and (v["overlapping_shells"], v["inside_out_shells"]) == (0, 1)
+    assert v["flipped_edges"] == 0 and v["volume_mm3"] > 0
+    assert r["closed"]["fix"].startswith("Repair the mesh")
+    assert r["undercut"]["values"]["reason"] == dfm.OVERLAP and rep["verdict"] == "needs_changes"
+
+
+def test_w08e_many_shells_in_budget():
+    """Review r1 F1: the shell test costs two vertical passes however many shells there are."""
+    m = Mesh(np.concatenate([_cube((i % 40 * 3, i // 40 * 3, 0), 2) for i in range(2000)]), name="grid", kind="test")
+    t = time.perf_counter()
+    r = dfm.closed(m)
+    assert time.perf_counter() - t < BUDGET_S and r["status"] == "pass", r["values"]
+
+
+def test_w08f_over_max_triangles_the_bodies_are_not_tested(monkeypatch):
+    """Over MAX_TRIANGLES the shell test does not run, as undercut and the wall rules skip there too."""
+    monkeypatch.setattr(dfm, "MAX_TRIANGLES", 10)
+    v = dfm.closed(Mesh(np.concatenate([_cube(), _cube((10, 10, 10))]), name="overlap", kind="test"))
+    assert v["status"] == "pass" and v["values"]["overlapping_shells"] == 0
+
+
+def test_w09_all_rib_samples_skip_the_wall_rules(monkeypatch):
+    """With every sample a rib (rib draft over 90 degrees, any inward ray, all air leaving upward) there is no
+    nominal wall."""
+    monkeypatch.setattr(dfm, "RIB_DRAFT_DEG", 91.0)
+    monkeypatch.setattr(dfm, "RIB_CROSS", np.inf)
+    monkeypatch.setattr(dfm, "_escape", lambda m, axis, pts: np.ones(len(pts), int))
+    out = dfm.walls(shapes.cube(), "z", None)
+    assert [(x["rule"], x["status"], x["values"]["reason"]) for x in out] == \
+        [(k, "skip", dfm.NO_WALL) for k in WALL_RULES]

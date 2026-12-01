@@ -643,10 +643,19 @@ def cmd_risk(args):
     return EXIT_WILL_FAIL if rep["verdict"] == "will_fail" else 0
 
 
-DFM_NEXT = {"ready": "No draft or undercut problems found; wall thickness is not checked yet, and the molder's "
-                     "own review still decides",
+DFM_NEXT = {"ready": "No draft, undercut or wall problems found; the molder's own review still decides",
             "at_risk": "Tell the person each warning and its fix before they ask for a quote",
             "needs_changes": "Fix each failing rule in the model, then run dfm again"}
+
+
+def dfm_next(rep: dict) -> str:
+    """DFM_NEXT for the verdict; a ready part with rules skipped names them, as nothing measured them."""
+    skipped = [r for r in rep["rules"] if r["status"] == "skip"]
+    if rep["verdict"] != "ready" or not skipped:
+        return DFM_NEXT[rep["verdict"]]
+    why = "; ".join(dict.fromkeys(r["values"]["reason"] for r in skipped))
+    return (f"No draft problems found, but {', '.join(r['rule'] for r in skipped)} went unchecked ({why}); say so "
+            "and let the molder's own review decide")
 
 
 def cmd_dfm(args):
@@ -669,11 +678,11 @@ def cmd_dfm(args):
             print(f"NEXT: {nxt}", file=sys.stderr)
         return EXIT_USAGE
     if args.json:
-        print(dfm.to_json({**rep, "next": DFM_NEXT[rep["verdict"]]}))
+        print(dfm.to_json({**rep, "next": dfm_next(rep)}))
     else:
         lines = [f"Molding check for {m.name}, pull {rep['pull']}: {rep['verdict'].replace('_', ' ').upper()}"]
         lines += _rule_lines(rep, ("fail", "warn", "skip"))
-        out(args, rep, "\n".join(lines), DFM_NEXT[rep["verdict"]])
+        out(args, rep, "\n".join(lines), dfm_next(rep))
     return EXIT_WILL_FAIL if rep["verdict"] == "needs_changes" else 0
 
 
@@ -1039,7 +1048,7 @@ def parser() -> argparse.ArgumentParser:
     sp.add_argument("--orient", help="best (default): the planner's orientation; asis: the file's own")
     sp.add_argument("--plan", metavar="PLAN.JSON", help="judge the part turned the way this plan --json output "
                                                          "chose (not with --orient)")
-    sp = add("dfm", cmd_dfm, "check a mesh for straight-pull injection molding: draft, undercuts, closed; exits 0 "
+    sp = add("dfm", cmd_dfm, "check a mesh for straight-pull injection molding: draft, undercuts, walls; exits 0 "
                              "for ready or at_risk, 3 for needs_changes, 2 for bad input")
     sp.add_argument("file", metavar="MODEL", help="an STL or 3MF file")
     # Checked by dfm.report, not argparse, so a bad one under --json still answers in JSON.
