@@ -41,8 +41,8 @@ RIB_DRAFT_DEG = 15.0                         # Gantrel default, uncited: a rib's
 RIB_RATIO = 0.6                              # Stratasys: ribs 50 to 60 percent of the wall; Moldflow: 60 percent
 RIB_CROSS = 1.5                              # Gantrel default, uncited: a rib's inward ray runs at most this x its
                                              # thickness, so it crossed the rib and not a floor or wall end on
-ENCLOSE_RAYS = 8                             # Gantrel default, uncited: rays across the pull that test whether air
-                                             # is walled in on every side
+ENCLOSE_RAYS = 8                             # Gantrel default, uncited: rays across the pull (an even count)
+                                             # that test whether air is walled in on every side
 AIR_MM = 0.01                                # Gantrel default, uncited: air points sit this far off a face
 SHELL_SAMPLES = 4096                         # Gantrel default, uncited: seeded air points for the overlap test
 OPEN = "the mesh is open, so inside and outside are unknown"
@@ -237,14 +237,21 @@ def _escape(m: Mesh, axis: str, pts: np.ndarray) -> np.ndarray:
 
 def _enclosed(m: Mesh, axis: str, pts: np.ndarray) -> np.ndarray:
     """Whether the part walls in the air at each point on every side: ENCLOSE_RAYS rays across the pull, spread
-    evenly round it, all hit the part. The air inside a box is walled in; the air past its outer wall is not."""
+    evenly round it, all hit the part. The air inside a box is walled in; the air past its outer wall is not.
+    Each pair of opposite rays is one line: the coordinates are turned so that line is the vertical, and the
+    bucketed vertical_hits finds its crossings, as _escape does along the pull."""
     perm = PERM[axis]
-    turn = np.arange(ENCLOSE_RAYS) * (2 * np.pi / ENCLOSE_RAYS)
-    d = np.zeros((ENCLOSE_RAYS, 3))
-    d[:, perm[0]], d[:, perm[1]] = np.cos(turn), np.sin(turn)
-    hit = geometry.ray_distances(np.repeat(pts, ENCLOSE_RAYS, axis=0), np.tile(d, (len(pts), 1)), m.tris,
-                                 min_t=MIN_HIT_MM)
-    return np.isfinite(hit).reshape(len(pts), ENCLOSE_RAYS).all(axis=1)
+    u, v, w = pts[:, perm[0]], pts[:, perm[1]], pts[:, perm[2]]
+    tu, tv, tw = (m.tris[:, :, i] for i in perm)
+    shut = np.ones(len(pts), bool)
+    for k in range(ENCLOSE_RAYS // 2):
+        c, s = np.cos(np.pi * k / (ENCLOSE_RAYS // 2)), np.sin(np.pi * k / (ENCLOSE_RAYS // 2))
+        along, side = c * u + s * v, -s * u + c * v
+        cols = geometry.vertical_hits(np.column_stack([side, w]),
+                                      np.stack([-s * tu + c * tv, tw, c * tu + s * tv], axis=2))
+        for i in np.flatnonzero(shut):
+            shut[i] = (cols[i] > along[i] + MIN_HIT_MM).any() and (cols[i] < along[i] - MIN_HIT_MM).any()
+    return shut
 
 
 def walls(m: Mesh, axis: str, unknown: str | None) -> list[dict]:

@@ -662,7 +662,8 @@ def dfm_next(rep: dict) -> str:
         unchecked.insert(0, ("the closed test for overlapping bodies", shells))
     if rep["verdict"] != "ready" or not unchecked:
         return DFM_NEXT[rep["verdict"]]
-    passed = ", ".join(r["rule"] for r in rep["rules"] if r["status"] == "pass")
+    passed = ", ".join("closed (edges and volume)" if r["rule"] == "closed" and shells else r["rule"]
+                       for r in rep["rules"] if r["status"] == "pass")
     why = "; ".join(dict.fromkeys(w for _, w in unchecked))
     return (f"No problems found in {passed}, but {', '.join(k for k, _ in unchecked)} went unchecked ({why}); say "
             "so and let the molder's own review decide")
