@@ -78,3 +78,33 @@ unknown source, a pinout that doesn't fit its connector, or a bad LCSC number or
 The seed set is five Qwiic / STEMMA QT boards (QT Py RP2040, SHT40, BME280, VL53L0X, 128x32 OLED), the
 JST SH 4-pin header and housing, and Adafruit's 100 mm JST SH cable. The same three commands are MCP tools:
 `parts_devices`, `parts_device` and `parts_compat`.
+
+## Products
+
+A `product.json` names the boards in a product and how they plug together:
+
+```json
+{
+  "name": "weather station",
+  "devices": {"mcu": "adafruit-4900", "th": "adafruit-4885", "oled": "adafruit-4440"},
+  "connections": [{"a": "mcu:qt", "b": "th:qt1"}, {"a": "th:qt2", "b": "oled:qt1"}],
+  "i2c": {"th": "0x44"},
+  "enclosure": "enclosure.json"
+}
+```
+
+`devices` maps your own names to library ids, so a product can hold two of one board. `i2c` (optional)
+pins an address; `enclosure` (optional) is a path next to the product file.
+
+`gantrel-parts product check product.json [--json]` checks each connection with `compat`, then each bus:
+ports joined by a cable or by a board's own pass-through (`buses` in the library) are one bus. It fails
+when:
+
+- a connection is `no`, or one port takes two plugs
+- no address is free for every I2C device on a bus, or a pinned address isn't one the board can take
+- nothing supplies a power rail, two boards supply it, or a sink can't take the source's voltage
+- the boards' known current is more than the supply gives
+- the enclosure file is missing
+
+A level shifter or loose wiring is a warning. A board that doesn't publish its current is a note: the
+budget leaves it out. It exits 0 when the product passes, 1 when it fails, and 2 for a malformed file.

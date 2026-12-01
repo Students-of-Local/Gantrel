@@ -7,7 +7,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import catalog, devices, manifest, pcb, pin
+from . import catalog, devices, manifest, pcb, pin, product
 
 
 def emit(data: dict) -> None:
@@ -163,6 +163,24 @@ def _cmd_device(args) -> int:
     return 0
 
 
+def _cmd_product(args) -> int:
+    lib = devices.load()
+    r = product.check(lib, product.load(args.path, lib), Path(args.path).parent)
+    if args.json:
+        emit(r)
+    else:
+        print(f"{r['name']}: {r['result']}")
+        for f in r["findings"]:
+            print(f"  {f['level']}: {f['text']}")
+        for n, bus in enumerate(r["buses"], 1):
+            i2c = ", ".join(f"{i} {a}" for i, a in bus["i2c"].items())
+            power = ", ".join(f"{s} from {w['source']} ({w['draw_ma']:g} mA known"
+                              + (f" of {w['max_ma']:g})" if w["max_ma"] else ")") for s, w in bus["power"].items())
+            print(f"  bus {n}: {' '.join(bus['ports'])}" + (f"; I2C {i2c}" if i2c else "")
+                  + (f"; {power}" if power else ""))
+    return 1 if r["result"] == "fail" else 0
+
+
 def _cmd_compat(args) -> int:
     r = devices.compat(devices.load(), args.a, args.b)
     if args.json:
@@ -260,6 +278,12 @@ def make_parser() -> argparse.ArgumentParser:
     cp.add_argument("b", help="DEVICE:PORT")
     cp.add_argument("--json", action="store_true")
 
+    pr = sub.add_parser("product", help="check a product.json: connections, I2C addresses, power on every bus")
+    prs = pr.add_subparsers(dest="product_cmd", required=True)
+    pc = prs.add_parser("check", help="judge every connection and bus; exit 0 pass, 1 fail, 2 refused")
+    pc.add_argument("path", help="product.json")
+    pc.add_argument("--json", action="store_true")
+
     return p
 
 
@@ -278,6 +302,7 @@ def main(argv: list[str] | None = None) -> int:
         "devices": _cmd_devices,
         "device": _cmd_device,
         "compat": _cmd_compat,
+        "product": _cmd_product,
     }
     try:
         return handlers[args.cmd](args)

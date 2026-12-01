@@ -254,6 +254,7 @@ def _device(lib: dict, item: str, d: dict) -> None:
 # transmit-only device, such as a GPS, is a real UART.)
 GROUPS = (frozenset({"SDA", "SCL"}), frozenset({"D+", "D-"}))
 NOT_DATA = POWER | {"GND", "NC"}
+SINKS_NOTE = "neither port supplies"  # a pairwise note; a product check judges power over the whole bus
 
 
 def cite_keys(obj: dict) -> list[str]:
@@ -272,16 +273,20 @@ def _agree(x: str, y: str) -> bool:
     return x == y
 
 
-def _port(lib: dict, ref: str) -> tuple[str, dict]:
-    dev, sep, pid = ref.partition(":")
+def _port(lib: dict, ref: str, names: dict | None = None) -> tuple[str, dict]:
+    """(the ref's left side, the port). With `names`, the left side is an instance mapped to a device id."""
+    left, sep, pid = ref.partition(":")
     if not sep:
         raise Refused(f"{ref!r}: write DEVICE:PORT")
+    if names is not None and left not in names:
+        raise Refused(f"unknown instance {left!r}")
+    dev = names[left] if names is not None else left
     d = lib["devices"].get(dev)
     if d is None:
         raise Refused(f"unknown device {dev!r}; see gantrel-parts devices")
     for p in d["ports"]:
         if p["id"] == pid:
-            return dev, p
+            return left, p
     raise Refused(f"{dev} has no port {pid!r}; its ports: {', '.join(p['id'] for p in d['ports'])}")
 
 
@@ -332,7 +337,7 @@ def _power(pa: dict, pb: dict) -> tuple[str | None, str | None]:
     if pa["role"] == pb["role"] == "source":
         return f"both ports supply {sig}: two sources joined on {sig}", None
     if pa["role"] == pb["role"] == "sink":
-        return None, f"neither port supplies {sig}; the bus needs a source"
+        return None, f"{SINKS_NOTE} {sig}; the bus needs a source"
     src, snk = (pa, pb) if pa["role"] == "source" else (pb, pa)
     lo, hi = snk["range"]
     if not lo <= src["v"] <= hi:
@@ -379,10 +384,11 @@ def _by_name(sa: dict, sb: dict) -> tuple[list[dict] | None, str | None]:
     return rows, None
 
 
-def compat(lib: dict, a: str, b: str) -> dict:
-    """Whether port `a` ("device:port") connects to port `b`: direct, cable, adapter or no, and why."""
-    da, pa = _port(lib, a)
-    db, pb = _port(lib, b)
+def compat(lib: dict, a: str, b: str, names: dict | None = None) -> dict:
+    """Whether port `a` ("device:port") connects to port `b`: direct, cable, adapter or no, and why. With
+    `names` ({instance: device id}) the refs are "instance:port", so two copies of one board can be joined."""
+    da, pa = _port(lib, a, names)
+    db, pb = _port(lib, b, names)
     if da == db:
         raise Refused(f"both ports are on {da}; compat joins two devices")
     sa, sb = lib["pinouts"][pa["pinout"]]["pins"], lib["pinouts"][pb["pinout"]]["pins"]
