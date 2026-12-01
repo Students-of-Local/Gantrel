@@ -98,3 +98,63 @@ def test_mcp_parts_tools_happy_path_and_refusals(mcp_parts_env, tmp_path):
 
     bad_job = call("parts_place", {"part_id": row["id"], "job": "../escape"})
     assert bad_job.is_error and "refused" in bad_job.text.lower() and ".." in bad_job.text
+
+
+def _device_env(tmp_path, monkeypatch, lib_path=None):
+    """Point the server's gantrel-parts child at `lib_path` (or the seed) without a production override."""
+    site_dir = tmp_path / "site-dev"
+    site_dir.mkdir()
+    if lib_path is not None:
+        (site_dir / "sitecustomize.py").write_text(
+            f"from pathlib import Path\nfrom gantrel_parts import devices\ndevices.DATA = Path({str(lib_path)!r})\n",
+            encoding="utf-8")
+    monkeypatch.setenv("PYTHONPATH", str(site_dir))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+
+
+def test_mcp_device_tools_on_the_seed(tmp_path, monkeypatch):
+    _device_env(tmp_path, monkeypatch)
+    r = call("parts_devices", {"kind": "sensor"})
+    assert not r.is_error and [d["id"] for d in r.data["devices"]] == ["adafruit-4885"]
+    assert r.data["next"].startswith("Call parts_device")
+    r = call("parts_device", {"device_id": "adafruit-4900"})
+    assert not r.is_error and r.data["ports"][0]["id"] == "qt" and "adafruit-4900" in r.data["sources"]
+    assert "parts_compat" in r.data["next"]
+    for bad in ("nope", "--help"):
+        r = call("parts_device", {"device_id": bad})
+        assert r.is_error and "unknown device" in r.text
+    r = call("parts_compat", {"a": "adafruit-4900:qt", "b": "adafruit-4885:qt1"})
+    assert not r.is_error and (r.data["result"], r.data["via"]) == ("cable", "adafruit-4210")
+    assert r.data["next"] == "Join them as wiring shows"
+    r = call("parts_compat", {"a": "adafruit-4885:qt1", "b": "adafruit-4440:qt1"})
+    assert r.data["next"].endswith("Pass the notes on to the person.")
+    r = call("parts_compat", {"a": "adafruit-4900:zz", "b": "adafruit-4885:qt1"})
+    assert r.is_error and "zz" in r.text
+
+
+def test_mcp_compat_no_is_an_answer(tmp_path, monkeypatch):
+    from test_devices import _lib
+
+    lib_path = tmp_path / "devices.json"
+    lib_path.write_text(json.dumps(_lib()), encoding="utf-8")
+    _device_env(tmp_path, monkeypatch, lib_path)
+    r = call("parts_compat", {"a": "adafruit-4900:qt", "b": "board2:qt"})
+    assert not r.is_error and r.data["result"] == "no"
+    assert r.data["next"].startswith("They do not join")
+    r = call("parts_compat", {"a": "adafruit-4900:qt", "b": "logic5:qt"})
+    assert not r.is_error and r.data["result"] == "adapter" and "level shifter" in r.data["next"]
+
+
+def test_mcp_compat_crash_is_an_error(tmp_path, monkeypatch):
+    site = tmp_path / "site-crash"
+    site.mkdir()
+    (site / "sitecustomize.py").write_text(
+        "from gantrel_parts import catalog, devices\n"
+        "def boom(*a):\n    raise catalog.PartsError('disk gone')\n"
+        "devices.compat = boom\n", encoding="utf-8")
+    monkeypatch.setenv("PYTHONPATH", str(site))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    r = call("parts_compat", {"a": "adafruit-4900:qt", "b": "adafruit-4885:qt1"})
+    assert r.is_error and "disk gone" in r.text

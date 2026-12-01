@@ -131,7 +131,8 @@ def parts(*args: str) -> dict:
         raise PrinterError(f"gantrel-parts {args[0]} printed no result (exit {code})", err.strip()[-300:])
     if code == 2:
         raise Refused(data.get("error", "gantrel-parts refused"))
-    if code != 0 and args[0] != "doctor":
+    answer = code == 1 and args[0] == "compat" and "result" in data  # compat's "no" is an answer
+    if code != 0 and args[0] != "doctor" and not answer:
         raise PrinterError(data.get("error", f"gantrel-parts {args[0]} failed (exit {code})"))
     return data
 
@@ -474,6 +475,34 @@ def build() -> MCPServer:
         """Remove a staged electronic component (by label or part id) from <job>/components.json."""
         r = parts("unplace", f"--job={job}", "--", target)
         r["next"] = "Gantrel Studio reloads automatically when components.json changes"
+        return dumps(r)
+
+    # ------------------------------------------------------------ device library: cited facts, never touches a printer
+
+    @tool(READ)
+    def parts_devices(kind: str | None = None) -> str:
+        """List the device library's boards, sensors, displays and modules, with their port ids."""
+        r = parts("devices", "--json", *([f"--kind={kind}"] if kind is not None else []))
+        r["next"] = "Call parts_device <id> for its ports and sources, then parts_compat DEV:PORT DEV:PORT"
+        return dumps(r)
+
+    @tool(READ)
+    def parts_device(device_id: str) -> str:
+        """One device's ports, connectors, logic and power voltages, I2C addresses, and the pages they come from."""
+        r = parts("device", "--json", "--", device_id)
+        r["next"] = "Call parts_compat <this id>:<port> with another device's port to see if they join"
+        return dumps(r)
+
+    @tool(READ)
+    def parts_compat(a: str, b: str) -> str:
+        """Whether two ports ("device:port") join directly, by a listed cable, through an adapter, or not, with
+        the pin-by-pin wiring and the reasons."""
+        r = parts("compat", "--json", "--", a, b)
+        r["next"] = {"direct": "Join them as wiring shows", "cable": "Join them as wiring shows",
+                     "adapter": f"Tell the person it needs: {', '.join(r.get('needs', []))}; wiring lists each pin",
+                     }.get(r.get("result"), "They do not join as listed: reasons say why. Pick another port or device")
+        if r.get("notes"):
+            r["next"] += ". Pass the notes on to the person."
         return dumps(r)
 
     # ------------------------------------------------------------ start and resume: the person decides
