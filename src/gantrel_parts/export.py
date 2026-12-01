@@ -13,7 +13,7 @@ import tempfile
 from pathlib import Path
 
 from . import product
-from .catalog import Refused
+from .catalog import PartsError, Refused
 
 COLUMNS = ("line", "qty", "kind", "item", "name", "manufacturer", "mpn", "lcsc", "refs", "source")
 FORMULA = ("=", "+", "-", "@", "\t", "\r")  # a spreadsheet runs a cell that starts with one of these
@@ -53,7 +53,6 @@ def bom(lib: dict, prod: dict, checked: dict) -> tuple[list[dict], list[dict], l
     for n in sorted(needs):
         lines.append({"qty": len(needs[n]), "kind": "needs", "item": n, "name": n, "manufacturer": "", "mpn": "",
                       "lcsc": "", "refs": "; ".join(needs[n]), "source": ""})
-        findings.append({"level": "warn", "bus": None, "text": f"find a part for: {n}"})
     if prod.get("enclosure"):
         lines.append({"qty": 1, "kind": "enclosure", "item": prod["enclosure"], "name": "enclosure",
                       "manufacturer": "", "mpn": "", "lcsc": "", "refs": "", "source": ""})
@@ -90,16 +89,28 @@ def links_md(name: str, links: list[dict]) -> str:
     return "\n".join([f"# {name}: where to buy", "", *rows, ""])
 
 
-def _write(path: Path, text: str) -> None:
-    """Write next to the target, then rename over it, so a reader never sees half a file."""
-    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+def _mode() -> int:
+    """The mode a plain open() would give a new file: 0666 less the umask."""
+    mask = os.umask(0)
+    os.umask(mask)
+    return 0o666 & ~mask
+
+
+def _write_all(texts: dict[Path, str]) -> None:
+    """Write every file to a temp file first, then rename each over its target, so a failed write leaves
+    the old files as they were and a reader never sees half a file."""
+    tmps: dict[Path, str] = {}
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
-            f.write(text)
-        os.replace(tmp, path)
-    except BaseException:
-        Path(tmp).unlink(missing_ok=True)
-        raise
+        for path, text in texts.items():
+            fd, tmps[path] = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+            with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+                f.write(text)
+            os.chmod(tmps[path], _mode())  # mkstemp makes 0600; the person may share this folder
+        for path, tmp in tmps.items():
+            os.replace(tmp, path)
+    finally:
+        for tmp in tmps.values():
+            Path(tmp).unlink(missing_ok=True)
 
 
 def export(path: str | Path, lib: dict, out: str | Path | None = None) -> dict:
@@ -107,18 +118,24 @@ def export(path: str | Path, lib: dict, out: str | Path | None = None) -> dict:
     real = Path(os.path.realpath(path))
     prod = product.load(path, lib)
     checked = product.check(lib, prod, real.parent)
+    target = Path(out) if out is not None else real.parent / "export"
+    files = [target / "bom.csv", target / "links.md"]
     if checked["result"] == "fail":
         errors = [f for f in checked["findings"] if f["level"] == "error"]
+        old = [f.name for f in files if f.is_file()]
+        if old:
+            errors.append({"level": "warn", "bus": None, "text": f"{' and '.join(old)} in {target} are from an "
+                                                                 "earlier export and do not match this product"})
         return {"ok": True, "result": "fail", "name": prod["name"], "bom": [], "links": [], "files": [],
                 "findings": errors}
-    target = Path(out) if out is not None else real.parent / "export"
-    if target.exists() and not target.is_dir():
+    if (target.exists() or target.is_symlink()) and not target.is_dir():
         raise Refused(f"export: {target} is not a folder")
     lines, links, own = bom(lib, prod, checked)
-    target.mkdir(parents=True, exist_ok=True)
-    files = [target / "bom.csv", target / "links.md"]
-    _write(files[0], bom_csv(lines))
-    _write(files[1], links_md(prod["name"], links))
+    try:
+        target.mkdir(parents=True, exist_ok=True)
+        _write_all({files[0]: bom_csv(lines), files[1]: links_md(prod["name"], links)})
+    except OSError as exc:
+        raise PartsError(f"export: could not write to {target}: {exc.strerror or exc}") from None
     findings = [f for f in checked["findings"] if f["level"] != "error"] + own
     findings.sort(key=lambda f: (product.LEVELS.index(f["level"]), f["bus"] or 0, f["text"]))
     return {"ok": True, "result": "exported", "name": prod["name"], "bom": lines, "links": links,

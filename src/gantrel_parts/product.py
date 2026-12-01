@@ -50,8 +50,9 @@ def validate(prod: Any, lib: dict) -> None:
         raise Refused("product: must be a JSON object")
     if set(prod) - KEYS:
         raise Refused(f"product: unknown keys {sorted(set(prod) - KEYS)}; allowed: {sorted(KEYS)}")
-    if not (isinstance(prod.get("name"), str) and prod["name"]):
-        raise Refused("product: name: must be a non-empty string")
+    if not (isinstance(prod.get("name"), str) and prod["name"]) \
+            or any(unicodedata.category(ch)[0] == "C" for ch in prod["name"]):  # it lands in exported files
+        raise Refused("product: name: must be a non-empty string without control characters")
     devs = prod.get("devices")
     if not (isinstance(devs, dict) and devs):
         raise Refused("product: devices: must map instance names to device ids")

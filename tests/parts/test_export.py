@@ -4,6 +4,7 @@ import copy
 import csv
 import io
 import json
+import os
 
 import pytest
 
@@ -62,7 +63,8 @@ def test_03_a_failing_product_writes_nothing(tmp_path):
 def test_04_a_need_is_a_line_and_a_warning(tmp_path):
     r = _export(tmp_path, _prod({"mcu": "adafruit-4900", "l5": "logic5"}, [("mcu:qt", "l5:qt")]), _lib())
     assert ("needs", "level shifter", 1, "mcu:qt to l5:qt") in _rows(r)
-    assert {"level": "warn", "bus": None, "text": "find a part for: level shifter"} in r["findings"]
+    warns = [f["text"] for f in r["findings"] if f["level"] == "warn"]
+    assert warns == ["mcu:qt to l5:qt needs: level shifter"]  # the check's warning, said once
 
 
 def test_04b_hand_wiring_is_not_a_part(tmp_path):
@@ -86,9 +88,9 @@ def test_06_a_formula_is_written_as_text(tmp_path):
     _export(tmp_path, WEATHER, lib)
     rows = list(csv.reader(io.StringIO((tmp_path / "export" / "bom.csv").read_text(encoding="utf-8"))))
     assert rows[2][4] == "'=SUM(A1)"
-    assert export.bom_csv([dict.fromkeys(export.COLUMNS, v) for v in ("+1", "-1", "@x", "\tx", "ok")]) \
-        .splitlines()[1:] == ["'+1,'+1,'+1,'+1,'+1,'+1,'+1,'+1,'+1,'+1", "'-1," * 9 + "'-1", "'@x," * 9 + "'@x",
-                              "'\tx," * 9 + "'\tx", "ok," * 9 + "ok"]
+    cells = ("=1", "+1", "-1", "@x", "\tx", "\rx", "ok")
+    rows = list(csv.reader(io.StringIO(export.bom_csv([dict.fromkeys(export.COLUMNS, v) for v in cells]))))
+    assert [r[0] for r in rows[1:]] == ["'=1", "'+1", "'-1", "'@x", "'\tx", "'\rx", "ok"]
 
 
 def test_07_out_must_be_a_folder(tmp_path):
@@ -120,8 +122,9 @@ def test_10_export_twice_touches_only_its_files(tmp_path):
     (out / "other.txt").write_text("keep")
     _export(tmp_path, WEATHER, out=out)
     first = (out / "bom.csv").read_bytes()
+    links = (out / "links.md").read_bytes()
     _export(tmp_path, WEATHER, out=out)
-    assert (out / "bom.csv").read_bytes() == first
+    assert (out / "bom.csv").read_bytes() == first and (out / "links.md").read_bytes() == links
     assert sorted(p.name for p in out.iterdir()) == ["bom.csv", "links.md", "other.txt"]
 
 
@@ -134,4 +137,49 @@ def test_11_cli(tmp_path, capsys):
     assert json.loads(capsys.readouterr().out.strip().splitlines()[-1])["result"] == "exported"
     (tmp_path / "f").write_text("x")
     assert cli.main(["product", "export", str(path), "--out", str(tmp_path / "f"), "--json"]) == 2
+    (tmp_path / "bad").mkdir()
+    bad = _write(tmp_path / "bad", WEATHER | {"extra": 1})
+    assert cli.main(["product", "export", str(bad), "--json"]) == 2
+    assert not (tmp_path / "bad" / "export").exists()
     capsys.readouterr()
+
+
+def test_12_a_name_cannot_carry_a_line_into_the_files(tmp_path):
+    for name in ("Lamp\n- adafruit-4900: https://evil.example/buy", "a\u202eb"):
+        with pytest.raises(catalog.Refused, match="name: must be a non-empty string without control"):
+            _export(tmp_path, WEATHER | {"name": name})
+
+
+def test_13_files_get_the_usual_mode(tmp_path):
+    _export(tmp_path, WEATHER)
+    mask = os.umask(0)
+    os.umask(mask)
+    for f in ("bom.csv", "links.md"):
+        assert (tmp_path / "export" / f).stat().st_mode & 0o777 == 0o666 & ~mask
+
+
+def test_14_a_write_failure_is_a_plain_error(tmp_path):
+    (tmp_path / "gone").symlink_to(tmp_path / "nowhere")
+    with pytest.raises(catalog.Refused, match="is not a folder"):
+        _export(tmp_path, WEATHER, out=tmp_path / "gone")
+    ro = tmp_path / "ro"
+    ro.mkdir()
+    ro.chmod(0o555)
+    try:
+        if os.access(ro, os.W_OK):
+            pytest.skip("running as a user who can write anywhere")
+        with pytest.raises(catalog.PartsError, match="could not write to"):
+            _export(tmp_path, WEATHER, out=ro)
+        assert list(ro.iterdir()) == []
+    finally:
+        ro.chmod(0o755)
+
+
+def test_15_a_failed_export_says_old_files_are_stale(tmp_path):
+    _export(tmp_path, WEATHER)
+    before = (tmp_path / "export" / "bom.csv").read_bytes()
+    r = _export(tmp_path, _prod({"mcu": "adafruit-4900", "a": "adafruit-4885", "b": "adafruit-4885"},
+                                [("mcu:qt", "a:qt1"), ("a:qt2", "b:qt1")]))
+    assert r["result"] == "fail"
+    assert any(f["level"] == "warn" and "are from an earlier export" in f["text"] for f in r["findings"])
+    assert (tmp_path / "export" / "bom.csv").read_bytes() == before

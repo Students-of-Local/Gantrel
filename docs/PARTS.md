@@ -118,14 +118,14 @@ several. It exits 0 when the product passes, 1 when it fails, and 2 for a malfor
 ## Production export
 
 `gantrel-parts product export product.json [--out DIR] [--json]` checks the product first. If the check
-fails, it exits 1 and writes nothing. Otherwise it writes two files to `DIR` (default: `export` next to
+fails, it exits 1 and writes nothing, and warns when `DIR` still holds files from an earlier export. Otherwise it writes two files to `DIR` (default: `export` next to
 the product file) and leaves everything else in that folder alone:
 
 - `bom.csv`: one line per device (with how many and which instances), per cable (with the connections it
-  makes), per part still to find (such as a level shifter, also a warning), and the enclosure. Columns:
+  makes), per part still to find (such as a level shifter), and the enclosure. Columns:
   `line, qty, kind, item, name, manufacturer, mpn, lcsc, refs, source`. Every value comes from the library,
   and a cell that a spreadsheet would run as a formula is written as text.
-- `links.md`: where to buy each part: the product page the library cites, and the LCSC page when the part
+- `links.md`: where to buy each part, under the product's name (which can't hold control characters): the product page the library cites, and the LCSC page when the part
   has an LCSC number. A part with neither is a note.
 
 Gantrel never orders, quotes or pays for anything: the person opens the links.
