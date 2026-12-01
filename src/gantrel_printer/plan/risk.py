@@ -369,7 +369,9 @@ def _bases(placed: Mesh, brim_mm: float) -> list[dict]:
     xy = t[on][:, :, :2]
 
     def size(g, count):
-        return np.array([_rect(xy[g == k].reshape(-1, 2)) for k in range(count)]).reshape(-1, 2)
+        o = np.argsort(g, kind="stable")   # one sort, then a slice per group: never one scan per group
+        cuts = np.cumsum(np.bincount(g, minlength=count))[:-1]
+        return np.array([_rect(c.reshape(-1, 2)) for c in np.split(xy[o], cuts)]).reshape(-1, 2)
 
     keys, bg = np.unique(body[on], return_inverse=True)
     _, first, pg = np.unique(patch, return_index=True, return_inverse=True)

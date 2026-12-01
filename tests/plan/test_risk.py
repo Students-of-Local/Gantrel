@@ -325,3 +325,30 @@ def test_narrowest_rectangle_cases():
     assert risk._rect(np.array([[1, 1], [1, 1]], float)) == (0.0, 0.0)
     diamond = np.array([[0, -5], [5, 0], [0, 5], [-5, 0]], float)
     assert risk._rect(diamond) == pytest.approx((50 ** 0.5, 50 ** 0.5))
+
+
+def _turned(m, deg):
+    a = np.radians(deg)
+    rz = np.array([[np.cos(a), -np.sin(a), 0], [np.sin(a), np.cos(a), 0], [0, 0, 1]])
+    return Mesh(m.tris @ rz.T, name=m.name, kind="test")
+
+
+def test_brim_and_warp_do_not_change_when_a_two_patch_part_turns():
+    """An arch stands on two pillars: one body, two contact patches, each with its own brim ring."""
+    def values(deg):
+        _, r = rules(_turned(shapes.arch(30), deg), orient_mode="asis", brim_mm=3.0)
+        return (r["bed_contact"]["values"]["brim_mm2"], r["warp"]["values"]["contact_diagonal_mm"],
+                r["tip_over"]["values"]["aspect"])
+    flat = values(0)
+    assert flat[0] == pytest.approx(2 * (16 * 16 - 100))
+    for deg in (25, 45, 80):
+        assert values(deg) == pytest.approx(flat, abs=1e-3)
+
+
+def test_a_triangular_base_is_measured_across_its_narrowest_side():
+    """A right-triangle footprint with 10 mm legs: the narrowest rectangle is 7.07 x 14.14 (height onto the
+    hypotenuse by the hypotenuse), where the old x-by-y box said 10 x 10."""
+    m = shapes.prism_xz([(0, 0), (10, 0), (0, 10)], 50.0, "wedge")   # triangle in xz, 50 mm along y
+    up = shapes.outward(m.tris[:, :, [0, 2, 1]], "wedge")   # stand it up: the triangle is now in xy
+    _, r = rules(up, orient_mode="asis")
+    assert r["tip_over"]["values"]["base_mm"] == pytest.approx(50 ** 0.5, abs=0.01)   # the report rounds to 0.01
