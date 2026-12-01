@@ -116,7 +116,8 @@ def _device_env(tmp_path, monkeypatch, lib_path=None):
 def test_mcp_device_tools_on_the_seed(tmp_path, monkeypatch):
     _device_env(tmp_path, monkeypatch)
     r = call("parts_devices", {"kind": "sensor"})
-    assert not r.is_error and [d["id"] for d in r.data["devices"]] == ["adafruit-4885"]
+    assert not r.is_error
+    assert [d["id"] for d in r.data["devices"]] == ["adafruit-2652", "adafruit-3317", "adafruit-4885"]
     assert r.data["next"].startswith("Call parts_device")
     r = call("parts_device", {"device_id": "adafruit-4900"})
     assert not r.is_error and r.data["ports"][0]["id"] == "qt" and "adafruit-4900" in r.data["sources"]

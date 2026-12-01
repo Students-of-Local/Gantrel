@@ -89,8 +89,20 @@ def _signals(r: dict) -> list[tuple[str, str]]:
 
 
 def test_01_seed_loads():
-    assert sorted(SEED["devices"]) == ["adafruit-4440", "adafruit-4885", "adafruit-4900"]
+    assert sorted(SEED["devices"]) == ["adafruit-2652", "adafruit-3317", "adafruit-4440", "adafruit-4885",
+                                       "adafruit-4900"]
     assert list(SEED["cables"]) == ["adafruit-4210"] and len(SEED["mates"]) == 1
+
+
+def test_02b_qt_py_to_bme280_by_cable():
+    r = devices.compat(SEED, "adafruit-4900:qt", "adafruit-2652:qt1")
+    assert (r["result"], r["via"], r["needs"], r["reasons"], r["notes"]) == ("cable", "adafruit-4210", [], [], [])
+    assert _signals(r) == [("GND", "GND"), ("3V3", "3V3"), ("SDA", "SDA"), ("SCL", "SCL")]
+
+
+def test_03b_two_new_sensors_need_a_source():
+    r = devices.compat(SEED, "adafruit-2652:qt2", "adafruit-3317:qt1")
+    assert (r["result"], r["notes"]) == ("cable", ["neither port supplies 3V3; the bus needs a source"])
 
 
 def test_02_qt_py_to_sht40_by_cable():
@@ -246,6 +258,10 @@ BREAKS = [
     (lambda lib: lib["devices"][SHT].update(datasheet="nope"), "datasheet: must name a source key"),
     (lambda lib: lib["devices"][SHT].update(model_id="bad id!"), "model_id: not a kicad-3d-glb id"),
     (lambda lib: lib["devices"]["adafruit-4440"].update(size_mm=[35.0, 20.0]), "size_mm: must be [short, long]"),
+    (lambda lib: lib["devices"]["adafruit-3317"]["holes"].update(count=0), "adafruit-3317: holes: must be"),
+    (lambda lib: lib["devices"]["adafruit-3317"]["holes"].update(count="4"), "adafruit-3317: holes: must be"),
+    (lambda lib: lib["devices"]["adafruit-3317"]["holes"].update(diameter_mm=-1), "adafruit-3317: holes: must be"),
+    (lambda lib: lib["devices"]["adafruit-3317"]["holes"].pop("diameter_mm"), "adafruit-3317: holes: must be"),
     (lambda lib: lib["pinouts"]["qwiic"]["pins"].update({"4": "SCK2"}), "unknown signals ['SCK2']"),
     (lambda lib: lib["connectors"]["jst-sh-4-header"].update(pins=True), "pins: must be a positive count"),
     (lambda lib: lib["connectors"]["jst-sh-4-header"].update(gender="male"), "gender: must be one of"),
@@ -311,7 +327,8 @@ def test_15_cli_no_exits_1(monkeypatch, capsys):
 
 def test_16_devices_by_kind(capsys):
     assert cli.main(["devices", "--kind", "sensor", "--json"]) == 0
-    assert [d["id"] for d in json.loads(capsys.readouterr().out)["devices"]] == ["adafruit-4885"]
+    assert [d["id"] for d in json.loads(capsys.readouterr().out)["devices"]] == ["adafruit-2652", "adafruit-3317",
+                                                                                 "adafruit-4885"]
 
 
 

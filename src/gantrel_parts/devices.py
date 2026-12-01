@@ -183,6 +183,11 @@ def _device(lib: dict, item: str, d: dict) -> None:
     if s is not None and not (isinstance(s, list) and len(s) == 2 and all(_num(x) and x > 0 for x in s)
                               and s[0] <= s[1]):
         _fail(item, "size_mm", "must be [short, long] in mm, both positive")
+    h = d.get("holes")
+    if h is not None and not (isinstance(h, dict) and set(h) == {"count", "diameter_mm"}
+                              and isinstance(h["count"], int) and not isinstance(h["count"], bool) and h["count"] > 0
+                              and (h["diameter_mm"] is None or (_num(h["diameter_mm"]) and h["diameter_mm"] > 0))):
+        _fail(item, "holes", "must be {count, diameter_mm}: a positive count, a positive diameter or null")
     facts = _facts(d)
     ids = [p.get("id") for p in d["ports"]]
     if len(set(ids)) != len(ids):
