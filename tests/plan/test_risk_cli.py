@@ -47,10 +47,9 @@ def test_case_4_plan_turns_the_part_the_plans_way(capsys, mushroom_plan):
     rc2, out2, _ = run(capsys, "risk", turned, "--orient", "asis", "--json")
     asis = json.loads(out2)
     assert (rc, rep["verdict"], rep["fails"], rep["warns"]) == (rc2, asis["verdict"], asis["fails"], asis["warns"])
-    # A --write-oriented file is already turned: with --plan it is judged as it is, not turned twice.
+    # A --write-oriented file is already turned by some plan: a plan cannot say how it sits, so it is refused.
     rc3, out3, _ = run(capsys, "risk", turned, "--plan", plan, "--json")
-    again = json.loads(out3)
-    assert (rc3, again["verdict"], again["fails"], again["warns"]) == (rc, rep["verdict"], rep["fails"], rep["warns"])
+    assert rc3 == 2 and "already turned" in json.loads(out3)["error"]
 
 
 def test_case_5_plan_and_orient_together_are_refused(capsys, mushroom_plan):
@@ -68,10 +67,19 @@ def test_case_6_plan_without_orientations_is_refused(capsys, mushroom_plan, tmp_
     assert rc == 2 and err.startswith("ERROR:") and "plan --json" in err and "Traceback" not in out + err
     rc, out, _ = run(capsys, "risk", stl, "--plan", str(bare), "--json")
     assert rc == 2 and "plan --json" in json.loads(out)["fix"]
-    for bad in ("[1, 2", "[]"):
+    for bad in ("[1, 2", "[]", "null"):
         bare.write_text(bad)
         rc, out, err = run(capsys, "risk", stl, "--plan", str(bare))
         assert rc == 2 and err.startswith("ERROR:") and "Traceback" not in out + err
+
+
+@pytest.mark.parametrize("flag, value", [("--supports", "sideways"), ("--orient", "up"), ("--brim", "abc"),
+                                         ("--brim", "-1")])
+def test_bad_values_answer_in_json(capsys, tmp_path, flag, value):
+    stl = str(pmesh.write_stl(tmp_path / "c.stl", shapes.cube(30)))
+    rc, out, err = run(capsys, "risk", stl, flag, value, "--json")
+    d = json.loads(out)
+    assert rc == 2 and set(d) == {"error", "fix", "next"} and "Traceback" not in out + err
 
 
 def test_case_7_json_error_on_a_missing_file(capsys, tmp_path):

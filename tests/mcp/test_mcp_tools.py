@@ -150,6 +150,9 @@ def test_risk_case_8_cli_and_mcp_give_the_same_report(tmp_path):
     assert theirs["orientation"]["mode"] == "plan"
     r = call("risk", {"path": stl, "plan": {"settings": plan["settings"]}})
     assert r.is_error and "plan --json" in r.text
+    for orient in ("asis", "best"):          # an explicit orient beside a plan is refused, as the CLI does
+        r = call("risk", {"path": stl, "plan": plan, "orient": orient})
+        assert r.is_error and "not both" in r.text
 
 
 def test_slice_then_upload_never_starts(printer, block, tmp_path, monkeypatch):
