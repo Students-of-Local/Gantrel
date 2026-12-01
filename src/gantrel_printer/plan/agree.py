@@ -24,6 +24,11 @@ def predict(m: Mesh, printer: PrinterProfile, material: str = "PLA") -> list[str
     return [r["rule"] for r in rep["rules"] if r["rule"] in SUPPORT_RULES and r["status"] != "pass"]
 
 
+def agrees(row: dict) -> bool:
+    """One part: the slicer made support exactly when some rule predicted it."""
+    return (row["support_mm"] > SUPPORT_MIN_MM) == bool(row["predicted"])
+
+
 def table(rows: list[dict]) -> dict:
     """rows: {model, predicted: [rules], support_mm}. Each part counts once: under its rule when one rule flags
     it (agree: the slicer made support), under several when more than one does (so no rule takes credit for
@@ -35,7 +40,7 @@ def table(rows: list[dict]) -> dict:
         out[k]["total"] += 1
         out[k]["agree"] += made if r["predicted"] else not made
         out["all"]["total"] += 1
-        out["all"]["agree"] += made == bool(r["predicted"])
+        out["all"]["agree"] += agrees(r)
     return out
 
 
