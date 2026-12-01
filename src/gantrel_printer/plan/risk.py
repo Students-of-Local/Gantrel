@@ -37,6 +37,7 @@ TIP_FAIL_ASPECT = 8.0                        # Gantrel default, uncited; tuned i
 THIN_FAIL_NOZZLE = 0.5                       # Gantrel default, uncited; tuned in slice 2
 WARP_WARN_MM = 50.0                          # Gantrel default, uncited; tuned in slice 2
 WARP_FAIL_MM = 100.0                         # Gantrel default, uncited; tuned in slice 2
+JUDGE_TOP = 5                                # supports off, --orient best: the planner's first five are judged
 LOWER_MM = 1e-4                              # a vertex this much below all its neighbours is a local minimum
 UNREACHED = ("Supports are on, but Gantrel's support estimate puts none here (its faces are within the "
              "material's overhang angle): check in the slicer's preview that supports reach it")
@@ -409,6 +410,19 @@ def options(printer: PrinterProfile, material: str, supports: str = "auto", brim
     return materials.get(material)
 
 
+def _judge(m: Mesh, cand: orient.Candidate, printer: PrinterProfile, fil: materials.Filament, supports: str,
+           brim_mm: float) -> list[dict]:
+    """Every rule on the part laid as cand lays it."""
+    placed = cand.mesh
+    p = Part(m, cand, placed, printer, fil, optimize.settings_for("quality", printer, fil, placed, cand, turned=placed),
+             supports, brim_mm, _bases(placed, brim_mm), orient.bridge_regions(placed))
+    return [rule(p) for rule in RULES]
+
+
+def _counts(rules: list[dict]) -> tuple[int, int]:
+    return (sum(r["status"] == "fail" for r in rules), sum(r["status"] == "warn" for r in rules))
+
+
 def report(m: Mesh, printer: PrinterProfile, material: str, supports: str = "auto", brim_mm: float = 0.0,
            orient_mode: str = "best") -> dict:
     """Every rule, in order, and the verdict. seconds is the run time, the one field that varies by run."""
@@ -416,19 +430,26 @@ def report(m: Mesh, printer: PrinterProfile, material: str, supports: str = "aut
     fil = options(printer, material, supports, brim_mm, orient_mode)
     fits_planner(m)
     if orient_mode == "best":
-        cand = orient.rank(m, printer, fil, "quality")[0]
+        # The planner ranks by what supports cost, which says nothing when supports are off. Then the rules
+        # judge its first few, and the one with the fewest fails, then warns, wins; ties keep the planner's order.
+        ranked = orient.rank(m, printer, fil, "quality")
+        tries = ranked[:JUDGE_TOP] if supports == "off" else ranked[:1]
     else:
-        cand = orient.evaluate(m, np.array([0.0, 0.0, -1.0]), printer, fil)
-    placed = cand.mesh
-    p = Part(m, cand, placed, printer, fil, optimize.settings_for("quality", printer, fil, placed, cand, turned=placed),
-             supports, float(brim_mm), _bases(placed, float(brim_mm)), orient.bridge_regions(placed))
-    rules = [rule(p) for rule in RULES]
+        tries = [orient.evaluate(m, np.array([0.0, 0.0, -1.0]), printer, fil)]
+    cand, rules, judged = None, None, 0
+    for c in tries:
+        r = _judge(m, c, printer, fil, supports, float(brim_mm))
+        judged += 1
+        if rules is None or _counts(r) < _counts(rules):
+            cand, rules = c, r
+        if _counts(rules) == (0, 0):
+            break
     s = cand.summary()
     return _round({
         "verdict": verdict(rules), "model": m.name, "printer": printer.key, "material": fil.name,
         "supports": supports, "brim_mm": float(brim_mm),
         "orientation": {"mode": orient_mode, "rotate_xyz_deg": s["rotate_xyz_deg"], "down_vector": s["down_vector"],
-                        "z_rotation_deg": s["z_rotation_deg"]},
+                        "z_rotation_deg": s["z_rotation_deg"], "judged": judged},
         "rules": rules, "fails": [r["rule"] for r in rules if r["status"] == "fail"],
         "warns": [r["rule"] for r in rules if r["status"] == "warn"],
         "notes": [r["rule"] for r in rules if r["status"] == "pass" and r["fix"]], "seconds": time.perf_counter() - t0,

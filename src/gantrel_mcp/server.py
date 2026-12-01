@@ -301,8 +301,9 @@ def build() -> MCPServer:
         at_risk or should_print), as gantrel-printer risk --json does. Contacts no printer and slices nothing.
 
         printer: a paired printer name or a profile key (default generic-marlin-220). supports: off, auto or on.
-        orient: best (the planner's orientation, the default) or asis (as drawn). plan: the whole plan result,
-        to judge the original part turned the plan's way (then leave orient out).
+        orient: best (the planner's orientation, the default; with supports off, the best verdict of its first
+        five) or asis (as drawn). plan: the whole plan result, to judge the original part turned the plan's way
+        (then leave orient out).
         """
         from gantrel_printer.plan import risk as prisk
 

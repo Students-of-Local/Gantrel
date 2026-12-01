@@ -507,6 +507,15 @@ reads one mesh in one orientation on one printer (default `generic-marlin-220`) 
 turned the way a `plan --json` result chose (its `orientations[0]`; the report's `orientation.mode` is
 then `plan`). `--plan` and `--orient` together are refused. The MCP `risk` tool runs the same code.
 
+The planner ranks orientations by what supports cost, which tells it nothing when supports are off. So
+with `--supports off` and `--orient best`, the rules judge the planner's first five orientations, in its
+order, and the report takes the one with the fewest fails, then the fewest warns; a tie keeps the
+planner's order, and the first one that should print ends the judging. The report's `orientation.judged`
+says how many were judged (1 in every other case). This is why `risk --supports off` can lay a part
+differently from `plan`'s first orientation: on a sample of 56 parts from the test corpus, the planner's
+first choice gave a worse verdict than another of its orientations on 8, all chamfers and arches it left
+hanging, and judging five gives a worse verdict on none. A million-triangle part takes about 1 s more.
+
 Each rule returns its name, pass, warn, fail or skip, the formula, the numbers and the fix, in the
 same shape as the check above. The rules run in this order:
 
