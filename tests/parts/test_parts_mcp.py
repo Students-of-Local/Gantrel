@@ -144,3 +144,17 @@ def test_mcp_compat_no_is_an_answer(tmp_path, monkeypatch):
     assert r.data["next"].startswith("They do not join")
     r = call("parts_compat", {"a": "adafruit-4900:qt", "b": "logic5:qt"})
     assert not r.is_error and r.data["result"] == "adapter" and "level shifter" in r.data["next"]
+
+
+def test_mcp_compat_crash_is_an_error(tmp_path, monkeypatch):
+    site = tmp_path / "site-crash"
+    site.mkdir()
+    (site / "sitecustomize.py").write_text(
+        "from gantrel_parts import catalog, devices\n"
+        "def boom(*a):\n    raise catalog.PartsError('disk gone')\n"
+        "devices.compat = boom\n", encoding="utf-8")
+    monkeypatch.setenv("PYTHONPATH", str(site))
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.chdir(tmp_path)
+    r = call("parts_compat", {"a": "adafruit-4900:qt", "b": "adafruit-4885:qt1"})
+    assert r.is_error and "disk gone" in r.text

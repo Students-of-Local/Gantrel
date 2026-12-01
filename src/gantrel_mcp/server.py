@@ -131,7 +131,8 @@ def parts(*args: str) -> dict:
         raise PrinterError(f"gantrel-parts {args[0]} printed no result (exit {code})", err.strip()[-300:])
     if code == 2:
         raise Refused(data.get("error", "gantrel-parts refused"))
-    if code != 0 and args[0] != "doctor" and not (code == 1 and args[0] == "compat"):
+    answer = code == 1 and args[0] == "compat" and "result" in data  # compat's "no" is an answer
+    if code != 0 and args[0] != "doctor" and not answer:
         raise PrinterError(data.get("error", f"gantrel-parts {args[0]} failed (exit {code})"))
     return data
 
