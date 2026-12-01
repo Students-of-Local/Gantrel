@@ -127,7 +127,9 @@ def test_risk_case_2_path_outside_is_refused_like_plan(roots):
     for path in (str(outside / "x.stl"), str(home / "x.stl")):
         r = call("risk", {"path": path})
         p = call("plan", {"path": path, "printer": "generic-marlin-220", "material": "PLA"})
-        assert r.is_error and "outside your home folder" in r.text and r.text == p.text
+        # The same refusal word for word, after the SDK's "Error executing tool <name>:" prefix.
+        assert r.is_error and "outside your home folder" in r.text
+        assert r.text.split(": ", 1)[1] == p.text.split(": ", 1)[1]
 
 
 def test_risk_case_3_unknown_supports_names_the_choices(block):
