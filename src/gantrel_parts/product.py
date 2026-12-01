@@ -146,8 +146,10 @@ def check(lib: dict, prod: dict, base: Path) -> dict:
         elif r["result"] == "adapter":
             add("warn", f"{a} to {b} needs: {', '.join(r['needs'])}")
         for n in r["notes"]:
-            if not n.startswith(devices.SINKS_NOTE):
-                add("warn", f"{a} to {b}: {n}")
+            # The bus pass judges power, so compat's pairwise power notes are dropped; missing data stays a note.
+            if n.startswith(devices.SINKS_NOTE) or "does not publish what it does on" in n:
+                continue
+            add("note" if "does not publish" in n else "warn", f"{a} to {b}: {n}")
     for ref in sorted(set(refs)):
         if refs.count(ref) > 1:
             add("error", f"{ref} is in {refs.count(ref)} connections; a port takes one plug")
@@ -169,6 +171,7 @@ def check(lib: dict, prod: dict, base: Path) -> dict:
     buses = sorted((sorted(g) for g in groups.values() if set(g) & set(refs)), key=lambda g: g[0])
 
     out_buses = []
+    direct = {frozenset((c["a"], c["b"])) for c in prod["connections"]}
     pinned = prod.get("i2c", {})
     checked: set[str] = set()
     supplies: dict[tuple[str, str], list[int]] = {}
@@ -180,6 +183,15 @@ def check(lib: dict, prod: dict, base: Path) -> dict:
         carries = {i: {s for p in ps for s in lib["pinouts"][p["pinout"]]["pins"].values()} for i, ps in on.items()}
         signals = set().union(*carries.values())
         out: dict = {"ports": ports, "i2c": {}, "power": {}}
+        # compat judges each joined pair; this catches ports that share data lines only through a pass-through.
+        talkers = [(r, port(r)["logic_v"]) for r in ports if port(r).get("logic_v")
+                   and set(lib["pinouts"][port(r)["pinout"]]["pins"].values()) - devices.NOT_DATA]
+        for x, (ra, la) in enumerate(talkers):
+            for rb, lb in talkers[x + 1:]:
+                if (ra.partition(":")[0] != rb.partition(":")[0] and frozenset((ra, rb)) not in direct
+                        and max(la[0], lb[0]) > min(la[1], lb[1])):
+                    add("warn", f"{ra} at {la[0]:g} to {la[1]:g} V and {rb} at {lb[0]:g} to {lb[1]:g} V share data "
+                                "lines, but their logic levels do not overlap; add a level shifter", n)
         if "SDA" in signals:
             talk = sorted(i for i in on if "SDA" in carries[i])
             if not any(lib["devices"][names[i]]["kind"] == "board" for i in talk):
@@ -205,15 +217,19 @@ def check(lib: dict, prod: dict, base: Path) -> dict:
             else:
                 out["i2c"] = dict(sorted(got.items()))
         for sig in sorted(signals & devices.POWER):
-            rated = {}
+            rated, unrated = {}, []
             for i, ps in on.items():
                 w = next((p["power"] for p in ps if (p.get("power") or {}).get("signal") == sig), None)
                 if w is not None:
                     rated[i] = w
                 elif sig in carries[i]:
+                    unrated.append(i)
                     add("note", f"{i} does not publish what it does on {sig}; the {sig} checks leave it out", n)
             src = sorted(i for i, w in rated.items() if w["role"] == "source")
             sinks = sorted(i for i, w in rated.items() if w["role"] == "sink")
+            if not src and unrated:  # an unrated board may be the supply; missing data is a note, not a fault
+                add("note", f"nothing that publishes its power supplies {sig}; check {', '.join(unrated)}", n)
+                continue
             if not src:
                 add("error", f"nothing supplies {sig}", n)
                 continue

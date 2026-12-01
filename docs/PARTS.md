@@ -107,7 +107,9 @@ when:
 - the boards' known current is more than the supply gives
 - the enclosure file is missing
 
-A level shifter, loose wiring or a pinned address that couldn't be checked is a warning. A board that
-doesn't publish its current or I2C address is a note: that check leaves it out. Each bus finding starts
+A level shifter, loose wiring or a pinned address that couldn't be checked is a warning, and so are two
+ports that share data lines through a pass-through when their logic levels don't overlap. A board that
+doesn't publish its current, I2C address, logic level or power is a note: that check leaves it out. A rail
+with no rated source is an error only when every board on it publishes its power. Each bus finding starts
 "bus N:" and carries `bus` in `--json`; each bus is budgeted alone, so a note says when one supply feeds
 several. It exits 0 when the product passes, 1 when it fails, and 2 for a malformed file.

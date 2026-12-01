@@ -236,3 +236,38 @@ def test_23_unreadable_files_are_refused(tmp_path):
     bad.write_bytes(b"\xff\xfe{")
     with pytest.raises(catalog.Refused, match="not valid JSON"):
         product.load(bad, SEED)
+
+
+def test_24_an_unrated_board_may_be_the_supply():
+    lib = _lib()
+    lib["devices"]["bare"] = _dev([{"id": "qt", "connector": "jst-sh-4-header", "pinout": "qwiic",
+                                    "logic_v": [3.3, 3.3]}], "board")
+    r = _check(_prod({"bare": "bare", "th": "adafruit-4885"}, [("bare:qt", "th:qt1")]), lib)
+    assert r["result"] == "pass"
+    assert "bus 1: nothing that publishes its power supplies 3V3; check bare" in _said(r, "note")
+    assert "bus 1: bare does not publish what it does on 3V3; the 3V3 checks leave it out" in _said(r, "note")
+    assert not [t for t in _said(r, "warn") if "does not publish" in t]
+    assert not [f for f in r["findings"] if "on 3V3; check before joining" in f["text"]]  # said once, per bus
+
+
+def test_25_logic_levels_meet_across_a_pass_through():
+    r = _check(_prod({"mcu": "adafruit-4900", "th": "adafruit-4885", "l5": "logic5"},
+                     [("mcu:qt", "th:qt1"), ("th:qt2", "l5:qt")]), _lib())
+    assert [c["result"] for c in r["connections"]] == ["cable", "cable"]
+    assert _said(r, "warn") == ["bus 1: l5:qt at 5 to 5 V and mcu:qt at 3.3 to 3.3 V share data lines, but their "
+                                "logic levels do not overlap; add a level shifter"]
+
+
+def test_26_a_direct_mismatch_is_not_reported_twice():
+    r = _check(_prod({"mcu": "adafruit-4900", "l5": "logic5"}, [("mcu:qt", "l5:qt")]), _lib())
+    assert _said(r, "warn") == ["mcu:qt to l5:qt needs: level shifter"]
+
+
+def test_27_missing_logic_level_is_a_note():
+    lib = _lib()
+    lib["devices"]["nolv"] = _dev([{"id": "qt", "connector": "jst-sh-4-header", "pinout": "qwiic",
+                                    "power": {"signal": "3V3", "role": "sink", "range": [3, 5]}}])
+    r = _check(_prod({"mcu": "adafruit-4900", "f": "nolv"}, [("mcu:qt", "f:qt")]), lib)
+    assert r["result"] == "pass"
+    assert "mcu:qt to f:qt: f:qt does not publish its logic level; check before joining" in _said(r, "note")
+    assert not [t for t in _said(r, "warn") if "does not publish" in t]
