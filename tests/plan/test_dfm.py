@@ -211,18 +211,18 @@ def test_02c_a_finely_meshed_drafted_wall_reports_its_draft():
 
 
 def _banded(tris: np.ndarray, step: float = 0.45) -> np.ndarray:
-    """Split each triangle until none spans step mm or more along z (longest edge in two, again and again)."""
-    out, todo = [], [t for t in tris]
-    while todo:
-        t = todo.pop()
-        if np.ptp(t[:, 2]) < step:
-            out.append(t)
-            continue
-        i = int(np.argmax([np.linalg.norm(t[(k + 1) % 3] - t[k]) for k in range(3)]))
-        a, b, c = t[i], t[(i + 1) % 3], t[(i + 2) % 3]
+    """Split triangles in half across their longest edge, all at once, until none spans step mm along z."""
+    done = []
+    while len(tris):
+        tall = np.ptp(tris[:, :, 2], axis=1) >= step
+        done.append(tris[~tall])
+        t = tris[tall]
+        i = np.argmax(np.linalg.norm(t - np.roll(t, -1, axis=1), axis=2), axis=1)   # edge i runs i to i + 1
+        k = np.arange(len(t))
+        a, b, c = t[k, i], t[k, (i + 1) % 3], t[k, (i + 2) % 3]
         mid = (a + b) / 2
-        todo += [np.array([a, mid, c]), np.array([mid, b, c])]
-    return np.array(out)
+        tris = np.concatenate([np.stack([a, mid, c], 1), np.stack([mid, b, c], 1)])
+    return np.concatenate(done)
 
 
 def test_08c_a_flat_wall_between_leaning_faces_still_counts():

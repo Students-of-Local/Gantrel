@@ -19,6 +19,7 @@ _r, _round, to_json = risk._r, risk._round, risk.to_json   # risk's rule shape, 
 
 PULLS = ("x", "y", "z", "auto")
 AXES = {"x": np.array([1.0, 0, 0]), "y": np.array([0, 1.0, 0]), "z": np.array([0, 0, 1.0])}
+PERM = {"x": [1, 2, 0], "y": [2, 0, 1], "z": [0, 1, 2]}   # coordinates reordered so the pull is the last one
 AUTO_ORDER = ("z", "x", "y")                 # Gantrel default, uncited: pull auto's last tie-break
 DRAFT_WARN_DEG = 1.0                         # Protolabs injection molding basics: 1 to 2 degrees to start
 DRAFT_FAIL_DEG = 0.5                         # Gantrel default, uncited; Stratasys's floor for ribs is 0.25 to 0.5
@@ -137,8 +138,13 @@ def undercut(m: Mesh, axis: str, is_closed: bool) -> dict:
     r1[flip], r2[flip] = 1 - r1[flip], 1 - r2[flip]
     tri = m.tris[pick]
     pts = tri[:, 0] + r1[:, None] * (tri[:, 1] - tri[:, 0]) + r2[:, None] * (tri[:, 2] - tri[:, 0])
-    dirs = np.sign(m.normals[pick] @ pull)[:, None] * pull[None, :]
-    hit = np.isfinite(geometry.ray_distances(pts, dirs, m.tris, min_t=MIN_HIT_MM))
+    up = (m.normals[pick] @ pull) > 0
+    # The rays run along an axis: turn it to z and use the bucketed vertical test, not a ray per triangle.
+    perm = PERM[axis]
+    cols = geometry.vertical_hits(pts[:, perm[:2]], m.tris[:, :, perm])
+    z = pts[:, perm[2]]
+    hit = np.array([(c > z[i] + MIN_HIT_MM).any() if up[i] else (c < z[i] - MIN_HIT_MM).any()
+                    for i, c in enumerate(cols)], bool)
     hits = int(hit.sum())
     at = _spread(np.unique(np.round(pts[hit], 1), axis=0)) if hits else []
     return _r("undercut", "fail" if hits else "pass", formula,
