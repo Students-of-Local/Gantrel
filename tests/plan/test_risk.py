@@ -366,4 +366,20 @@ def test_small_layer_counts_no_support_time_with_supports_off():
     assert estimate.supports_on(bare)          # the settings alone would count support time
     e = estimate.estimate(cand.mesh, bare, GENERIC, materials.get("PLA"))
     assert off["values"]["fastest_layer_s"] == pytest.approx(round(e["smallest_layer_seconds"], 2))
+    # Settings that say supports are off leave the support volume out on their own too.
+    e2 = estimate.estimate(cand.mesh, bare | {"supports": "off"}, GENERIC, materials.get("PLA"),
+                           cand.support_volume_mm3, cand.support_contact_mm2)
+    assert e2["smallest_layer_seconds"] == e["smallest_layer_seconds"]
     assert off["values"]["fastest_layer_s"] < on["values"]["fastest_layer_s"]
+
+
+@pytest.mark.parametrize("supports", ["off", "auto", "on"])
+def test_small_layer_is_the_same_for_every_supports_setting_when_none_are_needed(supports):
+    """#96 review r1 F2: the pyramid arm needs no supports as drawn, so the setting cannot move small_layer;
+    the mushroom needs them, and auto and on (the same here) give the same value."""
+    def fastest(m, sup):
+        rules = risk.report(m, GENERIC, "PLA", sup, orient_mode="asis")["rules"]
+        return {r["rule"]: r for r in rules}["small_layer"]["values"]["fastest_layer_s"]
+    assert fastest(shapes.pyramid_arm(), supports) == fastest(shapes.pyramid_arm(), "auto")
+    if supports != "off":
+        assert fastest(shapes.mushroom(), supports) == fastest(shapes.mushroom(), "auto")
