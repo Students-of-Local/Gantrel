@@ -512,10 +512,11 @@ The planner ranks orientations by what supports cost, which tells it nothing whe
 with `--supports off` and `--orient best`, the rules judge those of the planner's first five orientations
 that fit the bed, in its order, and the report takes the one with the fewest fails, then the fewest warns; a tie keeps the
 planner's order, and the first one that should print ends the judging. The report's `orientation.judged`
-says how many were judged (1 in every other case, `--plan` included). This is why `risk --supports off` can lay a part
+says how many were judged (1 in every other case, `--plan` included, and for a part over 200,000 triangles,
+where the planner too scores a simplified copy and judging five took over 20 s on the CI runner). This is why `risk --supports off` can lay a part
 differently from `plan`'s first orientation: on a sample of 56 parts from the test corpus, the planner's
 first choice gave a worse verdict than another of its orientations on 8, all chamfers and arches it left
-hanging, and judging five gives a worse verdict on none. A million-triangle part takes about 1 s more.
+hanging, and judging five gives a worse verdict on none. A 195,000-triangle part takes about 0.5 s more.
 
 Each rule returns its name, pass, warn, fail or skip, the formula, the numbers and the fix, in the
 same shape as the check above. The rules run in this order:

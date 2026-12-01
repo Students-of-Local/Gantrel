@@ -39,6 +39,7 @@ THIN_FAIL_NOZZLE = 0.5                       # Gantrel default, uncited; tuned i
 WARP_WARN_MM = 50.0                          # Gantrel default, uncited; tuned in slice 2
 WARP_FAIL_MM = 100.0                         # Gantrel default, uncited; tuned in slice 2
 JUDGE_TOP = 5                                # supports off, --orient best: the planner's first five are judged
+JUDGE_MAX_TRIANGLES = orient.SCORE_FULL_MAX  # past this only the first: five cost too long on the CI runner
 LOWER_MM = 1e-4                              # a vertex this much below all its neighbours is a local minimum
 UNREACHED = ("Supports are on, but Gantrel's support estimate puts none here (its faces are within the "
              "material's overhang angle): check in the slicer's preview that supports reach it")
@@ -435,7 +436,8 @@ def report(m: Mesh, printer: PrinterProfile, material: str, supports: str = "aut
         # judge its first few that fit the bed, and the one with the fewest fails, then warns, wins; ties keep
         # the planner's order. One that does not fit is never traded for a fitting one's overhang.
         ranked = orient.rank(m, printer, fil, "quality")
-        tries = ([c for c in ranked[:JUDGE_TOP] if c.fits] or ranked[:1]) if supports == "off" else ranked[:1]
+        judge = supports == "off" and len(m.tris) <= JUDGE_MAX_TRIANGLES
+        tries = ([c for c in ranked[:JUDGE_TOP] if c.fits] or ranked[:1]) if judge else ranked[:1]
     else:
         tries = [orient.evaluate(m, np.array([0.0, 0.0, -1.0]), printer, fil)]
     cand, rules, judged = None, None, 0

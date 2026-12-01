@@ -298,11 +298,12 @@ def test_cli_text_and_exit_status(capsys, tmp_path):
         assert rc == 2 and "brim" in json.loads(out)["error"] and "Traceback" not in out + err
 
 
-@pytest.mark.parametrize("supports", ["auto", "off"])   # off judges up to JUDGE_TOP orientations
+@pytest.mark.parametrize("supports", ["auto", "off"])   # past JUDGE_MAX_TRIANGLES off judges one, as auto does
 def test_a_million_triangles_in_budget_and_the_skip_says_why(supports):
     m = pmesh.read_stl(pmesh.stl_bytes(shapes.terrain_tris(500)))
     t0 = time.perf_counter()
-    _, r = rules(m, supports=supports)
+    rep, r = rules(m, supports=supports)
+    assert rep["orientation"]["judged"] == 1
     elapsed = time.perf_counter() - t0
     assert len(m.tris) >= 1_000_000 and elapsed < BUDGET_S, f"risk on {len(m.tris)} triangles took {elapsed:.1f} s"
     assert r["thin_wall"]["status"] == "skip" and str(len(m.tris)) in r["thin_wall"]["values"]["reason"]
