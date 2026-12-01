@@ -39,6 +39,9 @@ anything else.
 | `parts_match_pcb` | `path`, `process`, `fit` | Matches a `.kicad_pcb` file's footprints and `(model ...)` entries to KiCad 3D parts, heights, and connector cutouts. Read-only. |
 | `parts_place` | `part_id`, `job`, `x_mm`, `y_mm`, `z_mm`, `rz_deg`, `flip_x`, `label`, `tier` | Stages a KiCad 3D component in `<job>/components.json` for live 3D overlay in Gantrel Studio. Never downloads files or touches a printer. |
 | `parts_unplace` | `target`, `job` | Removes a staged component (by label or part id) from `<job>/components.json`. |
+| `parts_devices` | `kind` | Lists the device library: boards, sensors, displays and modules, with port ids. Read-only. |
+| `parts_device` | `device_id` | One device's ports, connector, logic and power voltages, I2C addresses, and the pages each fact comes from. Read-only. |
+| `parts_compat` | `a`, `b` | Whether two `device:port`s join directly, by a listed cable, through an adapter (wiring or a level shifter), or not, with pin-by-pin wiring and reasons. A `no` is an answer, not an error. Read-only. |
 
 File arguments (`path`, `model_path`, `design`) must name an existing regular file whose real location, after
 following links, is inside the person's home folder or the server's working folder (never `/` itself).

@@ -382,11 +382,12 @@ def compat(lib: dict, a: str, b: str) -> dict:
             return out
         out.update(result="adapter", wiring=rows, needs=["wiring"], notes=notes)
     la, lb = pa.get("logic_v"), pb.get("logic_v")
-    if la and lb and max(la[0], lb[0]) > min(la[1], lb[1]):
+    data = any(r["a_signal"] not in NOT_DATA for r in out["wiring"])
+    if data and la and lb and max(la[0], lb[0]) > min(la[1], lb[1]):
         out["result"] = "adapter"
         out["needs"] = sorted(set(out["needs"]) | {"level shifter"})
         out["reasons"].append(f"logic {la[0]:g} to {la[1]:g} V and {lb[0]:g} to {lb[1]:g} V do not overlap")
-    if any(r["a_signal"] not in NOT_DATA for r in out["wiring"]):
+    if data:
         out["notes"] += [f"{ref} does not publish its logic level; check before joining"
                          for ref, lv in ((a, la), (b, lb)) if lv is None]
     out["notes"] = sorted(set(out["notes"]))

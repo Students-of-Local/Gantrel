@@ -205,6 +205,15 @@ def test_12g_power_only_ports_pair_by_name():
     assert _signals(r) == [("GND", "GND"), ("5V", "5V")]
 
 
+def test_12h_power_only_wiring_ignores_logic_levels():
+    lib = _lib()
+    lib["devices"]["pwa"]["ports"][0]["logic_v"] = [3.3, 3.3]
+    lib["devices"]["pwb"]["ports"][0]["logic_v"] = [5, 5]
+    r = devices.compat(lib, "pwa:p", "pwb:p")
+    assert (r["result"], r["needs"], r["reasons"]) == ("adapter", ["wiring"], ["no mate or cable listed joins pads-2 "
+                                                                              "and pads-2"])
+
+
 def _break(fn):
     lib = copy.deepcopy(SEED)
     fn(lib)
