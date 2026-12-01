@@ -235,11 +235,16 @@ def _device(lib: dict, item: str, d: dict) -> None:
     _positive_or_null(item, "draw_ma", d.get("draw_ma"))
     buses = d.get("buses")
     if buses is not None:
-        if not (isinstance(buses, list) and all(isinstance(b, list) and len(b) >= 2 for b in buses)):
+        if not (isinstance(buses, list) and all(isinstance(b, list) and len(b) >= 2
+                                                and all(isinstance(x, str) for x in b) for b in buses)):
             _fail(item, "buses", "must be a list of port-id lists, each with two or more ports")
         seen = [x for b in buses for x in b]
         if set(seen) - set(ids) or len(seen) != len(set(seen)):
             _fail(item, "buses", "each port must exist and be on at most one bus")
+        pinout = {p["id"]: p["pinout"] for p in d["ports"]}
+        for b in buses:
+            if len({pinout[x] for x in b}) > 1:
+                _fail(item, "buses", f"ports {', '.join(b)} must share one pinout to be wired pin for pin")
     _cites(item, d, facts, lib["sources"])
 
 
