@@ -147,9 +147,9 @@ def check(lib: dict, prod: dict, base: Path) -> dict:
             add("warn", f"{a} to {b} needs: {', '.join(r['needs'])}")
         for n in r["notes"]:
             # The bus pass judges power, so compat's pairwise power notes are dropped; missing data stays a note.
-            if n.startswith(devices.SINKS_NOTE) or "does not publish what it does on" in n:
+            if n.startswith(devices.SINKS_NOTE) or devices.POWER_UNKNOWN in n:
                 continue
-            add("note" if "does not publish" in n else "warn", f"{a} to {b}: {n}")
+            add("note" if devices.LOGIC_UNKNOWN in n else "warn", f"{a} to {b}: {n}")
     for ref in sorted(set(refs)):
         if refs.count(ref) > 1:
             add("error", f"{ref} is in {refs.count(ref)} connections; a port takes one plug")
@@ -178,14 +178,15 @@ def check(lib: dict, prod: dict, base: Path) -> dict:
     sinks_on: dict[tuple[str, str], list[int]] = {}
     for n, ports in enumerate(buses, 1):
         # Every port an instance has on this bus counts, not only the first.
-        on = {i: [port(r) for r in ports if r.partition(":")[0] == i]
+        at = {r: port(r) for r in ports}
+        on = {i: [at[r] for r in ports if r.partition(":")[0] == i]
               for i in sorted({r.partition(":")[0] for r in ports})}
         carries = {i: {s for p in ps for s in lib["pinouts"][p["pinout"]]["pins"].values()} for i, ps in on.items()}
         signals = set().union(*carries.values())
         out: dict = {"ports": ports, "i2c": {}, "power": {}}
         # compat judges each joined pair; this catches ports that share data lines only through a pass-through.
-        talkers = [(r, port(r)["logic_v"]) for r in ports if port(r).get("logic_v")
-                   and set(lib["pinouts"][port(r)["pinout"]]["pins"].values()) - devices.NOT_DATA]
+        talkers = [(r, p["logic_v"]) for r, p in at.items() if p.get("logic_v")
+                   and set(lib["pinouts"][p["pinout"]]["pins"].values()) - devices.NOT_DATA]
         for x, (ra, la) in enumerate(talkers):
             for rb, lb in talkers[x + 1:]:
                 if (ra.partition(":")[0] != rb.partition(":")[0] and frozenset((ra, rb)) not in direct
@@ -223,11 +224,12 @@ def check(lib: dict, prod: dict, base: Path) -> dict:
                 if w is not None:
                     rated[i] = w
                 elif sig in carries[i]:
-                    unrated.append(i)
+                    if lib["devices"][names[i]]["kind"] == "board":  # only a board may be an unrated supply
+                        unrated.append(i)
                     add("note", f"{i} does not publish what it does on {sig}; the {sig} checks leave it out", n)
             src = sorted(i for i, w in rated.items() if w["role"] == "source")
             sinks = sorted(i for i, w in rated.items() if w["role"] == "sink")
-            if not src and unrated:  # an unrated board may be the supply; missing data is a note, not a fault
+            if not src and unrated:  # missing data is a note, not a fault
                 add("note", f"nothing that publishes its power supplies {sig}; check {', '.join(unrated)}", n)
                 continue
             if not src:

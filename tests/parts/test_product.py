@@ -250,6 +250,14 @@ def test_24_an_unrated_board_may_be_the_supply():
     assert not [f for f in r["findings"] if "on 3V3; check before joining" in f["text"]]  # said once, per bus
 
 
+def test_24b_an_unrated_sensor_is_not_a_supply():
+    lib = _lib()
+    lib["devices"]["bare"] = _dev([{"id": "qt", "connector": "jst-sh-4-header", "pinout": "qwiic",
+                                    "logic_v": [3.3, 3.3]}], "sensor")
+    r = _check(_prod({"bare": "bare", "th": "adafruit-4885"}, [("bare:qt", "th:qt1")]), lib)
+    assert "bus 1: nothing supplies 3V3" in _errors(r)
+
+
 def test_25_logic_levels_meet_across_a_pass_through():
     r = _check(_prod({"mcu": "adafruit-4900", "th": "adafruit-4885", "l5": "logic5"},
                      [("mcu:qt", "th:qt1"), ("th:qt2", "l5:qt")]), _lib())
