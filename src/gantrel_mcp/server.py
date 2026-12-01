@@ -515,10 +515,10 @@ def build() -> MCPServer:
         if r.get("result") == "fail":
             r["next"] = ("Fix each error in findings (parts_device and parts_compat show the facts), then call "
                          "parts_product_check again")
-        elif "warn" in said:
-            r["next"] = "It passes with warnings: tell the person each one before they build it"
         else:
             r["next"] = "It passes"
+        if "warn" in said:
+            r["next"] += ". Tell the person each warning before they build it"
         if "note" in said:
             r["next"] += ". Pass the notes on to the person: each is a check the library could not make."
         return dumps(r)

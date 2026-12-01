@@ -197,7 +197,10 @@ def test_mcp_product_check_warnings(tmp_path, monkeypatch):
             "connections": [{"a": "mcu:qt", "b": "l5:qt"}]}
     r = call("parts_product_check", {"path": _product(tmp_path, prod)})
     assert not r.is_error and r.data["result"] == "pass"
-    assert r.data["next"].startswith("It passes with warnings: tell the person each one")
+    assert r.data["next"].startswith("It passes. Tell the person each warning before they build it")
+    prod["enclosure"] = "missing.json"
+    r = call("parts_product_check", {"path": _product(tmp_path, prod, "both.json")})
+    assert r.data["result"] == "fail" and "Tell the person each warning" in r.data["next"]
 
 
 def test_mcp_product_check_refuses(tmp_path, monkeypatch):
