@@ -104,6 +104,11 @@ def _facts(obj: dict) -> dict:
     return {k: v for k, v in obj.items() if k not in NOT_FACTS}
 
 
+def _positive_or_null(item: str, field: str, v: Any) -> None:
+    if v is not None and not (_num(v) and v > 0):
+        _fail(item, field, "must be a positive number or null")
+
+
 def _pins(lib: dict, item: str, field: str, conn: str, pins: list[str]) -> None:
     n = lib["connectors"][conn]["pins"]
     for p in pins:
@@ -213,8 +218,13 @@ def _device(lib: dict, item: str, d: dict) -> None:
             if pw.get("role") == "source":
                 if not _num(pw.get("v")):
                     _fail(item, f"{f}.power", "a source gives v")
+                if set(pw) - {"signal", "role", "v", "max_ma"}:
+                    _fail(item, f"{f}.power", "a source has only signal, role, v and max_ma")
+                _positive_or_null(item, f"{f}.power.max_ma", pw.get("max_ma"))
             elif pw.get("role") == "sink":
                 _range(item, f"{f}.power", pw.get("range"))
+                if set(pw) - {"signal", "role", "range"}:
+                    _fail(item, f"{f}.power", "a sink has only signal, role and range")
             else:
                 _fail(item, f"{f}.power", "role must be source or sink")
         for a in p.get("i2c_addresses") or []:
@@ -222,6 +232,19 @@ def _device(lib: dict, item: str, d: dict) -> None:
                 _fail(item, f"{f}.i2c_addresses", f"{a!r} is not a 7-bit address in 0x08 to 0x77")
         # Every port field but its id is a fact, so a new or misspelled field needs a cite too.
         facts |= {f"{f}.{k}": v for k, v in p.items() if k != "id"}
+    _positive_or_null(item, "draw_ma", d.get("draw_ma"))
+    buses = d.get("buses")
+    if buses is not None:
+        if not (isinstance(buses, list) and all(isinstance(b, list) and len(b) >= 2
+                                                and all(isinstance(x, str) for x in b) for b in buses)):
+            _fail(item, "buses", "must be a list of port-id lists, each with two or more ports")
+        seen = [x for b in buses for x in b]
+        if set(seen) - set(ids) or len(seen) != len(set(seen)):
+            _fail(item, "buses", "each port must exist and be on at most one bus")
+        pinout = {p["id"]: p["pinout"] for p in d["ports"]}
+        for b in buses:
+            if len({pinout[x] for x in b}) > 1:
+                _fail(item, "buses", f"ports {', '.join(b)} must share one pinout to be wired pin for pin")
     _cites(item, d, facts, lib["sources"])
 
 

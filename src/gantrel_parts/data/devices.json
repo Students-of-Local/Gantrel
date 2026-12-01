@@ -98,6 +98,7 @@
       "chip": "BME280",
       "size_mm": [18.0, 25.2],
       "holes": null,
+      "buses": [["qt1", "qt2"]],
       "model_id": null,
       "datasheet": "adafruit-2652",
       "ports": [
@@ -107,6 +108,7 @@
          "power": {"signal": "3V3", "role": "sink", "range": [3, 5]}, "i2c_addresses": ["0x76", "0x77"]}
       ],
       "cite": {
+        "buses": ["adafruit-2652", "sparkfun-qwiic"],
         "manufacturer": "adafruit-2652", "mpn": "adafruit-2652", "chip": "adafruit-2652", "size_mm": "adafruit-2652",
         "ports.qt1.connector": ["adafruit-2652", "sparkfun-qwiic"], "ports.qt1.pinout": ["adafruit-2652", "sparkfun-qwiic"],
         "ports.qt1.logic_v": ["adafruit-2652", "adafruit-2652-pinouts"], "ports.qt1.power": "adafruit-2652-pinouts", "ports.qt1.i2c_addresses": "adafruit-2652-pinouts",
@@ -123,6 +125,7 @@
       "chip": "VL53L0X",
       "size_mm": [18.0, 21.0],
       "holes": {"count": 4, "diameter_mm": null},
+      "buses": [["qt1", "qt2"]],
       "model_id": null,
       "datasheet": "adafruit-3317",
       "ports": [
@@ -132,6 +135,7 @@
          "power": {"signal": "3V3", "role": "sink", "range": [3, 5]}, "i2c_addresses": ["0x29"]}
       ],
       "cite": {
+        "buses": ["adafruit-3317", "sparkfun-qwiic"],
         "manufacturer": "adafruit-3317", "mpn": "adafruit-3317", "chip": "adafruit-3317", "size_mm": "adafruit-3317", "holes": "adafruit-3317",
         "ports.qt1.connector": ["adafruit-3317", "sparkfun-qwiic"], "ports.qt1.pinout": ["adafruit-3317", "sparkfun-qwiic"],
         "ports.qt1.logic_v": ["adafruit-3317", "adafruit-3317-pinouts"], "ports.qt1.power": "adafruit-3317-pinouts", "ports.qt1.i2c_addresses": "adafruit-3317-pinouts",
@@ -148,6 +152,8 @@
       "chip": null,
       "size_mm": [20.0, 35.0],
       "holes": null,
+      "buses": [["qt1", "qt2"]],
+      "draw_ma": 20,
       "model_id": null,
       "datasheet": "adafruit-4440",
       "ports": [
@@ -157,6 +163,7 @@
          "power": {"signal": "3V3", "role": "sink", "range": [3.3, 5.0]}, "i2c_addresses": ["0x3C"]}
       ],
       "cite": {
+        "buses": ["adafruit-4440", "sparkfun-qwiic"], "draw_ma": "adafruit-4440",
         "manufacturer": "adafruit-4440", "mpn": "adafruit-4440", "size_mm": "adafruit-4440",
         "ports.qt1.connector": ["adafruit-4440", "adafruit-4210"], "ports.qt1.pinout": ["adafruit-4440", "sparkfun-qwiic"],
         "ports.qt1.logic_v": "adafruit-4440", "ports.qt1.power": "adafruit-4440", "ports.qt1.i2c_addresses": "adafruit-4440",
@@ -173,6 +180,7 @@
       "chip": "SHT40",
       "size_mm": null,
       "holes": null,
+      "buses": [["qt1", "qt2"]],
       "model_id": null,
       "datasheet": "adafruit-4885",
       "ports": [
@@ -182,6 +190,7 @@
          "power": {"signal": "3V3", "role": "sink", "range": [3.3, 5.0]}, "i2c_addresses": ["0x44"]}
       ],
       "cite": {
+        "buses": ["adafruit-4885", "sparkfun-qwiic"],
         "manufacturer": "adafruit-4885", "mpn": "adafruit-4885", "chip": "adafruit-4885",
         "ports.qt1.connector": ["adafruit-4885", "adafruit-4210"], "ports.qt1.pinout": ["adafruit-4885", "sparkfun-qwiic"],
         "ports.qt1.logic_v": "adafruit-4885", "ports.qt1.power": "adafruit-4885", "ports.qt1.i2c_addresses": "adafruit-4885",
@@ -202,7 +211,7 @@
       "datasheet": "adafruit-4900",
       "ports": [
         {"id": "qt", "connector": "jst-sh-4-header", "pinout": "qwiic", "logic_v": [3.3, 3.3],
-         "power": {"signal": "3V3", "role": "source", "v": 3.3}, "i2c_addresses": null}
+         "power": {"signal": "3V3", "role": "source", "v": 3.3, "max_ma": 500}, "i2c_addresses": null}
       ],
       "cite": {
         "manufacturer": "adafruit-4900", "mpn": "adafruit-4900", "chip": "adafruit-4900", "size_mm": "adafruit-4900",
