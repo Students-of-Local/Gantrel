@@ -450,6 +450,14 @@ U_OPEN = ((0, 60, 0, 40, 0, 2), (0, 60, 0, 2, 0, 20), (0, 60, 38, 40, 0, 20), (0
 LIP_TRAY = shapes.boxes((0, 80, 0, 60, 0, 2), (10, 70, 10, 12, 0, 20), (10, 70, 48, 50, 0, 20), (10, 12, 10, 50, 0, 20),
                         (68, 70, 10, 50, 0, 20), (5, 75, 5, 7, 0, 8), (5, 75, 53, 55, 0, 8), (5, 7, 5, 55, 0, 8),
                         (73, 75, 5, 55, 0, 8), name="lip-tray")
+# A closed tray whose end wall at x 58 to 60 has a 10 x 8 mm hole through it (y 15 to 25, z 8 to 16).
+END_HOLE = ((0, 60, 0, 40, 0, 2), (0, 60, 0, 2, 0, 20), (0, 60, 38, 40, 0, 20), (0, 2, 0, 40, 0, 20),
+            (58, 60, 0, 15, 0, 20), (58, 60, 25, 40, 0, 20), (58, 60, 15, 25, 0, 8), (58, 60, 15, 25, 16, 20))
+
+
+def _on_flange(boxes):
+    """The boxes moved onto FLANGE, 10 mm in from its edges."""
+    return [(x0 + 10, x1 + 10, y0 + 10, y1 + 10, z0 + 2, z1 + 2) for x0, x1, y0, y1, z0, z1 in boxes]
 
 
 @pytest.mark.parametrize("part, ribs", [
@@ -457,11 +465,16 @@ LIP_TRAY = shapes.boxes((0, 80, 0, 60, 0, 2), (10, 70, 10, 12, 0, 20), (10, 70, 
     (shapes.boxes((0, 60, 0, 40, 0, 2), (0, 2, 0, 40, 0, 20), (58, 60, 0, 40, 0, 20), (0, 60, 38, 40, 0, 20),
                   (2, 58, 20, 21, 2, 12), name="u-divider-open-low-y"), 0),
     (LIP_TRAY, "some"),
+    (shapes.boxes(FLANGE, *_on_flange(U_OPEN), name="u-open-on-flange"), "warn"),
+    (shapes.boxes(FLANGE, *_on_flange(END_HOLE), name="flange-tray-end-hole"), "warn"),
 ])
 def test_w07e_the_misses_the_docs_name(part, ribs):
-    """#85 review r1 F1 and F4, listed under What it does not do in PRINTERS.md. The rib test asks whether rays
-    across the pull hit the part, not which pocket of air a face is in, so a divider in a U-tray that runs along
-    the open side reads as wall, and a tray wall inside a lip ring reads as a rib. This pins today's answer;
-    a pocket-based rib test should change it, and this test with it."""
+    """#85 review r1 F1 and F4 and r2 P2-F1 (#86), listed under What it does not do in PRINTERS.md. The rib test
+    asks whether rays across the pull hit the part, not which pocket of air a face is in, so a divider in a U-tray
+    that runs along the open side reads as wall, and a tray wall inside a lip ring, or on a flange with an open
+    side or a hole through a wall, reads as a rib. This pins today's answer; a pocket-based rib test should
+    change it, and this test with it."""
     rib = next(r for r in dfm.report(part, "z")["rules"] if r["rule"] == "rib")
     assert (rib["values"]["ribs"] == 0) == (ribs == 0)
+    if ribs == "warn":   # the symptom the docs name: whole walls read as ribs, so the ratio is about 1
+        assert rib["status"] == "warn" and rib["values"]["ratio"] == pytest.approx(1.0, abs=0.05)

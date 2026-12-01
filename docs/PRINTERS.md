@@ -636,8 +636,10 @@ What it does not do: no parting-line search (it judges the axis you give or the 
 gate or flow analysis, no texture, and no slides or lifters. It does not judge a part
 drafted under 0.5 degrees both ways from a parting line it sits on (it reads that as a curved parting band). The
 rib test asks whether rays across the pull hit the part, not which pocket of air a face is in, so it misses
-two shapes: a divider in a U-tray that runs along the open side reads as wall, and a tray wall with a lip
-or a groove ring just outside it reads as a rib (and the rib rule may then warn). It
+three shapes: a divider in a U-tray that runs along the open side reads as wall; a tray wall with a lip
+or a groove ring just outside it reads as a rib; and on a tray that sits on a wider flange, a wall reads as
+a rib when the tray has an open side or a hole through a wall (a connector cutout or a vent slot). In the
+last two the rib rule may warn "thin each rib" on walls that are fine. Issue #86 tracks the fix. It
 names problems a molder's own review would raise; it never replaces that review and never contacts
 a molder.
 
