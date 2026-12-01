@@ -1,10 +1,11 @@
-"""Does the risk report agree with a real slicer about where supports go?
+"""Does the risk report agree with a real slicer about which parts need supports?
 
 predict says which support rules flag a part as drawn (supports off, orientation asis). The slicer is run on
 the same part with supports on at the same angle, and its G-code says whether it made support. table scores
-the two over a corpus, one row per rule, and ratchet compares that score with a floor kept in the repo, so a
-gain is kept and a loss is seen. Bridges are left out: PrusaSlicer does not support bridges by default. A
-slicer says where supports go, not whether a print fails, so the fail thresholds are not scored here.
+the two over a corpus, and ratchet compares that score with a floor kept in the repo: any change, up or down,
+fails until the floor is edited, so a gain is recorded and a loss is seen. This scores whether a part gets
+support, not where on the part it goes. Bridges are left out: PrusaSlicer does not support bridges by
+default. A slicer says where supports go, not whether a print fails, so fail thresholds are not scored here.
 """
 
 from __future__ import annotations
@@ -24,17 +25,15 @@ def predict(m: Mesh, printer: PrinterProfile, material: str = "PLA") -> list[str
 
 
 def table(rows: list[dict]) -> dict:
-    """rows: {model, predicted: [rules], support_mm}. One row per rule (agree: how many it flags got slicer
-    support), none (no rule flags it and the slicer made none) and all (per model)."""
-    out = {k: {"agree": 0, "total": 0} for k in (*SUPPORT_RULES, "none", "all")}
+    """rows: {model, predicted: [rules], support_mm}. Each part counts once: under its rule when one rule flags
+    it (agree: the slicer made support), under several when more than one does (so no rule takes credit for
+    another's support), under none when none does (agree: the slicer made none), and always under all."""
+    out = {k: {"agree": 0, "total": 0} for k in (*SUPPORT_RULES, "several", "none", "all")}
     for r in rows:
         made = r["support_mm"] > SUPPORT_MIN_MM
-        for rule in r["predicted"]:
-            out[rule]["total"] += 1
-            out[rule]["agree"] += made
-        if not r["predicted"]:
-            out["none"]["total"] += 1
-            out["none"]["agree"] += not made
+        k = "none" if not r["predicted"] else r["predicted"][0] if len(r["predicted"]) == 1 else "several"
+        out[k]["total"] += 1
+        out[k]["agree"] += made if r["predicted"] else not made
         out["all"]["total"] += 1
         out["all"]["agree"] += made == bool(r["predicted"])
     return out
@@ -49,7 +48,8 @@ def ratchet(got: dict, floor: dict) -> list[str]:
             continue
         g, f = got[k], floor[k]
         if g["total"] != f["total"]:
-            problems.append(f"{k}: the corpus changed ({f['total']} -> {g['total']} models): update the floor")
+            what = "the corpus changed" if k == "all" else "the predictions or the corpus changed"
+            problems.append(f"{k}: {f['total']} -> {g['total']} parts, {what}: update the floor")
         elif g["agree"] < f["agree"]:
             problems.append(f"{k}: agreement dropped from {f['agree']} to {g['agree']} of {g['total']}")
         elif g["agree"] > f["agree"]:

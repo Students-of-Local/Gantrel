@@ -38,6 +38,14 @@ def test_02_support_off():
 def test_03_support_threshold():
     a = _args(support_threshold_deg=45.0)
     assert a[a.index("--support-material-threshold") + 1] == "45"
+    for bad in ({"support_threshold_deg": 0}, {"support_threshold_deg": 90}, {"support_threshold_deg": "45"},
+                {"support": "auto"}):
+        with pytest.raises(ConfigError):
+            _args(**bad)
+    orca = next(p for p in slicing.PRINTERS.values() if p.orca_machine and not p.resin)
+    s = slicing.settings(orca, slicing.material("PLA")) | {"support": "off", "support_threshold_deg": 40}
+    _, process, _ = slicing.orca_overrides(s, orca)
+    assert process["enable_support"] == "0" and process["support_threshold_angle"] == "40"
 
 
 ABSOLUTE = """M82
@@ -50,6 +58,8 @@ G1 E4.2 F2100
 G1 X0 Y0
 G1 E5
 G1 X0 Y10 E6
+G1 E5.2
+G1 X0 Y20 E6.5
 ;LAYER_CHANGE
 ;TYPE:Support material
 G92 E0
@@ -67,6 +77,8 @@ G1 E-0.8 F2100
 G1 X0 Y0
 G1 E0.8
 G1 X0 Y10 E1
+G1 E-0.8
+G1 X0 Y20 E1.3
 ;LAYER_CHANGE
 ;TYPE:Support material
 G1 X5 Y5 E1.5
@@ -80,7 +92,7 @@ def test_04_05_gcode_features(tmp_path, text):
     g = tmp_path / "part.gcode"
     g.write_text(text)
     f = slicing.gcode_features(g)
-    assert f["extrusion_mm"] == pytest.approx({"Perimeter": 6.0, "Support material": 1.5,
+    assert f["extrusion_mm"] == pytest.approx({"Perimeter": 6.5, "Support material": 1.5,
                                                "Support material interface": 0.5})
     assert f["support_mm"] == pytest.approx(2.0) and f["layers"] == 2
 
@@ -107,9 +119,10 @@ def test_08_table():
             {"model": "b", "predicted": ["overhang", "islands"], "support_mm": 0.5},
             {"model": "c", "predicted": [], "support_mm": 0.0},
             {"model": "d", "predicted": [], "support_mm": 12.0}]
-    assert agree.table(rows) == {"floating_body": {"agree": 0, "total": 0}, "islands": {"agree": 0, "total": 1},
-                                 "overhang": {"agree": 1, "total": 2}, "none": {"agree": 1, "total": 2},
-                                 "all": {"agree": 2, "total": 4}}
+    rows.append({"model": "e", "predicted": ["islands"], "support_mm": 9.0})
+    assert agree.table(rows) == {"floating_body": {"agree": 0, "total": 0}, "islands": {"agree": 1, "total": 1},
+                                 "overhang": {"agree": 1, "total": 1}, "several": {"agree": 0, "total": 1},
+                                 "none": {"agree": 1, "total": 2}, "all": {"agree": 3, "total": 5}}
 
 
 def test_09_ratchet():
@@ -122,6 +135,7 @@ def test_09_ratchet():
     assert "raise the floor to 4 of 4" in agree.ratchet(higher, floor)[0]
     assert "corpus changed" in agree.ratchet(grown, floor)[0]
     assert "missing from the table" in agree.ratchet({"overhang": floor["overhang"]}, floor)[0]
+    assert "missing from the floor" in agree.ratchet(floor | {"several": {"agree": 0, "total": 0}}, floor)[0]
 
 
 CORPUS = {
@@ -135,11 +149,14 @@ CORPUS = {
 
 
 def test_10_12_corpus_agrees_with_prusaslicer(tmp_path):
+    floor = json.loads(FLOOR.read_text())
     found = slicing.find_slicers().get("prusaslicer")
-    if not found:
+    version = slicing.run_slicer(found + ["--help"], 60)[1].splitlines()[:1] if found else []
+    if not version or floor["version"] not in version[0]:
+        why = f"PrusaSlicer {floor['version']} is not installed (found {version or 'none'})"
         if os.environ.get("GANTREL_REQUIRE_SLICER") == "1":
-            pytest.fail("GANTREL_REQUIRE_SLICER=1 but PrusaSlicer is not installed")
-        pytest.skip("PrusaSlicer is not installed")
+            pytest.fail(f"GANTREL_REQUIRE_SLICER=1 but {why}")
+        pytest.skip(why)
     s = slicing.settings(GENERIC, slicing.material("PLA")) | {
         "support": "on", "support_threshold_deg": 90 - materials.get("PLA").max_overhang_deg}
     rows = []
@@ -153,8 +170,9 @@ def test_10_12_corpus_agrees_with_prusaslicer(tmp_path):
         row = {"model": name, "predicted": agree.predict(build(), GENERIC),
                "support_mm": round(slicing.gcode_features(out)["support_mm"], 1), "warnings": warn}
         print(json.dumps(row))
+        assert not warn, f"{name}: PrusaSlicer warned; slicer_agreement.json says it does not"
         rows.append(row)
     got = agree.table(rows)
     print(json.dumps(got, indent=2))
-    problems = agree.ratchet(got, json.loads(FLOOR.read_text())["rows"])
+    problems = agree.ratchet(got, floor["rows"])
     assert not problems, "\n".join(problems)

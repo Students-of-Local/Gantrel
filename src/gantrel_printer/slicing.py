@@ -412,7 +412,18 @@ def _support_args(s: dict) -> list[str]:
     if s.get("support", "on") == "off":
         return ["--no-support-material"]
     return ["--support-material", "--support-material-auto",
-            "--support-material-threshold", f"{s.get('support_threshold_deg', 50):g}"]
+            "--support-material-threshold", f"{_support_threshold(s):g}"]
+
+
+def _support_threshold(s: dict) -> float:
+    """s["support"] and s["support_threshold_deg"], checked. PrusaSlicer reads a threshold of 0 as automatic."""
+    if s.get("support", "on") not in ("on", "off"):
+        raise ConfigError(f"unknown support setting {s['support']!r}", "Use on or off")
+    deg = s.get("support_threshold_deg", 50)
+    if isinstance(deg, bool) or not isinstance(deg, (int, float)) or not 0 < deg < 90:
+        raise ConfigError(f"a support threshold of {deg!r} degrees is not possible",
+                          "Give a number of degrees from horizontal, above 0 and below 90")
+    return float(deg)
 
 
 def prusa_args(s: dict, printer: PrinterProfile) -> list[str]:
@@ -464,8 +475,9 @@ def orca_overrides(s: dict, printer: PrinterProfile) -> tuple[dict, dict, dict]:
                "layer_height": str(s["layer_height_mm"]), "initial_layer_print_height": str(s["first_layer_height_mm"]),
                "wall_loops": str(s["perimeters"]), "top_shell_layers": str(s["top_layers"]),
                "bottom_shell_layers": str(s["bottom_layers"]), "sparse_infill_density": f"{s['infill_percent']}%",
-               "sparse_infill_pattern": "gyroid", "enable_support": "1", "support_type": "tree(auto)",
-               "support_threshold_angle": "50", "outer_wall_speed": str(s["outer_wall_speed_mms"]),
+               "sparse_infill_pattern": "gyroid", "enable_support": "0" if s.get("support") == "off" else "1",
+               "support_type": "tree(auto)", "support_threshold_angle": f"{_support_threshold(s):g}",
+               "outer_wall_speed": str(s["outer_wall_speed_mms"]),
                "inner_wall_speed": str(s["inner_wall_speed_mms"]), "sparse_infill_speed": str(s["infill_speed_mms"]),
                "initial_layer_speed": str(s["first_layer_speed_mms"])}
     filament = {"type": "filament", "name": f"gantrel-{s['material']}", "from": "User",

@@ -1,10 +1,12 @@
 {
   "slicer": "PrusaSlicer 2.7.2 (Ubuntu 24.04 prusa-slicer 2.7.2+dfsg-1build2)",
-  "note": "Measured by tests/plan/test_slicer_agree.py in CI's slicer job. Any change fails until this file is edited in the same PR. The 2.7.2 command line printed no warning lines for any part.",
+  "version": "PrusaSlicer-2.7.2",
+  "note": "Measured by tests/plan/test_slicer_agree.py in CI's slicer job. Any change fails until this file is edited in the same PR. The 2.7.2 command line printed no warning lines for any part, and the test fails if it starts to.",
   "rows": {
-    "floating_body": {"agree": 1, "total": 1},
-    "islands": {"agree": 3, "total": 3},
-    "overhang": {"agree": 6, "total": 6},
+    "floating_body": {"agree": 0, "total": 0},
+    "islands": {"agree": 2, "total": 2},
+    "overhang": {"agree": 5, "total": 5},
+    "several": {"agree": 1, "total": 1},
     "none": {"agree": 8, "total": 8},
     "all": {"agree": 16, "total": 16}
   }
