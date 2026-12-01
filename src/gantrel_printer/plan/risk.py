@@ -295,7 +295,11 @@ def printer_material(p: Part) -> dict:
 
 
 def small_layer(p: Part) -> dict:
-    e = est.estimate(p.placed, p.settings, p.printer, p.fil, p.cand.support_volume_mm3, p.cand.support_contact_mm2)
+    # The settings turn supports on wherever the orientation needs them; with supports off none print, so
+    # the estimate gets settings that say so, and no support volume or contact.
+    s = p.settings if p.held else p.settings | {"supports": "off", "support_interface_layers": 0}
+    e = est.estimate(p.placed, s, p.printer, p.fil, p.cand.support_volume_mm3 if p.held else 0.0,
+                     p.cand.support_contact_mm2 if p.held else 0.0)
     return checks.min_layer_time(p.fil, e) | {"rule": "small_layer"}
 
 

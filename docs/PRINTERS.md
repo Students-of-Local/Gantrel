@@ -523,7 +523,7 @@ same shape as the check above. The rules run in this order:
 | `tip_over` | a body's height / (narrower side of its bed contact + 2 x brim) is over 8 | over 3 | no |
 | `thin_wall` | the thinnest wall is under half the nozzle | under one line width | no |
 | `warp` | a material that needs an enclosure has a bed contact diagonal over 100 mm on an open printer | over 50 mm on an open printer, or over 100 mm enclosed | no |
-| `small_layer` | never | the fastest layer is under the material's minimum layer time | no |
+| `small_layer` | never | the fastest layer is under the material's minimum layer time (support time counts only with supports auto or on) | no |
 
 A rule that supports cure fails (or warns) only with `--supports off`. With `auto` or `on` (the same
 here) it passes, its values carry the support volume and contact area, and its fix notes the scar

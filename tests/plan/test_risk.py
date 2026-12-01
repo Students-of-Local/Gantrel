@@ -10,7 +10,7 @@ import pytest
 
 import shapes
 from gantrel_printer import cli, materials, slicing
-from gantrel_printer.plan import mesh as pmesh, orient, risk
+from gantrel_printer.plan import estimate, mesh as pmesh, optimize, orient, risk
 from gantrel_printer.plan.mesh import Mesh
 
 GENERIC = slicing.PRINTERS["generic-marlin-220"]
@@ -352,3 +352,34 @@ def test_a_triangular_base_is_measured_across_its_narrowest_side():
     up = shapes.outward(m.tris[:, :, [0, 2, 1]], "wedge")   # stand it up: the triangle is now in xy
     _, r = rules(up, orient_mode="asis")
     assert r["tip_over"]["values"]["base_mm"] == pytest.approx(50 ** 0.5, abs=0.01)   # the report rounds to 0.01
+
+
+def test_small_layer_counts_no_support_time_with_supports_off():
+    """#95: the settings turn supports on wherever the orientation needs them, so with supports off the support
+    time must be left out by small_layer itself. The mushroom's cap needs supports as drawn."""
+    m = shapes.mushroom()
+    off = {r["rule"]: r for r in risk.report(m, GENERIC, "PLA", "off", orient_mode="asis")["rules"]}["small_layer"]
+    on = {r["rule"]: r for r in risk.report(m, GENERIC, "PLA", "auto", orient_mode="asis")["rules"]}["small_layer"]
+    cand = orient.evaluate(m, np.array([0.0, 0.0, -1.0]), GENERIC, materials.get("PLA"))
+    assert cand.needs_support and cand.support_volume_mm3 > 0
+    bare = optimize.settings_for("quality", GENERIC, materials.get("PLA"), cand.mesh, cand, turned=cand.mesh)
+    assert estimate.supports_on(bare)          # the settings alone would count support time
+    e = estimate.estimate(cand.mesh, bare, GENERIC, materials.get("PLA"))
+    assert off["values"]["fastest_layer_s"] == pytest.approx(round(e["smallest_layer_seconds"], 2))
+    # Settings that say supports are off leave the support volume out on their own too.
+    e2 = estimate.estimate(cand.mesh, bare | {"supports": "off"}, GENERIC, materials.get("PLA"),
+                           cand.support_volume_mm3, cand.support_contact_mm2)
+    assert e2["smallest_layer_seconds"] == e["smallest_layer_seconds"]
+    assert off["values"]["fastest_layer_s"] < on["values"]["fastest_layer_s"]
+
+
+@pytest.mark.parametrize("supports", ["off", "auto", "on"])
+def test_small_layer_is_the_same_for_every_supports_setting_when_none_are_needed(supports):
+    """#96 review r1 F2: the pyramid arm needs no supports as drawn, so the setting cannot move small_layer;
+    the mushroom needs them, and auto and on (the same here) give the same value."""
+    def fastest(m, sup):
+        rules = risk.report(m, GENERIC, "PLA", sup, orient_mode="asis")["rules"]
+        return {r["rule"]: r for r in rules}["small_layer"]["values"]["fastest_layer_s"]
+    assert fastest(shapes.pyramid_arm(), supports) == fastest(shapes.pyramid_arm(), "auto")
+    if supports != "off":
+        assert fastest(shapes.mushroom(), supports) == fastest(shapes.mushroom(), "auto")
