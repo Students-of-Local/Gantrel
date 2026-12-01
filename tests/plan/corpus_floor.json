@@ -1,5 +1,5 @@
 {
-  "note": "Measured by tests/plan/test_corpus.py in CI's corpus job (seed 0, 48 per family). Any change fails until this file is edited in the same PR. turned misses 11: contact width is an x-by-y box, so turning a tower changes its tip-over ratio (#61 item 1).",
+  "note": "Measured by tests/plan/test_corpus.py in CI's corpus job (seed 0, 48 per family). Any change fails until this file is edited in the same PR. Since #61 item 1 was fixed, every family scores 48 of 48.",
   "rows": {
     "block": {
       "agree": 48,
@@ -50,11 +50,11 @@
       "total": 48
     },
     "turned": {
-      "agree": 37,
+      "agree": 48,
       "total": 48
     },
     "all": {
-      "agree": 661,
+      "agree": 672,
       "total": 672
     },
     "dense": {
@@ -62,5 +62,5 @@
       "total": 48
     }
   },
-  "reports_sha256": "ef040d269f67caa75fc667ea97b8cc13e54511ec5c1adccf64e46a313263ab94"
+  "reports_sha256": "24191550f9baf49589c07dabb5f317292cf10551fbc6db9926eed3d17f13e4a4"
 }
