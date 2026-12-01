@@ -643,6 +643,39 @@ def cmd_risk(args):
     return EXIT_WILL_FAIL if rep["verdict"] == "will_fail" else 0
 
 
+DFM_NEXT = {"ready": "It can be quoted for straight-pull molding; the molder's own review still decides",
+            "at_risk": "Tell the person each warning and its fix before they ask for a quote",
+            "needs_changes": "Fix each failing rule in the model, then run dfm again"}
+
+
+def cmd_dfm(args):
+    """Check a mesh for straight-pull injection molding. Reads a file; contacts no molder."""
+    from .plan import dfm, mesh as pmesh
+    # Only bad input exits 2, as in cmd_risk: a mesh that will not load or a bad --pull.
+    try:
+        try:
+            m = pmesh.load(args.file)
+        except ValueError as err:
+            raise ConfigError(str(err), "Check the file") from None
+        rep = dfm.report(m, args.pull)
+    except ConfigError as err:
+        nxt = "tell the person what is wrong with the input and how to fix it"
+        if args.json:
+            print(json.dumps({"error": err.message, "fix": err.hint or "Fix the input as the error says, then run "
+                              "gantrel-printer dfm again", "next": nxt}, indent=2))
+        else:
+            print(f"ERROR: {err}", file=sys.stderr)
+            print(f"NEXT: {nxt}", file=sys.stderr)
+        return EXIT_USAGE
+    if args.json:
+        print(dfm.to_json({**rep, "next": DFM_NEXT[rep["verdict"]]}))
+    else:
+        lines = [f"Molding check for {m.name}, pull {rep['pull']}: {rep['verdict'].replace('_', ' ').upper()}"]
+        lines += _rule_lines(rep, ("fail", "warn", "skip"))
+        out(args, rep, "\n".join(lines), DFM_NEXT[rep["verdict"]])
+    return EXIT_WILL_FAIL if rep["verdict"] == "needs_changes" else 0
+
+
 def check_settings(s: dict, printer_key: str, material: str, model: str | None = None, goal: str | None = None,
                    raw=None):
     """The check behind `check` and the MCP check tool. Returns (printer, filament, goal, turned, result).
@@ -1005,6 +1038,11 @@ def parser() -> argparse.ArgumentParser:
     sp.add_argument("--orient", help="best (default): the planner's orientation; asis: the file's own")
     sp.add_argument("--plan", metavar="PLAN.JSON", help="judge the part turned the way this plan --json output "
                                                          "chose (not with --orient)")
+    sp = add("dfm", cmd_dfm, "check a mesh for straight-pull injection molding: draft, undercuts, closed; exits 0 "
+                             "for ready or at_risk, 3 for needs_changes, 2 for bad input")
+    sp.add_argument("file", metavar="MODEL", help="an STL or 3MF file")
+    # Checked by dfm.report, not argparse, so a bad one under --json still answers in JSON.
+    sp.add_argument("--pull", default="z", help="the axis the mold opens along: x, y, z (default) or auto")
     add("jobs", cmd_jobs, "files uploaded with this tool")
     add("prints", cmd_prints, "every print start or resume asked for through Local Studio, and its outcome")
     for name, fn, h in (("pause", cmd_pause, "pause now (safe)"),

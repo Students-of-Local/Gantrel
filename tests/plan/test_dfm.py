@@ -1,0 +1,153 @@
+"""gantrel-printer dfm: the slice 6b1 case table, one test per row, meshes built in code."""
+
+import json
+import time
+
+import numpy as np
+import pytest
+
+import shapes
+from gantrel_printer import cli
+from gantrel_printer.plan import dfm, mesh as pmesh
+from gantrel_printer.plan.mesh import Mesh
+
+BUDGET_S = 10   # SPEC 6b1 case 15: a 150k-triangle part on CI
+OUTER_SIDES, INNER_SIDES = 2 * (60 + 40) * 20, 2 * (56 + 36) * 18
+HOLE = (25, 35, 0, 2, 8, 14)   # 10 x 2 x 6 through the long wall at y = 0
+
+
+def box_tray(hole: bool = False, w: float = 60, d: float = 40, h: float = 20) -> Mesh:
+    """tray(w, d, h, 2) with no draft, built by boxes; with hole, a 10 x 2 x 6 hole through one long wall."""
+    x0, x1, _, _, z0, z1 = HOLE
+    front = [(0, x0, 0, 2, 0, h), (x1, w, 0, 2, 0, h), (x0, x1, 0, 2, 0, z0), (x0, x1, 0, 2, z1, h)] if hole \
+        else [(0, w, 0, 2, 0, h)]
+    return shapes.boxes((0, w, 0, d, 0, 2), *front, (0, w, d - 2, d, 0, h), (0, 2, 0, d, 0, h),
+                        (w - 2, w, 0, d, 0, h), name="box-tray")
+
+
+def rules(m, pull="z"):
+    rep = dfm.report(m, pull)
+    return rep, {r["rule"]: r for r in rep["rules"]}
+
+
+def run(capsys, *argv):
+    rc = cli.main(list(argv))
+    cap = capsys.readouterr()
+    return rc, cap.out, cap.err
+
+
+def test_01_drafted_tray_is_ready():
+    t = shapes.tray(60, 40, 20, 2, 2)
+    assert t.watertight()["watertight"] and t.volume > 0
+    rep, r = rules(t)
+    assert [(k, x["status"]) for k, x in r.items()] == [("closed", "pass"), ("draft", "pass"), ("undercut", "pass")]
+    assert rep["verdict"] == "ready" and r["draft"]["values"]["min_draft_deg"] == pytest.approx(2, abs=0.01)
+
+
+def test_02_box_tray_fails_draft_on_every_side():
+    rep, r = rules(box_tray())
+    assert r["draft"]["status"] == "fail" and rep["verdict"] == "needs_changes"
+    assert r["draft"]["values"]["area_under_fail_mm2"] == OUTER_SIDES + INNER_SIDES
+
+
+def test_03_shallow_draft_warns():
+    rep, r = rules(shapes.tray(60, 40, 20, 2, 0.75))
+    assert r["draft"]["status"] == "warn" and rep["verdict"] == "at_risk"
+
+
+def test_04_hole_through_a_wall_is_an_undercut():
+    _, r = rules(box_tray(hole=True))
+    u = r["undercut"]
+    assert u["status"] == "fail" and u["values"]["area_mm2"] == pytest.approx(40, rel=0.25)
+    x0, x1, y0, y1, z0, z1 = HOLE
+    assert u["values"]["at"] and all(x0 <= x <= x1 and y0 <= y <= y1 and z0 <= z <= z1 for x, y, z in u["values"]["at"])
+
+
+def test_05_pull_x_finds_more_undercut():
+    _, z = rules(box_tray(hole=True))
+    _, x = rules(box_tray(hole=True), "x")
+    assert x["undercut"]["status"] == "fail"
+    assert x["undercut"]["values"]["area_mm2"] > z["undercut"]["values"]["area_mm2"]
+
+
+def test_06_auto_picks_z():
+    rep, _ = rules(box_tray(hole=True), "auto")
+    assert rep["pull"] == "z" and set(rep["tried"]) == {"x", "y", "z"}
+    # Deep and narrow: y has more undercut but less low draft than z, so the undercut area must decide first.
+    rep, _ = rules(box_tray(hole=True, d=10, h=40), "auto")
+    t = rep["tried"]
+    assert t["z"]["undercut_mm2"] < t["y"]["undercut_mm2"] and t["z"]["low_draft_mm2"] > t["y"]["low_draft_mm2"]
+    assert rep["pull"] == "z" and t["z"]["fails"] == t["y"]["fails"]
+
+
+def test_07_closed_cavity_is_an_undercut():
+    _, r = rules(shapes.hollow_cube())
+    assert r["undercut"]["status"] == "fail"
+
+
+def test_08_sphere_passes():
+    _, r = rules(shapes.sphere())
+    assert r["draft"]["status"] == "pass" and r["undercut"]["status"] == "pass"
+    rep, _ = rules(shapes.sphere(), "auto")      # every count ties, so the order z, x, y decides
+    assert rep["pull"] == "z" and len({json.dumps(v) for v in rep["tried"].values()}) == 1
+
+
+def test_09_mushroom_has_no_undercut_but_no_draft():
+    _, r = rules(shapes.mushroom())
+    assert r["undercut"]["status"] == "pass" and r["draft"]["status"] == "fail"
+    assert r["draft"]["values"]["area_under_fail_mm2"] == 4 * 10 * 20 + 4 * 30 * 5
+
+
+def test_10_turned_tray_pulls_along_y():
+    up_y = shapes.tray(60, 40, 20, 2, 2).transformed(np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], float))
+    rep, r = rules(up_y, "y")
+    base, b = rules(shapes.tray(60, 40, 20, 2, 2))
+    assert rep["verdict"] == base["verdict"] and [(k, x["status"]) for k, x in r.items()] == \
+        [(k, x["status"]) for k, x in b.items()]
+    assert rules(up_y, "auto")[0]["pull"] == "y"
+
+
+def test_11_open_tray_skips_undercut():
+    t = shapes.tray(60, 40, 20, 2, 2)
+    _, r = rules(Mesh(t.tris[1:], name="open"))
+    assert r["closed"]["status"] == "fail" and r["draft"]["status"] == "pass"
+    assert r["undercut"]["status"] == "skip" and r["undercut"]["values"]["reason"] == dfm.OPEN
+
+
+def test_12_same_report_twice():
+    assert dfm.to_json(dfm.report(box_tray(hole=True))) == dfm.to_json(dfm.report(box_tray(hole=True)))
+
+
+@pytest.mark.parametrize("make, code", [(lambda: shapes.tray(60, 40, 20, 2, 2), 0), (box_tray, 3)])
+def test_13_cli_text_and_json(make, code, capsys, tmp_path):
+    stl = str(pmesh.write_stl(tmp_path / "t.stl", make()))
+    rc, out, _ = run(capsys, "dfm", stl, "--json")
+    rep = json.loads(out)
+    assert rc == code and rep["next"] == cli.DFM_NEXT[rep["verdict"]]
+    rc, text, _ = run(capsys, "dfm", stl)
+    assert rc == code and "NEXT:" in text
+    assert all(r["fix"] in text for r in rep["rules"] if r["status"] == "fail")
+
+
+def test_14_bad_input_exits_2(capsys, tmp_path):
+    stl = str(pmesh.write_stl(tmp_path / "t.stl", shapes.cube()))
+    for argv in ([str(tmp_path / "no-such.stl")], [stl, "--pull", "w"]):
+        rc, out, err = run(capsys, "dfm", *argv, "--json")
+        assert rc == 2 and set(json.loads(out)) == {"error", "fix", "next"} and "Traceback" not in out + err
+        rc, out, err = run(capsys, "dfm", *argv)
+        assert rc == 2 and err.startswith("ERROR:") and out == ""
+
+
+def test_15_150k_triangles_in_budget():
+    m = Mesh(shapes.terrain_tris(193), name="terrain")
+    t0 = time.perf_counter()
+    _, r = rules(m)
+    elapsed = time.perf_counter() - t0
+    assert len(m.tris) >= 150_000 and r["closed"]["status"] == "pass" and r["undercut"]["status"] != "skip"
+    assert elapsed < BUDGET_S, f"dfm on {len(m.tris)} triangles took {elapsed:.1f} s"
+
+
+def test_16_too_many_triangles_skips_undercut():
+    _, r = rules(Mesh(shapes.terrain_tris(250), name="terrain"))
+    assert r["undercut"]["status"] == "skip" and r["undercut"]["values"]["reason"] == dfm.TOO_BIG
+    assert r["draft"]["status"] in ("pass", "warn", "fail")
