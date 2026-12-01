@@ -2,6 +2,7 @@
 everywhere; the corpus test (10 to 12) runs PrusaSlicer, which CI's slicer job installs, and compares the score
 with slicer_agreement.json. Without a slicer it skips, unless GANTREL_REQUIRE_SLICER=1."""
 
+import functools
 import json
 import os
 import time
@@ -162,10 +163,16 @@ def _prusaslicer(floor: dict) -> list[str]:
     return found
 
 
-def _settings() -> dict:
-    """Built after the version gate, so a machine without the slicer skips before any slicer config is read."""
+@functools.cache
+def _built() -> dict:
+    """Built once, after the version gate, so a machine without the slicer skips before any slicer config is read."""
     return slicing.settings(GENERIC, slicing.material("PLA")) | {
         "support": "on", "support_threshold_deg": 90 - materials.get("PLA").max_overhang_deg}
+
+
+def _settings() -> dict:
+    """A fresh copy per part, so a change made for one part cannot reach the next."""
+    return dict(_built())
 
 
 EMPTY = "The print is empty"   # PrusaSlicer's refusal when no wall is wide enough to extrude
@@ -179,13 +186,15 @@ def _row(found: list[str], tmp_path: Path, name: str, mesh, allow_empty: bool = 
     argv = found + ["--export-gcode"] + slicing.prusa_args(_settings(), GENERIC) + ["--output", str(out), str(stl)]
     code, stdout, stderr = slicing.run_slicer(argv, timeout)
     warn = [ln for ln in (stdout + stderr).splitlines() if "warn" in ln.lower()]
-    assert not warn, f"{name}: PrusaSlicer warned; slicer_agreement.json says it does not: {warn[:3]}"
+    said = f"{name}: PrusaSlicer warned; slicer_agreement.json says it does not: {warn[:3]}"
     if code != 0 and allow_empty and EMPTY in stdout + stderr:
+        assert not warn, said
         print(json.dumps({"model": name, "refused": EMPTY}))
         return {"model": name, "refused": True}
     assert code == 0, f"{name}: PrusaSlicer exit {code}: {(stderr or stdout)[-600:]}"
+    assert not warn, said
     row = {"model": name, "predicted": agree.predict(mesh, GENERIC),
-           "support_mm": round(slicing.gcode_features(out)["support_mm"], 1), "warnings": warn}
+           "support_mm": round(slicing.gcode_features(out)["support_mm"], 1)}
     print(json.dumps(row))
     out.unlink()
     return row
@@ -224,8 +233,9 @@ def test_13_generated_corpus_agrees_with_prusaslicer(tmp_path):
     empty, support = {"agree": 0, "total": 0}, []
     for c, m, r in done:
         if c.family == "thin":
-            st = next(x["status"] for x in risk.report(m, GENERIC, "PLA", supports="off", orient_mode="asis")["rules"]
-                      if x["rule"] == "thin_wall")
+            rules = risk.report(m, GENERIC, "PLA", supports="off", orient_mode="asis")["rules"]
+            st = next((x["status"] for x in rules if x["rule"] == "thin_wall"), None)
+            assert st is not None, f"{c.name}: risk reported no thin_wall rule"
             ok = (st == "fail") == bool(r.get("refused"))
             empty["total"] += 1
             empty["agree"] += ok
