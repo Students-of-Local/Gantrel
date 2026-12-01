@@ -7,7 +7,7 @@ import json
 import sys
 from pathlib import Path
 
-from . import catalog, manifest, pcb, pin
+from . import catalog, devices, manifest, pcb, pin
 
 
 def emit(data: dict) -> None:
@@ -127,6 +127,52 @@ def _cmd_placed(args) -> int:
     return 0 if res["ok"] else 1
 
 
+def _cmd_devices(args) -> int:
+    lib = devices.load()
+    rows = [{"id": i, "name": d["name"], "kind": d["kind"], "manufacturer": d["manufacturer"], "mpn": d["mpn"],
+             "ports": [p["id"] for p in d["ports"]]}
+            for i, d in sorted(lib["devices"].items()) if args.kind in (None, d["kind"])]
+    if args.json:
+        emit({"ok": True, "devices": rows})
+    for r in [] if args.json else rows:
+        print(f"{r['id']:<16} {r['kind']:<8} {r['name']} (ports: {', '.join(r['ports'])})")
+    return 0
+
+
+def _cmd_device(args) -> int:
+    lib = devices.load()
+    d = lib["devices"].get(args.id)
+    if d is None:
+        raise catalog.Refused(f"unknown device {args.id!r}; see gantrel-parts devices")
+    keys = {k for v in d["cite"].values() for k in ([v] if isinstance(v, str) else v)} | {d["datasheet"]}
+    info = {"ok": True, "id": args.id, **d, "sources": {k: lib["sources"][k] for k in sorted(keys)}}
+    if args.json:
+        emit(info)
+        return 0
+    print(f"{args.id}: {d['name']} ({d['kind']}), {d['manufacturer']} {d['mpn']}, chip {d['chip'] or 'not published'}")
+    for p in d["ports"]:
+        pw = p["power"] or {}
+        power = f", {pw['role']} {pw.get('v', pw.get('range'))} V on {pw['signal']}" if pw else ""
+        addr = f", I2C {' '.join(p['i2c_addresses'])}" if p["i2c_addresses"] else ""
+        print(f"  port {p['id']}: {p['connector']}, pinout {p['pinout']}, logic {p['logic_v']} V{power}{addr}")
+    print(f"  data sheet: {lib['sources'][d['datasheet']]}")
+    return 0
+
+
+def _cmd_compat(args) -> int:
+    r = devices.compat(devices.load(), args.a, args.b)
+    if args.json:
+        emit(r)
+    else:
+        print(f"{r['a']} to {r['b']}: {r['result']}" + (f" via {r['via']}" if r["via"] else ""))
+        for w in r["wiring"]:
+            print(f"  {w['a_pin']} {w['a_signal']} -> {w['b_pin']} {w['b_signal']}")
+        for label in ("needs", "reasons", "notes"):
+            for line in r[label]:
+                print(f"  {label[:-1]}: {line}")
+    return 1 if r["result"] == "no" else 0
+
+
 def make_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="gantrel-parts",
@@ -197,6 +243,19 @@ def make_parser() -> argparse.ArgumentParser:
     lp.add_argument("--job", required=True, help="job directory inside the working folder")
     lp.add_argument("--json", action="store_true", help="output JSON (always emitted)")
 
+    dv = sub.add_parser("devices", help="list the device library (boards, sensors, displays, modules)")
+    dv.add_argument("--kind", choices=devices.KINDS, default=None)
+    dv.add_argument("--json", action="store_true")
+
+    de = sub.add_parser("device", help="show one device's ports, voltages, I2C addresses and sources")
+    de.add_argument("id", help="device id from gantrel-parts devices")
+    de.add_argument("--json", action="store_true")
+
+    cp = sub.add_parser("compat", help="say whether two ports connect directly, by cable, by adapter, or not")
+    cp.add_argument("a", help="DEVICE:PORT")
+    cp.add_argument("b", help="DEVICE:PORT")
+    cp.add_argument("--json", action="store_true")
+
     return p
 
 
@@ -212,6 +271,9 @@ def main(argv: list[str] | None = None) -> int:
         "place-pcb": _cmd_place_pcb,
         "unplace": _cmd_unplace,
         "placed": _cmd_placed,
+        "devices": _cmd_devices,
+        "device": _cmd_device,
+        "compat": _cmd_compat,
     }
     try:
         return handlers[args.cmd](args)

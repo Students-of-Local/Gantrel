@@ -1,19 +1,145 @@
-"""Device library: the seed file and its citation checks (SPEC slice 4a cases 1, 13 and 14)."""
+"""Device library: the seed file, the citation checks, and compat (SPEC slice 4a cases 1 to 16)."""
 
 from __future__ import annotations
 
 import copy
+import json
 
 import pytest
 
-from gantrel_parts import catalog, devices
+from gantrel_parts import catalog, cli, devices
 
 SEED = devices.load()
+
+
+def _cite(obj: dict) -> dict:
+    """Cite every fact in a fixture item to the test source."""
+    obj["cite"] = {k: "t" for k, v in obj.items() if k not in devices.NOT_FACTS and v is not None}
+    for p in obj.get("ports", []):
+        obj["cite"] |= {f"ports.{p['id']}.{k}": "t" for k, v in p.items() if k != "id" and v is not None}
+    return obj
+
+
+def _dev(ports: list[dict], kind: str = "module") -> dict:
+    full = [{"logic_v": None, "power": None, "i2c_addresses": None} | p for p in ports]
+    return _cite({"name": "fixture", "kind": kind, "manufacturer": "Test", "mpn": "1", "lcsc": None, "chip": None,
+                  "size_mm": None, "holes": None, "model_id": None, "datasheet": "t", "ports": full})
+
+
+def _conn(gender: str, pins: int) -> dict:
+    return _cite({"name": "fixture", "family": "test", "gender": gender, "pins": pins, "pitch_mm": 2.54,
+                  "parts": [], "rated_a": None, "rated_v": None, "model_id": None})
+
+
+def _straight(n: int) -> list[list[str]]:
+    return [[str(i), str(i)] for i in range(1, n + 1)]
+
+
+def _lib() -> dict:
+    lib = copy.deepcopy(SEED)
+    lib["sources"]["t"] = "https://example.com/t"
+    qt = {"connector": "jst-sh-4-header", "pinout": "qwiic", "logic_v": [3.3, 3.3]}
+    lib["connectors"] |= {"m2": _conn("header", 2), "f2": _conn("housing", 2), "u-h": _conn("header", 3),
+                          "u-s": _conn("housing", 3), "pads-5": _conn("header", 5)}
+    lib["pinouts"] |= {"i2c2": _cite({"pins": {"1": "SDA", "2": "SCL"}}),
+                       "uart": _cite({"pins": {"1": "GND", "2": "TX", "3": "RX"}}),
+                       "usb": _cite({"pins": {"1": "GND", "2": "VBUS", "3": "D+", "4": "D-"}}),
+                       "pads": _cite({"pins": {"1": "GND", "2": "3V3", "3": "SDA", "4": "SCL", "5": "TX"}})}
+    lib["mates"] += [_cite({"a": "m2", "b": "f2", "wires": _straight(2)}),
+                     _cite({"a": "u-h", "b": "u-s", "wires": _straight(3)})]
+    lib["cables"] |= {
+        "cross": _cite({"name": "x", "manufacturer": "Test", "mpn": "2", "lcsc": None, "length_mm": 100,
+                        "ends": ["u-s", "u-s"], "wires": [["1", "1"], ["2", "3"], ["3", "2"]]}),
+        "straight": _cite({"name": "s", "manufacturer": "Test", "mpn": "3", "lcsc": None, "length_mm": 100,
+                           "ends": ["u-s", "u-s"], "wires": _straight(3)})}
+    lib["devices"] |= {
+        "board2": _dev([qt | {"id": "qt", "power": {"signal": "3V3", "role": "source", "v": 3.3}}], "board"),
+        "dm": _dev([{"id": "p", "connector": "m2", "pinout": "i2c2"}]),
+        "df": _dev([{"id": "p", "connector": "f2", "pinout": "i2c2"}]),
+        "five": _dev([qt | {"id": "qt", "logic_v": None, "power": {"signal": "3V3", "role": "sink", "range": [5, 5]}}]),
+        "logic5": _dev([qt | {"id": "qt", "logic_v": [5, 5], "power": {"signal": "3V3", "role": "sink",
+                                                                        "range": [3.3, 5]}}]),
+        "ua": _dev([{"id": "u", "connector": "u-h", "pinout": "uart"}]),
+        "ub": _dev([{"id": "u", "connector": "u-h", "pinout": "uart"}]),
+        "usbdev": _dev([{"id": "usb", "connector": "jst-sh-4-header", "pinout": "usb"}]),
+        "padsdev": _dev([{"id": "p", "connector": "pads-5", "pinout": "pads"}]),
+    }
+    devices.validate(lib)
+    return lib
+
+
+def _signals(r: dict) -> list[tuple[str, str]]:
+    return [(w["a_signal"], w["b_signal"]) for w in r["wiring"]]
 
 
 def test_01_seed_loads():
     assert sorted(SEED["devices"]) == ["adafruit-4440", "adafruit-4885", "adafruit-4900"]
     assert list(SEED["cables"]) == ["adafruit-4210"] and len(SEED["mates"]) == 1
+
+
+def test_02_qt_py_to_sht40_by_cable():
+    r = devices.compat(SEED, "adafruit-4900:qt", "adafruit-4885:qt1")
+    assert (r["result"], r["via"], r["needs"], r["reasons"]) == ("cable", "adafruit-4210", [], [])
+    assert _signals(r) == [("GND", "GND"), ("3V3", "3V3"), ("SDA", "SDA"), ("SCL", "SCL")]
+
+
+def test_03_two_sinks_chain_with_a_note():
+    r = devices.compat(SEED, "adafruit-4885:qt1", "adafruit-4440:qt1")
+    assert r["result"] == "cable"
+    assert r["notes"] == ["neither port supplies 3V3; the bus needs a source"]
+
+
+def test_04_two_sources_do_not_connect():
+    r = devices.compat(_lib(), "adafruit-4900:qt", "board2:qt")
+    assert r["result"] == "no" and "two sources joined on 3V3" in r["reasons"][0]
+
+
+def test_05_one_device_is_refused():
+    with pytest.raises(catalog.Refused, match="both ports are on adafruit-4885"):
+        devices.compat(SEED, "adafruit-4885:qt1", "adafruit-4885:qt2")
+
+
+def test_06_headers_that_mate_are_direct():
+    r = devices.compat(_lib(), "dm:p", "df:p")
+    assert (r["result"], r["via"]) == ("direct", "mate")
+
+
+def test_07_source_outside_the_sink_range():
+    r = devices.compat(_lib(), "adafruit-4900:qt", "five:qt")
+    assert r["result"] == "no" and r["reasons"] == ["3.3 V on 3V3 is outside the sink's 5 to 5 V"]
+
+
+def test_08_logic_mismatch_needs_a_level_shifter():
+    r = devices.compat(_lib(), "adafruit-4900:qt", "logic5:qt")
+    assert (r["result"], r["via"], r["needs"]) == ("adapter", "adafruit-4210", ["level shifter"])
+
+
+def test_09_crossed_cable_joins_uart():
+    r = devices.compat(_lib(), "ua:u", "ub:u")
+    assert (r["result"], r["via"]) == ("cable", "cross")
+    assert _signals(r) == [("GND", "GND"), ("TX", "RX"), ("RX", "TX")]
+
+
+def test_10_straight_cable_only_needs_wiring():
+    lib = _lib()
+    del lib["cables"]["cross"]
+    r = devices.compat(lib, "ua:u", "ub:u")
+    assert (r["result"], r["needs"]) == ("adapter", ["wiring"])
+    assert r["reasons"] == ["straight: pin 2 TX meets pin 2 TX; pin 3 RX meets pin 3 RX"]
+    assert _signals(r) == [("GND", "GND"), ("TX", "RX"), ("RX", "TX")]
+
+
+def test_11_i2c_against_usb_is_no():
+    r = devices.compat(_lib(), "adafruit-4885:qt1", "usbdev:usb")
+    assert r["result"] == "no"
+    assert r["reasons"][-1] == "no data signal on one port matches the other"
+
+
+def test_12_pads_pair_by_signal():
+    r = devices.compat(_lib(), "adafruit-4885:qt1", "padsdev:p")
+    assert (r["result"], r["needs"]) == ("adapter", ["wiring"])
+    assert r["reasons"] == ["no mate or cable listed joins jst-sh-4-header and pads-5"]
+    assert _signals(r) == [("GND", "GND"), ("3V3", "3V3"), ("SDA", "SDA"), ("SCL", "SCL")]
 
 
 def _break(fn):
@@ -96,3 +222,21 @@ def test_14_model_ids_exist_in_the_catalog():
     except catalog.PartsError:
         pytest.skip("kicad-3d catalog not cached")
     assert set(ids) <= known
+
+def test_15_cli_exit_codes(capsys):
+    assert cli.main(["compat", "adafruit-4900:qt", "adafruit-4885:qt1", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["result"] == "cable"
+    assert cli.main(["compat", "adafruit-4885:qt1", "adafruit-4885:qt2"]) == 2
+    assert cli.main(["compat", "nope:qt", "adafruit-4885:qt1", "--json"]) == 2
+    assert "unknown device" in json.loads(capsys.readouterr().out.splitlines()[-1])["error"]
+
+
+def test_15_cli_no_exits_1(monkeypatch, capsys):
+    monkeypatch.setattr(devices, "load", lambda path=None: _lib())
+    assert cli.main(["compat", "adafruit-4900:qt", "board2:qt"]) == 1
+    assert "two sources" in capsys.readouterr().out
+
+
+def test_16_devices_by_kind(capsys):
+    assert cli.main(["devices", "--kind", "sensor", "--json"]) == 0
+    assert [d["id"] for d in json.loads(capsys.readouterr().out)["devices"]] == ["adafruit-4885"]

@@ -1,4 +1,4 @@
-"""Device library: boards, sensors and connectors, and which plugs mate.
+"""Device library: boards, sensors and connectors, which plugs mate, and whether two ports connect.
 
 The data is `data/devices.json` (its `_about` says how it is written). Every fact names the page it came
 from; a value no primary page publishes is null. Pure standard library, no network.
@@ -218,3 +218,130 @@ def _device(lib: dict, item: str, d: dict) -> None:
         # Every port field but its id is a fact, so a new or misspelled field needs a cite too.
         facts |= {f"{f}.{k}": v for k, v in p.items() if k != "id"}
     _cites(item, d, facts, lib["sources"])
+
+
+# ---------------------------------------------------------------- compat
+
+
+def _pinkey(p: str) -> tuple[int, str]:
+    return (int(p), "") if p.isdigit() else (1 << 30, p)
+
+
+def _agree(x: str, y: str) -> bool:
+    """Two joined pins agree: the same signal, a TX on an RX, or either one not connected."""
+    if "NC" in (x, y):
+        return True
+    if {x, y} <= {"TX", "RX"}:
+        return x != y
+    return x == y
+
+
+def _port(lib: dict, ref: str) -> tuple[str, dict]:
+    dev, sep, pid = ref.partition(":")
+    if not sep:
+        raise Refused(f"{ref!r}: write DEVICE:PORT")
+    d = lib["devices"].get(dev)
+    if d is None:
+        raise Refused(f"unknown device {dev!r}; see gantrel-parts devices")
+    for p in d["ports"]:
+        if p["id"] == pid:
+            return dev, p
+    raise Refused(f"{dev} has no port {pid!r}; its ports: {', '.join(p['id'] for p in d['ports'])}")
+
+
+def _mate(lib: dict, x: str, y: str) -> dict | None:
+    """Connector x's pins to connector y's when the two plug together, else None."""
+    for m in lib["mates"]:
+        if (m["a"], m["b"]) == (x, y):
+            return {a: b for a, b in m["wires"]}
+        if (m["b"], m["a"]) == (x, y):
+            return {b: a for a, b in m["wires"]}
+    return None
+
+
+def _paths(lib: dict, ca: str, cb: str) -> list[tuple[str, dict]]:
+    """(via, a pin -> b pin): the direct mate first, then each cable by id that fits both ends."""
+    out = []
+    m = _mate(lib, ca, cb)
+    if m is not None:
+        out.append(("mate", m))
+    for cid in sorted(lib["cables"]):
+        c = lib["cables"][cid]
+        fwd = {a: b for a, b in c["wires"]}
+        back = {b: a for a, b in fwd.items()}
+        for e0, e1, w in ((c["ends"][0], c["ends"][1], fwd), (c["ends"][1], c["ends"][0], back)):
+            ma, mb = _mate(lib, ca, e0), _mate(lib, e1, cb)
+            if ma is not None and mb is not None:
+                out.append((cid, {pa: mb[w[x]] for pa, x in ma.items() if x in w and w[x] in mb}))
+                break
+    return out
+
+
+def _power(pa: dict | None, pb: dict | None) -> tuple[str | None, str | None]:
+    """(why the supplies clash, a note) for two ports' power pins of the same signal."""
+    if not pa or not pb or pa["signal"] != pb["signal"]:
+        return None, None
+    sig = pa["signal"]
+    if pa["role"] == pb["role"] == "source":
+        return f"both ports supply {sig}: two sources joined on {sig}", None
+    if pa["role"] == pb["role"] == "sink":
+        return None, f"neither port supplies {sig}; the bus needs a source"
+    src, snk = (pa, pb) if pa["role"] == "source" else (pb, pa)
+    lo, hi = snk["range"]
+    if not lo <= src["v"] <= hi:
+        return f"{src['v']:g} V on {sig} is outside the sink's {lo:g} to {hi:g} V", None
+    return None, None
+
+
+def _by_name(sa: dict, sb: dict) -> list[dict] | None:
+    """Pins paired by signal name, when every data signal on one side has a match on the other."""
+    da = {s for s in sa.values() if s not in POWER | {"GND", "NC"}}
+    db = {s for s in sb.values() if s not in POWER | {"GND", "NC"}}
+    small, big = (da, db) if len(da) <= len(db) else (db, da)
+    if not small or not all(any(_agree(s, t) and "NC" not in (s, t) for t in big) for s in small):
+        return None
+    rows = []
+    for p in sorted(sa, key=_pinkey):
+        q = next((q for q in sorted(sb, key=_pinkey) if "NC" not in (sa[p], sb[q]) and _agree(sa[p], sb[q])), None)
+        if q is not None:
+            rows.append({"a_pin": p, "a_signal": sa[p], "b_pin": q, "b_signal": sb[q]})
+    return rows
+
+
+def compat(lib: dict, a: str, b: str) -> dict:
+    """Whether port `a` ("device:port") connects to port `b`: direct, cable, adapter or no, and why."""
+    da, pa = _port(lib, a)
+    db, pb = _port(lib, b)
+    if da == db:
+        raise Refused(f"both ports are on {da}; compat joins two devices")
+    sa, sb = lib["pinouts"][pa["pinout"]]["pins"], lib["pinouts"][pb["pinout"]]["pins"]
+    clash, note = _power(pa.get("power"), pb.get("power"))
+    out: dict = {"a": a, "b": b, "result": "no", "via": None, "wiring": [], "needs": [], "reasons": [],
+                 "notes": [note] if note else []}
+    if clash:
+        out["reasons"].append(clash)
+        return out
+    paths = _paths(lib, pa["connector"], pb["connector"])
+    for via, m in paths:
+        rows = [{"a_pin": p, "a_signal": sa[p], "b_pin": m[p], "b_signal": sb[m[p]]} for p in sorted(m, key=_pinkey)]
+        bad = [r for r in rows if not _agree(r["a_signal"], r["b_signal"])]
+        if bad:
+            out["reasons"].append(f"{via}: " + "; ".join(
+                f"pin {r['a_pin']} {r['a_signal']} meets pin {r['b_pin']} {r['b_signal']}" for r in bad))
+            continue
+        out.update(result="direct" if via == "mate" else "cable", via=via, wiring=rows)
+        break
+    else:
+        if not paths:
+            out["reasons"].append(f"no mate or cable listed joins {pa['connector']} and {pb['connector']}")
+        rows = _by_name(sa, sb)
+        if rows is None:
+            out["reasons"].append("no data signal on one port matches the other")
+            return out
+        out.update(result="adapter", wiring=rows, needs=["wiring"])
+    la, lb = pa.get("logic_v"), pb.get("logic_v")
+    if la and lb and max(la[0], lb[0]) > min(la[1], lb[1]):
+        out["result"] = "adapter"
+        out["needs"] = sorted(set(out["needs"]) | {"level shifter"})
+        out["reasons"].append(f"logic {la[0]:g} to {la[1]:g} V and {lb[0]:g} to {lb[1]:g} V do not overlap")
+    return out
