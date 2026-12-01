@@ -103,9 +103,11 @@ def _write_all(texts: dict[Path, str]) -> None:
     tmps: dict[Path, str] = {}
     try:
         for path, text in texts.items():
-            tmps[path] = str(path.parent / f".{path.name}.{secrets.token_hex(8)}")
+            tmp = str(path.parent / f".{path.name}.{secrets.token_hex(8)}")
             # 0666 like a plain open(): the kernel applies the umask, and the person may share this folder.
-            fd = os.open(tmps[path], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+            # O_BINARY (Windows only) keeps "\n" line ends as written.
+            fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0), 0o666)
+            tmps[path] = tmp   # only once this call made it, so cleanup never deletes another export's file
             with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
                 f.write(text)
         done: list[str] = []

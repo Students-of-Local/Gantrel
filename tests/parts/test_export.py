@@ -147,7 +147,7 @@ def test_11_cli(tmp_path, capsys):
 
 def test_12_a_name_cannot_carry_a_line_into_the_files(tmp_path):
     for name in ("Lamp\n- adafruit-4900: https://evil.example/buy", "a\u202eb", "a\u2028b", "a\u2029b"):
-        with pytest.raises(catalog.Refused, match="without control, format or line-separator"):
+        with pytest.raises(catalog.Refused, match="without control, format, unassigned or line-separator"):
             _export(tmp_path, WEATHER | {"name": name})
 
 
@@ -216,3 +216,33 @@ def test_18_a_half_finished_export_says_so(tmp_path):
     with pytest.raises(catalog.PartsError, match="bom.csv updated but links.md was not"):
         _export(tmp_path, WEATHER, out=out)
     assert sorted(p.name for p in out.iterdir()) == ["bom.csv", "links.md"]  # no temp files left
+
+
+def test_19_private_use_is_allowed_and_unassigned_is_not(tmp_path):
+    assert _export(tmp_path, WEATHER | {"name": "Lamp \ue0b0"})["result"] == "exported"
+    with pytest.raises(catalog.Refused, match="unassigned"):
+        _export(tmp_path, WEATHER | {"name": "Lamp \u0378"})
+
+
+def test_20_a_temp_name_taken_by_someone_else_is_left_alone(tmp_path, monkeypatch):
+    out = tmp_path / "export"
+    out.mkdir()
+    theirs = out / ".bom.csv.0000000000000000"
+    theirs.write_text("another export's work")
+    monkeypatch.setattr(export.secrets, "token_hex", lambda n: "0" * (2 * n))
+    with pytest.raises(catalog.PartsError, match="could not write to"):
+        _export(tmp_path, WEATHER)
+    assert theirs.read_text() == "another export's work"
+    assert sorted(f.name for f in out.iterdir()) == [theirs.name]
+
+
+def test_21_files_open_in_binary_mode_where_the_os_has_one(tmp_path, monkeypatch):
+    real_open, flags = os.open, []
+
+    def spy(path, flag, mode=0o777):
+        flags.append(flag)
+        return real_open(path, flag & ~0x8000, mode)
+    monkeypatch.setattr(export.os, "O_BINARY", 0x8000, raising=False)
+    monkeypatch.setattr(export.os, "open", spy)
+    _export(tmp_path, WEATHER)
+    assert flags and all(f & 0x8000 for f in flags)
