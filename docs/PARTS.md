@@ -134,8 +134,12 @@ the product file) and leaves everything else in that folder alone:
 When the product names an enclosure, export also runs the molding check on it (see Molding check in
 [PRINTERS.md](PRINTERS.md#molding-check)), trying the `x`, `y` and `z` pulls and keeping the best. It reads
 an `.stl` or `.3mf` enclosure as it is. For a SolidCraft `design.json` it reads `build/part.stl` beside
-it, the file `gantrel-solid build` writes, but only when `build/design.json` holds what build keeps of
-that design (its commands and sources); otherwise it asks you to rebuild. A file of another kind, a
+it, the file `gantrel-solid build --job <the design's folder>` writes (with `--design <the design>`
+when it is not named `design.json`; a design built into another job folder is not found), but only when
+`build/design.json` holds what build keeps of that design (its commands and sources); otherwise it asks
+you to rebuild. The note gives the exact command to run in the product folder, with links resolved and
+paths quoted for a shell. Export reads each of these files folder by folder from the product folder,
+following no link, and reads regular files only, up to 1 MB for a design. A file of another kind, a
 design build would refuse, a part not built yet, or a build file that links outside the product folder
 gets a note or a warning instead. `--json` adds `dfm`: the file
 checked, the verdict, the pull and each rule. A failing rule is a warning and a rule that warns is a

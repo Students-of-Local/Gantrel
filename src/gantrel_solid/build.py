@@ -27,6 +27,7 @@ PARTS = ("part.step", "part.stl", "part.3mf")
 OUT = "build"              # the job's output folder
 PART = "part.stl"          # the mesh in it that print and molding checks read
 STAMP = "design.json"      # the design build ran, as stamp() writes it
+DESIGN = "design.json"     # the design build reads from the job folder when --design names no other
 # Only commands that model the open design; SolidCraft's file, document, app and plugin commands are refused.
 MODELING = ("sketch.", "solid.", "construct.", "face.", "surface.", "body.", "parameters.change", "material.",
             "appearance.", "plastic.")
@@ -59,9 +60,14 @@ def job_dir(arg: str) -> Path:
 
 def read_design(path: Path) -> dict:
     try:
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_bytes())   # from bytes, as product export reads it, so both agree
     except (OSError, ValueError) as e:
         raise Refused(f"cannot read the design {path}: {e}") from None
+    return parse_design(data)
+
+
+def parse_design(data: object) -> dict:
+    """The design as build runs it, from its parsed JSON: the commands, and the sources when they are a list."""
     cmds = data.get("commands") if isinstance(data, dict) else data
     if not isinstance(cmds, list) or not cmds:
         raise Refused('the design must be {"commands": [{"command": ..., "params": {...}}, ...]}')
@@ -154,7 +160,7 @@ def build(args) -> int:
         job = job_dir(args.job)
         out = job / OUT
         try:
-            design = read_design(Path(args.design) if args.design else job / "design.json")
+            design = read_design(Path(args.design) if args.design else job / DESIGN)
         finally:
             clear(out)
         exe = find()

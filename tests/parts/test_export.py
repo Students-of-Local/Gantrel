@@ -292,17 +292,19 @@ def _3mf(path, tris):
     return path
 
 
-def _design(folder, built=True, stamp="build", design=DESIGN):
-    """case/design.json, and when built, case/build/part.stl (the drafted tray) and the stamp: by default the one
-    gantrel-solid build's own code writes for this design, else the given design's, or none."""
-    (folder / "case").mkdir(parents=True)
-    (folder / "case" / "design.json").write_text(json.dumps(design), encoding="utf-8")
+def _design(folder, built=True, stamp="build", design=DESIGN, at="case/design.json"):
+    """The design at `at` (case/design.json), and when built, build/part.stl beside it (the drafted tray) and the
+    stamp: by default the one gantrel-solid build's own code writes for this design, else the given design's, or
+    none."""
+    path = folder / at
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(design), encoding="utf-8")
     if built:
-        _stl(folder / "case" / solid.OUT / solid.PART, _tray().tris)
+        _stl(path.parent / solid.OUT / solid.PART, _tray().tris)
         if stamp == "build":
-            stamp = solid.read_design(folder / "case" / "design.json")
+            stamp = solid.read_design(path)
         if stamp is not None:
-            (folder / "case" / solid.OUT / solid.STAMP).write_text(solid.stamp(stamp), encoding="utf-8")
+            (path.parent / solid.OUT / solid.STAMP).write_text(solid.stamp(stamp), encoding="utf-8")
 
 
 def _molding(r):
@@ -369,31 +371,34 @@ def test_25d_a_design_build_would_refuse_is_a_note(tmp_path):
     assert r["result"] == "exported" and r["dfm"] is None
     assert [f["level"] for f in _molding(r)] == ["note"]
     assert _molding(r)[0]["text"].startswith("molding: case/design.json is not a design gantrel-solid can build (")
+    assert str(tmp_path) not in _molding(r)[0]["text"]   # paths stay relative to the product folder
 
 
 def test_26_an_unbuilt_design_is_a_note(tmp_path):
     _design(tmp_path, built=False)
     r = _export(tmp_path, WEATHER | {"enclosure": "case/design.json"})
     assert r["result"] == "exported" and r["dfm"] is None
-    assert _molding(r) == [{"level": "note", "bus": None, "text": "molding: build the enclosure with gantrel-solid "
-                                                                  "build to check it for molding"}]
+    assert _molding(r) == [{"level": "note", "bus": None, "text": f"molding: build the enclosure with {BUILD} to "
+                                                                  "check it for molding"}]
 
 
+BUILD = "gantrel-solid build --job case (in the product folder)"
 STALE = ("molding: case/build/part.stl was built from a different design than case/design.json; rebuild it with "
-         "gantrel-solid build to check the current one")
+         f"{BUILD} to check the current one")
 
 
 def test_27_a_part_built_from_another_design_is_not_checked(tmp_path, monkeypatch):
     _design(tmp_path, stamp={"commands": [{"command": "solid.box", "params": {"w": 61}}]})
     calls = []
     monkeypatch.setattr(pmesh, "load", lambda p: calls.append(p))
+    monkeypatch.setattr(pmesh, "read_stl", lambda b: calls.append(b))
     r = _export(tmp_path, WEATHER | {"enclosure": "case/design.json"})
     assert r["dfm"] is None and calls == []
     assert _molding(r) == [{"level": "warn", "bus": None, "text": STALE}]
 
 
 MISSING = ("molding: case/build/design.json is missing or unreadable, so case/build/part.stl cannot be matched to "
-           "case/design.json; rebuild it with gantrel-solid build to check it")
+           f"case/design.json; rebuild it with {BUILD} to check it")
 
 
 def test_28_a_part_with_no_design_beside_it_is_not_checked(tmp_path):
@@ -458,6 +463,7 @@ def test_31_a_link_out_of_the_product_folder_is_never_opened(tmp_path, monkeypat
     part.symlink_to(outside)
     calls = []
     monkeypatch.setattr(pmesh, "load", lambda p: calls.append(p))
+    monkeypatch.setattr(pmesh, "read_stl", lambda b: calls.append(b))
     r = export.export(_write(home, WEATHER | {"enclosure": "case/design.json"}), SEED)
     assert r["result"] == "exported" and r["dfm"] is None and calls == []
     assert _molding(r) == [{"level": "warn", "bus": None,
@@ -483,6 +489,7 @@ def test_33_a_failing_product_is_not_checked(tmp_path, monkeypatch):
     _stl(tmp_path / "case.stl", _box_tray().tris)
     calls = []
     monkeypatch.setattr(pmesh, "load", lambda p: calls.append(p))
+    monkeypatch.setattr(pmesh, "read_stl", lambda b: calls.append(b))
     r = _export(tmp_path, _prod({"mcu": "adafruit-4900", "a": "adafruit-4885", "b": "adafruit-4885"},
                                 [("mcu:qt", "a:qt1"), ("a:qt2", "b:qt1")], enclosure="case.stl"))
     assert r["result"] == "fail" and r["dfm"] is None and r["files"] == [] and calls == []
@@ -542,3 +549,110 @@ def test_39_auto_finds_a_case_that_opens_along_x(tmp_path):
     r = _export(tmp_path, WEATHER | {"enclosure": "case.stl"})
     assert r["dfm"]["pull"] == "x"
     assert _rule(r, "draft")["status"] == "pass" and _rule(r, "undercut")["status"] == "pass"
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes here")
+def test_40_a_stamp_that_is_a_pipe_does_not_hang_the_export(tmp_path):
+    _design(tmp_path, stamp=None)
+    os.mkfifo(tmp_path / "case" / "build" / "design.json")
+    import threading
+    done = []
+    t = threading.Thread(target=lambda: done.append(_export(tmp_path, WEATHER | {"enclosure": "case/design.json"})),
+                         daemon=True)   # a blocked open would hold the thread, not the test run
+    t.start()
+    t.join(30)
+    assert done, "export blocked on the pipe"
+    r = done[0]
+    assert r["result"] == "exported" and r["dfm"] is None
+    assert _molding(r) == [{"level": "warn", "bus": None, "text": MISSING}]
+
+
+def test_41_design_files_over_a_megabyte_are_not_read(tmp_path):
+    big = {"commands": DESIGN["commands"], "pad": "x" * export.DESIGN_MAX}
+    _design(tmp_path, stamp=big)
+    r = _export(tmp_path, WEATHER | {"enclosure": "case/design.json"})
+    assert _molding(r) == [{"level": "warn", "bus": None, "text": MISSING}]
+    (tmp_path / "case" / "design.json").write_text(json.dumps(big), encoding="utf-8")
+    r = _export(tmp_path, WEATHER | {"enclosure": "case/design.json"})
+    assert r["result"] == "exported" and r["dfm"] is None
+    assert _molding(r) == [{"level": "warn", "bus": None, "text": "molding: could not read case/design.json: "
+                                                                  "design.json is over 1 MB"}]
+
+
+def test_42_parts_commands_load_no_molding_code():
+    import subprocess
+    code = ("import sys; from gantrel_parts import cli; "
+            "print(any(m.startswith('gantrel_solid') or m in ('gantrel_printer.plan.dfm', 'gantrel_printer.plan.mesh') "
+            "for m in sys.modules))")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True, timeout=60).stdout
+    assert out.strip() == "False"
+
+
+@pytest.mark.parametrize("at, hint", [
+    ("case/enclosure.json", "gantrel-solid build --job case --design case/enclosure.json (in the product folder)"),
+    ("enclosure.json", "gantrel-solid build --job . --design enclosure.json (in the product folder)"),
+    ("my case/design.json", "gantrel-solid build --job 'my case' (in the product folder)"),
+    ("x;rm -rf ~/design.json", "gantrel-solid build --job 'x;rm -rf ~' (in the product folder)"),
+])
+def test_43_the_build_hint_names_the_design_and_quotes_paths(tmp_path, at, hint):
+    """#84 review r1 F1 and F6: build reads <job>/design.json unless --design names another, and a pasted
+    command must not split or run a folder name."""
+    _design(tmp_path, built=False, at=at)
+    r = _export(tmp_path, WEATHER | {"enclosure": at})
+    assert _molding(r) == [{"level": "note", "bus": None, "text": f"molding: build the enclosure with {hint} to "
+                                                                  "check it for molding"}]
+    _design(tmp_path, at=at)   # built where the hint builds it: checked
+    source = (Path(at).parent / solid.OUT / solid.PART).as_posix()
+    assert _export(tmp_path, WEATHER | {"enclosure": at})["dfm"]["source"] == source
+
+
+def test_44_links_inside_the_folder_are_followed_once_and_named_resolved(tmp_path):
+    """#84 review r1 F2 and F7: a design that links to another file, in a folder that links to another folder,
+    both inside the product folder, is read, and the hint names the real folder, as build refuses links."""
+    _design(tmp_path, at="real/v2.json")
+    (tmp_path / "case").symlink_to(tmp_path / "real", target_is_directory=True)
+    (tmp_path / "real" / "design.json").symlink_to(tmp_path / "real" / "v2.json")
+    r = _export(tmp_path, WEATHER | {"enclosure": "case/design.json"})
+    assert r["dfm"] is not None and r["dfm"]["source"] == "case/build/part.stl"
+    (tmp_path / "real" / "build" / solid.STAMP).unlink()
+    r = _export(tmp_path, WEATHER | {"enclosure": "case/design.json"})
+    assert _molding(r)[0]["text"].endswith("rebuild it with gantrel-solid build --job real --design real/v2.json "
+                                           "(in the product folder) to check it")
+
+
+def test_45_a_link_swapped_in_after_the_check_is_not_followed(tmp_path, monkeypatch):
+    """#84 review r1 F3: case/build becomes a link to a folder outside after the containment check, which
+    a realpath that does not resolve links stands in for here. The read walks folder by folder and stops."""
+    outside = tmp_path / "outside"
+    _design(outside / "x")
+    _design(tmp_path / "p", built=False)
+    (tmp_path / "p" / "case" / "build").symlink_to(outside / "x" / "case" / "build", target_is_directory=True)
+    monkeypatch.setattr(export.os.path, "realpath", os.path.abspath)
+    r = _export(tmp_path / "p", WEATHER | {"enclosure": "case/design.json"})
+    assert r["dfm"] is None
+    assert _molding(r) == [{"level": "warn", "bus": None, "text": MISSING}]
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="no named pipes here")
+def test_46_a_pipe_holding_the_right_stamp_is_still_not_read(tmp_path):
+    """#84 review r1 F4: a pipe whose writer already put the matching stamp in it reads as that stamp, so only
+    the regular-file test refuses it."""
+    _design(tmp_path, stamp=None)
+    fifo = tmp_path / "case" / "build" / solid.STAMP
+    os.mkfifo(fifo)
+    fd = os.open(fifo, os.O_RDWR | os.O_NONBLOCK)   # opens at once, and holds the data for the next reader
+    try:
+        os.write(fd, solid.stamp(solid.read_design(tmp_path / "case" / "design.json")).encode())
+        r = _export(tmp_path, WEATHER | {"enclosure": "case/design.json"})
+    finally:
+        os.close(fd)
+    assert r["dfm"] is None and _molding(r) == [{"level": "warn", "bus": None, "text": MISSING}]
+
+
+def test_47_build_and_export_read_a_design_with_a_bom_alike(tmp_path):
+    """#84 review r1 F8: both parse the design from bytes, so a UTF-8 byte order mark reads the same in each."""
+    _design(tmp_path)
+    path = tmp_path / "case" / "design.json"
+    path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes())
+    assert solid.read_design(path) == solid.parse_design(DESIGN)
+    assert _export(tmp_path, WEATHER | {"enclosure": "case/design.json"})["dfm"] is not None
