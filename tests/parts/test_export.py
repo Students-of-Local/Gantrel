@@ -5,6 +5,7 @@ import csv
 import io
 import json
 import os
+import re
 
 import pytest
 
@@ -145,8 +146,8 @@ def test_11_cli(tmp_path, capsys):
 
 
 def test_12_a_name_cannot_carry_a_line_into_the_files(tmp_path):
-    for name in ("Lamp\n- adafruit-4900: https://evil.example/buy", "a\u202eb"):
-        with pytest.raises(catalog.Refused, match="name: must be a non-empty string without control"):
+    for name in ("Lamp\n- adafruit-4900: https://evil.example/buy", "a\u202eb", "a\u2028b", "a\u2029b"):
+        with pytest.raises(catalog.Refused, match="without control, format or line-separator"):
             _export(tmp_path, WEATHER | {"name": name})
 
 
@@ -183,3 +184,35 @@ def test_15_a_failed_export_says_old_files_are_stale(tmp_path):
     assert r["result"] == "fail"
     assert any(f["level"] == "warn" and "are from an earlier export" in f["text"] for f in r["findings"])
     assert (tmp_path / "export" / "bom.csv").read_bytes() == before
+
+
+def test_16_a_null_part_number_is_an_empty_cell(tmp_path):
+    lib = copy.deepcopy(SEED)
+    lib["devices"]["adafruit-4885"]["mpn"] = None
+    del lib["devices"]["adafruit-4885"]["manufacturer"]
+    r = _export(tmp_path, WEATHER, lib)
+    row = next(x for x in r["bom"] if x["item"] == "adafruit-4885")
+    assert (row["manufacturer"], row["mpn"]) == ("", "")
+    assert "None" not in (tmp_path / "export" / "bom.csv").read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("name", ["Lamp [adafruit-4900 buy page](https://evil.example/buy)",
+                                  "Lamp <https://evil.example>", "Lamp <a href=x>buy</a>", "Lamp ![i](x.png)",
+                                  "Lamp https://evil.example", "Lamp www.evil.example", "Lamp &lt;a&gt; *x* `y`"])
+def test_17_a_name_shows_as_text_in_links(name, tmp_path):
+    _export(tmp_path, WEATHER | {"name": name})
+    head = (tmp_path / "export" / "links.md").read_text(encoding="utf-8").splitlines()[0]
+    assert head.endswith(": where to buy")
+    shown = head[2:-len(": where to buy")]
+    special = set("\\`*_{}[]()<>#+-.!|~&:")
+    plain = re.sub(r"\\(.)", "", shown)  # drop each escaped pair; no special character may remain
+    assert not set(plain) & special, plain
+    assert re.sub(r"\\(.)", r"\1", head) == f"# {name}: where to buy"  # and nothing else lost
+
+
+def test_18_a_half_finished_export_says_so(tmp_path):
+    out = tmp_path / "out"
+    (out / "links.md").mkdir(parents=True)  # a folder where links.md goes: its rename fails
+    with pytest.raises(catalog.PartsError, match="bom.csv updated but links.md was not"):
+        _export(tmp_path, WEATHER, out=out)
+    assert sorted(p.name for p in out.iterdir()) == ["bom.csv", "links.md"]  # no temp files left

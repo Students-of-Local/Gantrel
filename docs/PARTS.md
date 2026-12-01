@@ -93,7 +93,8 @@ A `product.json` names the boards in a product and how they plug together:
 }
 ```
 
-`devices` maps your own names to library ids, so a product can hold two of one board. `i2c` (optional)
+`name` can't hold control, format or line-separator characters. `devices` maps your own names to
+library ids, so a product can hold two of one board. `i2c` (optional)
 pins an address; `enclosure` (optional) is a path next to the product file (its real folder,
 after links).
 
@@ -123,9 +124,10 @@ the product file) and leaves everything else in that folder alone:
 
 - `bom.csv`: one line per device (with how many and which instances), per cable (with the connections it
   makes), per part still to find (such as a level shifter), and the enclosure. Columns:
-  `line, qty, kind, item, name, manufacturer, mpn, lcsc, refs, source`. Every value comes from the library,
-  and a cell that a spreadsheet would run as a formula is written as text.
-- `links.md`: where to buy each part, under the product's name (which can't hold control characters): the product page the library cites, and the LCSC page when the part
+  `line, qty, kind, item, name, manufacturer, mpn, lcsc, refs, source`. Every part value comes from the
+  library, a value the library leaves null is an empty cell, the enclosure line names the product's own
+  file, and a cell that a spreadsheet would run as a formula is written as text.
+- `links.md`: where to buy each part, under the product's name with Markdown escaped: the product page the library cites, and the LCSC page when the part
   has an LCSC number. A part with neither is a note.
 
 Gantrel never orders, quotes or pays for anything: the person opens the links.

@@ -45,14 +45,20 @@ def load(path: str | Path, lib: dict) -> dict:
     return prod
 
 
+def _plain(s: str) -> bool:
+    """No control, format or line-separator characters: text that lands in exported files."""
+    return not any(unicodedata.category(ch)[0] == "C" or unicodedata.category(ch) in ("Zl", "Zp") for ch in s)
+
+
 def validate(prod: Any, lib: dict) -> None:
     if not isinstance(prod, dict):
         raise Refused("product: must be a JSON object")
     if set(prod) - KEYS:
         raise Refused(f"product: unknown keys {sorted(set(prod) - KEYS)}; allowed: {sorted(KEYS)}")
     if not (isinstance(prod.get("name"), str) and prod["name"]) \
-            or any(unicodedata.category(ch)[0] == "C" for ch in prod["name"]):  # it lands in exported files
-        raise Refused("product: name: must be a non-empty string without control characters")
+            or not _plain(prod["name"]):
+        raise Refused("product: name: must be a non-empty string without control, format or line-separator "
+                      "characters")
     devs = prod.get("devices")
     if not (isinstance(devs, dict) and devs):
         raise Refused("product: devices: must map instance names to device ids")
@@ -83,7 +89,7 @@ def validate(prod: Any, lib: dict) -> None:
     if enc is not None:
         if not (isinstance(enc, str) and enc) or Path(enc).is_absolute() or enc.startswith(("/", "\\")) \
                 or ".." in PurePosixPath(enc.replace("\\", "/")).parts \
-                or any(unicodedata.category(ch)[0] == "C" for ch in enc):  # control and format characters
+                or not _plain(enc):
             raise Refused("product: enclosure: must be a path relative to the product file, without .. or "
                           "control characters")
 
