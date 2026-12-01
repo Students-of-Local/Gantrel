@@ -164,10 +164,15 @@ def _prusaslicer(floor: dict) -> list[str]:
 
 
 @functools.cache
-def _settings() -> dict:
+def _built() -> dict:
     """Built once, after the version gate, so a machine without the slicer skips before any slicer config is read."""
     return slicing.settings(GENERIC, slicing.material("PLA")) | {
         "support": "on", "support_threshold_deg": 90 - materials.get("PLA").max_overhang_deg}
+
+
+def _settings() -> dict:
+    """A fresh copy per part, so a change made for one part cannot reach the next."""
+    return dict(_built())
 
 
 EMPTY = "The print is empty"   # PrusaSlicer's refusal when no wall is wide enough to extrude
