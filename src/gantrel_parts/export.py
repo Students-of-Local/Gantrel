@@ -110,10 +110,14 @@ def _finding(level: str, text: str) -> dict:
     return {"level": level, "bus": None, "text": f"molding: {text}"}
 
 
+class TooBig(OSError):
+    """A file over the size it may have."""
+
+
 def _read_under(root: Path, rel: Path, limit: int, read_in) -> bytes:
     """A regular file's bytes, at `rel` under the real folder `root`, reached one folder at a time with no link
-    followed at any step and no wait on a pipe, through build's own read_in. OSError when a step is a link, the
-    file is not a regular one, or it is over `limit` bytes."""
+    followed at any step and no wait on a pipe, through build's own read_in. OSError when a step is a link or the
+    file is not a regular one; TooBig when it is over `limit` bytes."""
     from gantrel_printer.plan import mesh
     fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
     try:
@@ -124,24 +128,34 @@ def _read_under(root: Path, rel: Path, limit: int, read_in) -> bytes:
         try:
             return read_in(fd, rel.name, limit)[0]
         except mesh.MeshError:
-            raise OSError(f"{rel.name} is over {limit // (1 << 20)} MB") from None
+            raise TooBig(f"{rel.name} is over {limit / (1 << 20):.0f} MB") from None
     finally:
         os.close(fd)
 
 
-def _build_hint(design: Path, solid) -> str:
-    """The command that builds `design` (relative to the product folder, links resolved) where export looks:
-    its own folder's build folder. Paths are quoted for a shell; --design is left out for the default name."""
-    job = design.parent.as_posix()
-    cmd = f"gantrel-solid build --job {shlex.quote(job)}"
-    if design.name != solid.DESIGN:
-        cmd += f" --design {shlex.quote(design.as_posix())}"
+def _walks() -> bool:
+    """Whether this system can open a file one folder at a time and refuse a link at each step."""
+    return all(hasattr(os, f) for f in ("O_DIRECTORY", "O_NOFOLLOW", "O_NONBLOCK")) and os.open in os.supports_dir_fd
+
+
+def _build_hint(job: Path, design: Path, solid) -> str:
+    """The command that builds `design` into `job`'s build folder, where export looks (both relative to the
+    product folder, links resolved). Values are quoted for a shell and joined with '=', so a name that starts
+    with '-' is not read as an option; --design is left out when build would read that file anyway."""
+    if not all(product._plain(p.as_posix()) for p in (job, design)):
+        return ("gantrel-solid build, run on that design from the product folder (its real path has characters a "
+                "note cannot show)")
+    cmd = f"gantrel-solid build --job={shlex.quote(job.as_posix())}"
+    if design != job / solid.DESIGN:
+        cmd += f" --design={shlex.quote(design.as_posix())}"
     return f"{cmd} (in the product folder)"
 
 
 def molding(prod: dict, base: Path) -> tuple[dict | None, list[dict]]:
     """Run the molding check on the enclosure: the dfm result (or None) and its findings. `base` is the
-    product folder; product.check has already proved the enclosure is a regular file inside it."""
+    product folder; product.check has already proved the enclosure is a regular file inside it. Each file is
+    read by its resolved path under the product folder, one folder at a time with no link followed, so a link
+    swapped in after a check is refused, not read."""
     enc = prod.get("enclosure")
     if enc is None:
         return None, []
@@ -150,33 +164,38 @@ def molding(prod: dict, base: Path) -> tuple[dict | None, list[dict]]:
     from gantrel_solid import build as solid
     from gantrel_solid.cli import Refused as Unbuildable
 
+    root = Path(os.path.realpath(base))
     suffix = Path(enc).suffix.lower()
+    if suffix not in MESHES and suffix != ".json":
+        return None, [_finding("note", "the check reads an STL or 3MF enclosure, or a SolidCraft design.json; "
+                                       f"{enc} is neither")]
+    if not _walks():
+        return None, [_finding("note", "this system cannot open a file one folder at a time refusing links, so the "
+                                       "check did not run")]
+    job = Path(enc).parent
+    part, stamp = job / solid.OUT / solid.PART, job / solid.OUT / solid.STAMP
+    under = {}
+    for p in (Path(enc),) + ((job, part, stamp) if suffix == ".json" else ()):   # a mesh never reads its folder
+        real = Path(os.path.realpath(base / p))
+        if not real.is_relative_to(root):
+            return None, [_finding("warn", f"{p.as_posix()} leads outside the product folder")]
+        under[p] = real.relative_to(root)
+
+    def read(p: Path, limit: int) -> bytes:
+        return _read_under(root, under[p], limit, solid.read_in)
+
     if suffix in MESHES:
         rel = Path(enc).as_posix()
         try:
-            m = mesh.load(base / enc)
+            m = mesh.from_bytes(read(Path(enc), mesh.MAX_BYTES), rel)
         except mesh.MeshError as exc:
             return None, [_finding("warn", f"could not read {rel}: {exc.message}")]
         except OSError as exc:
             return None, [_finding("warn", f"could not read {rel}: {exc.strerror or exc}")]
-    elif suffix == ".json":
+    else:
         # A SolidCraft design built with `gantrel-solid build --job <its folder>`: the part and the design build
         # ran sit in that folder's build folder. A design built into another job is not found.
-        job = Path(enc).parent
-        part, stamp = job / solid.OUT / solid.PART, job / solid.OUT / solid.STAMP
-        root = Path(os.path.realpath(base))
-        real = {p: Path(os.path.realpath(base / p)) for p in (Path(enc), part, stamp)}
-        for p in (part, stamp):
-            if not real[p].is_relative_to(root):
-                return None, [_finding("warn", f"{p.as_posix()} leads outside the product folder")]
-        # Each file is read by its resolved path under the product folder, one folder at a time with no link
-        # followed, so a link swapped in after the check above is refused, not read.
-        under = {p: r.relative_to(root) for p, r in real.items()}
-        build = _build_hint(under[Path(enc)], solid)
-
-        def read(p: Path, limit: int) -> bytes:
-            return _read_under(root, under[p], limit, solid.read_in)
-
+        build = _build_hint(under[job], under[Path(enc)], solid)
         try:
             design = solid.parse_design(json.loads(read(Path(enc), DESIGN_MAX)))
         except OSError as exc:
@@ -186,25 +205,27 @@ def molding(prod: dict, base: Path) -> tuple[dict | None, list[dict]]:
             return None, [_finding("note", f"{enc} is not a design gantrel-solid can build ({why}), so there is no "
                                            "built part to check")]
         rel = part.as_posix()
-        if not real[part].exists():
+        stale = (f"{rel} was built from a different design than {enc}; rebuild it with {build} to check the "
+                 "current one")
+        if not (root / under[part]).exists():
             return None, [_finding("note", f"build the enclosure with {build} to check it for molding")]
         try:
-            got = json.loads(read(stamp, DESIGN_MAX))
+            # build writes stamp(design), about twice the design's compact size; a stamp past that plus the
+            # design cap cannot be this design's, so it is a different one, not an unreadable one.
+            got = json.loads(read(stamp, len(solid.stamp(design).encode()) + DESIGN_MAX))
+        except TooBig:
+            return None, [_finding("warn", stale)]
         except (OSError, ValueError, RecursionError):
             return None, [_finding("warn", f"{stamp.as_posix()} is missing or unreadable, so {rel} cannot be matched "
                                            f"to {enc}; rebuild it with {build} to check it")]
         if json.dumps(got, sort_keys=True) != json.dumps(design, sort_keys=True):  # 1 is not true, 60 not 60.0
-            return None, [_finding("warn", f"{rel} was built from a different design than {enc}; rebuild it with "
-                                           f"{build} to check the current one")]
+            return None, [_finding("warn", stale)]
         try:
             m = mesh.read_stl(read(part, mesh.MAX_BYTES))
         except mesh.MeshError as exc:
             return None, [_finding("warn", f"could not read {rel}: {exc.message}")]
         except OSError as exc:
             return None, [_finding("warn", f"could not read {rel}: {exc.strerror or exc}")]
-    else:
-        return None, [_finding("note", "the check reads an STL or 3MF enclosure, or a SolidCraft design.json; "
-                                       f"{enc} is neither")]
     rep = dfm.report(m, "auto")
     pull, findings, skipped = rep["pull"], [], {}
     for r in rep["rules"]:

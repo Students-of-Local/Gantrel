@@ -315,3 +315,20 @@ def test_3mf_mirrored_parts_keep_their_facets_facing_out(tmp_path):
     assert m.volume == pytest.approx(MUSHROOM_MM3)
     assert not any("volume came out negative" in w for w in m.warnings)
     assert _upright_support(m).support_volume_mm3 == pytest.approx(shapes.MUSHROOM_UPRIGHT_SUPPORT_MM3, rel=0.15)
+
+
+def test_from_bytes_reads_as_load_does(tmp_path, monkeypatch):
+    """export reads an enclosure itself, with no link followed, and hands the bytes here (#84 review r2 F10)."""
+    verts, tris = _indexed(shapes.cube(1.0))
+    path = _3mf(tmp_path / "c.3mf", verts, tris, unit="inch")
+    m = mesh.from_bytes(path.read_bytes(), "case/c.3mf")
+    assert (m.kind, m.name) == ("3mf", "c.3mf") and m.volume == pytest.approx(mesh.load(path).volume, rel=1e-12)
+    stl = mesh.stl_bytes(shapes.cube(2.0).tris)
+    assert mesh.from_bytes(stl, "a.STL").volume == pytest.approx(8.0)
+    with pytest.raises(MeshError, match="c.3mf is not a valid 3MF"):
+        mesh.from_bytes(b"hello", "case/c.3mf")
+    with pytest.raises(MeshError, match="not an STL or 3MF"):
+        mesh.from_bytes(stl, "case.obj")
+    monkeypatch.setattr(mesh, "MAX_BYTES", len(stl) - 1)
+    with pytest.raises(MeshError, match="a.stl is 0 MB, over"):
+        mesh.from_bytes(stl, "a.stl")

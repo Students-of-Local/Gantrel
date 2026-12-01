@@ -382,7 +382,7 @@ def test_26_an_unbuilt_design_is_a_note(tmp_path):
                                                                   "check it for molding"}]
 
 
-BUILD = "gantrel-solid build --job case (in the product folder)"
+BUILD = "gantrel-solid build --job=case (in the product folder)"
 STALE = ("molding: case/build/part.stl was built from a different design than case/design.json; rebuild it with "
          f"{BUILD} to check the current one")
 
@@ -571,7 +571,7 @@ def test_41_design_files_over_a_megabyte_are_not_read(tmp_path):
     big = {"commands": DESIGN["commands"], "pad": "x" * export.DESIGN_MAX}
     _design(tmp_path, stamp=big)
     r = _export(tmp_path, WEATHER | {"enclosure": "case/design.json"})
-    assert _molding(r) == [{"level": "warn", "bus": None, "text": MISSING}]
+    assert _molding(r) == [{"level": "warn", "bus": None, "text": STALE}]   # too long to be this design's stamp
     (tmp_path / "case" / "design.json").write_text(json.dumps(big), encoding="utf-8")
     r = _export(tmp_path, WEATHER | {"enclosure": "case/design.json"})
     assert r["result"] == "exported" and r["dfm"] is None
@@ -589,10 +589,11 @@ def test_42_parts_commands_load_no_molding_code():
 
 
 @pytest.mark.parametrize("at, hint", [
-    ("case/enclosure.json", "gantrel-solid build --job case --design case/enclosure.json (in the product folder)"),
-    ("enclosure.json", "gantrel-solid build --job . --design enclosure.json (in the product folder)"),
-    ("my case/design.json", "gantrel-solid build --job 'my case' (in the product folder)"),
-    ("x;rm -rf ~/design.json", "gantrel-solid build --job 'x;rm -rf ~' (in the product folder)"),
+    ("case/enclosure.json", "gantrel-solid build --job=case --design=case/enclosure.json (in the product folder)"),
+    ("enclosure.json", "gantrel-solid build --job=. --design=enclosure.json (in the product folder)"),
+    ("my case/design.json", "gantrel-solid build --job='my case' (in the product folder)"),
+    ("x;rm -rf ~/design.json", "gantrel-solid build --job='x;rm -rf ~' (in the product folder)"),
+    ("-v2/design.json", "gantrel-solid build --job=-v2 (in the product folder)"),   # r2 F12: not an option
 ])
 def test_43_the_build_hint_names_the_design_and_quotes_paths(tmp_path, at, hint):
     """#84 review r1 F1 and F6: build reads <job>/design.json unless --design names another, and a pasted
@@ -616,7 +617,7 @@ def test_44_links_inside_the_folder_are_followed_once_and_named_resolved(tmp_pat
     assert r["dfm"] is not None and r["dfm"]["source"] == "case/build/part.stl"
     (tmp_path / "real" / "build" / solid.STAMP).unlink()
     r = _export(tmp_path, WEATHER | {"enclosure": "case/design.json"})
-    assert _molding(r)[0]["text"].endswith("rebuild it with gantrel-solid build --job real --design real/v2.json "
+    assert _molding(r)[0]["text"].endswith("rebuild it with gantrel-solid build --job=real --design=real/v2.json "
                                            "(in the product folder) to check it")
 
 
@@ -656,3 +657,101 @@ def test_47_build_and_export_read_a_design_with_a_bom_alike(tmp_path):
     path.write_bytes(b"\xef\xbb\xbf" + path.read_bytes())
     assert solid.read_design(path) == solid.parse_design(DESIGN)
     assert _export(tmp_path, WEATHER | {"enclosure": "case/design.json"})["dfm"] is not None
+
+
+@pytest.mark.parametrize("target", ["enclosure.json", "design.json"])
+def test_48_a_design_linked_from_another_folder_builds_where_export_looks(tmp_path, target):
+    """#84 review r2 F9: case/design.json links to a design in shared. Export reads case/build, so the hint
+    builds into case with that design, named even when it too is called design.json, and once built there it
+    is checked."""
+    (tmp_path / "shared").mkdir()
+    (tmp_path / "shared" / target).write_text(json.dumps(DESIGN), encoding="utf-8")
+    (tmp_path / "case").mkdir()
+    (tmp_path / "case" / "design.json").symlink_to(tmp_path / "shared" / target)
+    r = _export(tmp_path, WEATHER | {"enclosure": "case/design.json"})
+    hint = f"gantrel-solid build --job=case --design=shared/{target} (in the product folder)"
+    assert _molding(r) == [{"level": "note", "bus": None, "text": f"molding: build the enclosure with {hint} to "
+                                                                  "check it for molding"}]
+    _stl(tmp_path / "case" / solid.OUT / solid.PART, _tray().tris)
+    (tmp_path / "case" / solid.OUT / solid.STAMP).write_text(solid.stamp(solid.parse_design(DESIGN)), encoding="utf-8")
+    assert _export(tmp_path, WEATHER | {"enclosure": "case/design.json"})["dfm"]["source"] == "case/build/part.stl"
+
+
+def test_49_a_mesh_enclosure_is_read_with_no_link_followed(tmp_path, monkeypatch):
+    """#84 review r2 F10: an STL enclosure whose folder becomes a link outside after the check is not read."""
+    _stl(tmp_path / "outside" / "case.stl", _tray().tris)
+    (tmp_path / "p" / "m").mkdir(parents=True)
+    _stl(tmp_path / "p" / "m" / "case.stl", _tray().tris)
+    assert _export(tmp_path / "p", WEATHER | {"enclosure": "m/case.stl"})["dfm"]["source"] == "m/case.stl"
+    (tmp_path / "p" / "m" / "case.stl").unlink()
+    (tmp_path / "p" / "m").rmdir()
+    (tmp_path / "p" / "m").symlink_to(tmp_path / "outside", target_is_directory=True)
+    monkeypatch.setattr(export.os.path, "realpath", os.path.abspath)
+    r = export.molding(WEATHER | {"enclosure": "m/case.stl"}, tmp_path / "p")
+    assert r[0] is None and r[1][0]["level"] == "warn"
+    assert r[1][0]["text"].startswith("molding: could not read m/case.stl")
+
+
+def test_50_a_design_whose_stamp_grows_past_a_megabyte_still_matches(tmp_path):
+    """#84 review r2 F11: build writes the stamp indented, about twice the design's size, so a design under the
+    1 MB cap can leave a stamp over it."""
+    big = {"commands": DESIGN["commands"] + [{"command": "sketch.points", "params": {"at": list(range(120000))}}]}
+    assert len(json.dumps(big)) < export.DESIGN_MAX < len(solid.stamp(solid.parse_design(big)))
+    _design(tmp_path, design=big)
+    r = _export(tmp_path, WEATHER | {"enclosure": "case/design.json"})
+    assert r["dfm"] is not None   # the stamp was read in full and matched
+    (tmp_path / "case" / solid.OUT / solid.STAMP).write_text(" " * (3 * export.DESIGN_MAX), encoding="utf-8")
+    assert _molding(_export(tmp_path, WEATHER | {"enclosure": "case/design.json"})) == \
+        [{"level": "warn", "bus": None, "text": STALE}]
+
+
+def test_51_an_enclosure_that_leads_outside_is_a_warning_not_a_crash(tmp_path):
+    """#84 review r2 F13: the enclosure itself swapped for a link outside after product.check."""
+    (tmp_path / "outside.json").write_text(json.dumps(DESIGN), encoding="utf-8")
+    (tmp_path / "p").mkdir()
+    (tmp_path / "p" / "case.json").symlink_to(tmp_path / "outside.json")
+    assert export.molding({"enclosure": "case.json"}, tmp_path / "p") == \
+        (None, [{"level": "warn", "bus": None, "text": "molding: case.json leads outside the product folder"}])
+
+
+NO_WALK = ("molding: this system cannot open a file one folder at a time refusing links, so the check did not "
+           "run")
+
+
+@pytest.mark.parametrize("lack", ["supports_dir_fd", "O_NOFOLLOW"])
+def test_52_a_system_that_cannot_refuse_links_gets_a_note(tmp_path, monkeypatch, lack):
+    """#84 review r2 F14 and #88 review r1 F2, F3: without dir_fd opens or O_NOFOLLOW (Windows) the check is not
+    run, and says so by what is missing; a file it would not read anyway still gets its own note."""
+    if lack == "supports_dir_fd":
+        monkeypatch.setattr(export.os, "supports_dir_fd", set())
+    else:
+        monkeypatch.delattr(export.os, lack)
+    _stl(tmp_path / "case.stl", _tray().tris)
+    r = _export(tmp_path, WEATHER | {"enclosure": "case.stl"})
+    assert r["result"] == "exported" and r["dfm"] is None
+    assert _molding(r) == [{"level": "note", "bus": None, "text": NO_WALK}]
+    (tmp_path / "case.obj").write_text("o case\n", encoding="utf-8")
+    assert export.molding({"enclosure": "case.obj"}, tmp_path)[1][0]["text"].endswith("case.obj is neither")
+
+
+def test_54_a_mesh_whose_folder_links_out_and_back_is_still_checked(tmp_path):
+    """#88 review r1 F1: a mesh enclosure never reads its folder, so only where the file itself lands counts."""
+    (tmp_path / "p").mkdir()
+    _stl(tmp_path / "p" / "real" / "case.stl", _tray().tris)
+    (tmp_path / "out").mkdir()
+    (tmp_path / "out" / "case.stl").symlink_to(tmp_path / "p" / "real" / "case.stl")
+    (tmp_path / "p" / "m").symlink_to(tmp_path / "out", target_is_directory=True)
+    r = export.molding({"enclosure": "m/case.stl"}, tmp_path / "p")
+    assert r[0] is not None and r[0]["source"] == "m/case.stl"
+
+
+def test_55_a_name_a_note_cannot_show_gets_no_command(tmp_path):
+    """#88 review r1 F4: the hint is never a command that names a path other than the real one."""
+    (tmp_path / "shared").mkdir()
+    (tmp_path / "shared" / "\u202ev2.json").write_text(json.dumps(DESIGN), encoding="utf-8")
+    (tmp_path / "case").mkdir()
+    (tmp_path / "case" / "design.json").symlink_to(tmp_path / "shared" / "\u202ev2.json")
+    r = _export(tmp_path, WEATHER | {"enclosure": "case/design.json"})
+    assert _molding(r) == [{"level": "note", "bus": None, "text": "molding: build the enclosure with gantrel-solid "
+                            "build, run on that design from the product folder (its real path has characters a note "
+                            "cannot show) to check it for molding"}]
