@@ -150,6 +150,18 @@ def test_14_enclosure_must_exist(tmp_path):
     assert _check(p, base=tmp_path)["result"] == "pass"
 
 
+def test_14b_enclosure_must_stay_in_the_folder(tmp_path):
+    outside = tmp_path / "secret.json"
+    outside.write_text("{}")
+    (tmp_path / "prod").mkdir()
+    (tmp_path / "prod" / "case.json").symlink_to(outside)
+    p = copy.deepcopy(WEATHER) | {"enclosure": "case.json"}
+    assert _errors(_check(p, base=tmp_path / "prod")) == ["enclosure case.json leads outside the product folder"]
+    (tmp_path / "prod" / "gone.json").symlink_to(tmp_path / "nothing.json")
+    p["enclosure"] = "gone.json"
+    assert _errors(_check(p, base=tmp_path / "prod")) == ["enclosure gone.json leads outside the product folder"]
+
+
 def test_15_cli_exit_codes(tmp_path, capsys):
     good, bad, broken = tmp_path / "good.json", tmp_path / "bad.json", tmp_path / "broken.json"
     good.write_text(json.dumps(WEATHER))

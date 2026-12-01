@@ -77,7 +77,7 @@ unknown source, a pinout that doesn't fit its connector, or a bad LCSC number or
 
 The seed set is five Qwiic / STEMMA QT boards (QT Py RP2040, SHT40, BME280, VL53L0X, 128x32 OLED), the
 JST SH 4-pin header and housing, and Adafruit's 100 mm JST SH cable. The same three commands are MCP tools:
-`parts_devices`, `parts_device` and `parts_compat`.
+`parts_devices`, `parts_device` and `parts_compat`, and `parts_product_check` runs the product check below.
 
 ## Products
 
@@ -105,7 +105,7 @@ when:
 - no address is free for every I2C device on a bus, or a pinned address isn't one the board can take
 - nothing supplies a power rail, two boards supply it, or a sink can't take the source's voltage
 - the boards' known current is more than the supply gives
-- the enclosure file is missing
+- the enclosure file is missing, or a link takes it outside the product's folder
 
 A level shifter, loose wiring or a pinned address that couldn't be checked is a warning, and so are two
 ports that share data lines through a pass-through when their logic levels don't overlap. A board that

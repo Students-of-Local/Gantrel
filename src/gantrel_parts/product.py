@@ -9,6 +9,7 @@ one bus.
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -267,8 +268,13 @@ def check(lib: dict, prod: dict, base: Path) -> dict:
             add("note", f"{i} draws on {sig} from buses {', '.join(map(str, ns))}; its whole draw counts on each")
 
     enc = prod.get("enclosure")
-    if enc is not None and not (base / enc).exists():
-        add("error", f"enclosure {enc} does not exist next to the product file")
+    if enc is not None:
+        # Resolve links first, so the check never says whether a file outside the product folder exists.
+        target = Path(os.path.realpath(base / enc))
+        if not target.is_relative_to(os.path.realpath(base)):
+            add("error", f"enclosure {enc} leads outside the product folder")
+        elif not target.exists():
+            add("error", f"enclosure {enc} does not exist next to the product file")
     findings.sort(key=lambda f: (LEVELS.index(f["level"]), f["bus"] or 0, f["text"]))
     fail = any(f["level"] == "error" for f in findings)
     return {"ok": True, "result": "fail" if fail else "pass", "name": prod["name"], "connections": conns,
