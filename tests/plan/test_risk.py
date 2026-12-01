@@ -306,3 +306,22 @@ def test_a_million_triangles_in_budget_and_the_skip_says_why():
     assert len(m.tris) >= 1_000_000 and elapsed < BUDGET_S, f"risk on {len(m.tris)} triangles took {elapsed:.1f} s"
     assert r["thin_wall"]["status"] == "skip" and str(len(m.tris)) in r["thin_wall"]["values"]["reason"]
     assert r["bed_contact"]["values"]["contact_mm2"] == pytest.approx(80 * 60, abs=1)
+
+
+@pytest.mark.parametrize("deg", [0, 30, 45, 70])
+def test_tip_over_does_not_change_when_the_part_turns_about_z(deg):
+    """#61 item 1: the base is measured on its narrowest rectangle, not an x-by-y box."""
+    a = np.radians(deg)
+    rz = np.array([[np.cos(a), -np.sin(a), 0], [np.sin(a), np.cos(a), 0], [0, 0, 1]])
+    tower = shapes.boxes((0, 10, 0, 10, 0, 50)).tris - [5, 5, 0]
+    _, r = rules(Mesh(tower @ rz.T, name="tower", kind="test"), orient_mode="asis")
+    t = r["tip_over"]
+    assert t["status"] == "warn" and t["values"]["aspect"] == pytest.approx(5.0, abs=1e-3)
+
+
+def test_narrowest_rectangle_cases():
+    assert risk._rect(np.array([[0, 0], [10, 0], [10, 4], [0, 4], [5, 2]], float)) == pytest.approx((4, 10))
+    assert risk._rect(np.array([[0, 0], [4, 3]], float)) == pytest.approx((0, 5))
+    assert risk._rect(np.array([[1, 1], [1, 1]], float)) == (0.0, 0.0)
+    diamond = np.array([[0, -5], [5, 0], [0, 5], [-5, 0]], float)
+    assert risk._rect(diamond) == pytest.approx((50 ** 0.5, 50 ** 0.5))

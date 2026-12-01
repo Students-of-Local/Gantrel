@@ -320,9 +320,43 @@ def _round(v):
     return v
 
 
+def _rect(pts: np.ndarray) -> tuple[float, float]:
+    """(narrow side, long side) of the narrowest rectangle around 2D points: the convex hull turned to each of
+    its edges in turn (rotating calipers). Unlike an x-by-y box it does not change when the part turns about z."""
+    p = np.unique(np.round(pts, 6), axis=0)
+    keep = np.ones(len(p), bool)
+    for a, b in ((0, 1), (1, 0)):   # a hull vertex is the top or bottom of its column and the end of its row
+        o = np.lexsort((p[:, b], p[:, a]))
+        s = p[o, a]
+        edge = np.r_[True, s[1:] != s[:-1]] | np.r_[s[1:] != s[:-1], True]
+        mask = np.zeros(len(p), bool)
+        mask[o[edge]] = True
+        keep &= mask
+    q = sorted(map(tuple, p[keep]))
+
+    def half(points):
+        h = []
+        for c in points:
+            while len(h) >= 2 and ((h[-1][0] - h[-2][0]) * (c[1] - h[-2][1])
+                                   - (h[-1][1] - h[-2][1]) * (c[0] - h[-2][0])) <= 0:
+                h.pop()
+            h.append(c)
+        return h[:-1]
+    hull = np.array(half(q) + half(q[::-1]) if len(q) > 2 else q, float).reshape(-1, 2)
+    e = np.roll(hull, -1, axis=0) - hull
+    n = np.hypot(e[:, 0], e[:, 1])
+    if not (n > 0).any():
+        return 0.0, 0.0
+    u = e[n > 0] / n[n > 0, None]
+    along, across = hull @ u.T, hull @ np.column_stack([-u[:, 1], u[:, 0]]).T
+    w, d = np.ptp(across, axis=0), np.ptp(along, axis=0)
+    i = int(np.argmin(w))
+    return float(min(w[i], d[i])), float(max(w[i], d[i]))
+
+
 def _bases(placed: Mesh, brim_mm: float) -> list[dict]:
     """Each body that touches the bed, in a fixed order: its contact area, the brim ring around each of its
-    contact patches, its contact's bounding rectangle (x by y) and its height."""
+    contact patches, its contact's narrowest rectangle (_rect: width is the narrow side) and its height."""
     t, f, nz = placed.tris, placed.faces, placed.normals[:, 2]
     top = corner_z(t, np.maximum)
     on = (top <= orient.BED_CONTACT_MM) & (nz < orient.BED_NORMAL_Z)
@@ -332,13 +366,10 @@ def _bases(placed: Mesh, brim_mm: float) -> list[dict]:
     body = _components(n, f.ravel(), np.roll(f, 1, axis=1).ravel())[f[:, 0]]
     fo = f[on]
     patch = _components(n, fo.ravel(), np.roll(fo, 1, axis=1).ravel())[fo[:, 0]]
-    lo, hi = t[on][:, :, :2].min(axis=1), t[on][:, :, :2].max(axis=1)
+    xy = t[on][:, :, :2]
 
     def size(g, count):
-        a, b = np.full((count, 2), np.inf), np.full((count, 2), -np.inf)
-        np.minimum.at(a, g, lo)
-        np.maximum.at(b, g, hi)
-        return b - a
+        return np.array([_rect(xy[g == k].reshape(-1, 2)) for k in range(count)]).reshape(-1, 2)
 
     keys, bg = np.unique(body[on], return_inverse=True)
     _, first, pg = np.unique(patch, return_index=True, return_inverse=True)
