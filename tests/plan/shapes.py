@@ -71,9 +71,10 @@ def mushroom() -> Mesh:
 MUSHROOM_UPRIGHT_SUPPORT_MM3 = (30 * 30 - 10 * 10) * 20.0
 
 
-def arch() -> Mesh:
-    """Two 10 x 10 x 20 pillars, 30 mm apart, under a 50 x 10 x 5 slab. The span is 30 mm."""
-    return boxes((0, 10, 0, 10, 0, 20), (40, 50, 0, 10, 0, 20), (0, 50, 0, 10, 20, 25), name="arch")
+def arch(span: float = 30.0) -> Mesh:
+    """Two 10 x 10 x 20 pillars, span mm apart (30 by default), under a slab 5 mm thick."""
+    end = 20 + span
+    return boxes((0, 10, 0, 10, 0, 20), (end - 10, end, 0, 10, 0, 20), (0, end, 0, 10, 20, 25), name="arch")
 
 
 ARCH_UPRIGHT_SUPPORT_MM3 = 30 * 10 * 20.0
@@ -137,3 +138,54 @@ def terrain_tris(n: int, w: float = 80.0, d: float = 60.0, h: float = 12.0, amp:
 
 def terrain(n: int = 20) -> Mesh:
     return Mesh(terrain_tris(n), name=f"terrain-{n}", kind="test")
+
+
+def outward(tris, name: str) -> Mesh:
+    """A closed mesh from triangles, turned inside out if they were wound inward."""
+    m = Mesh(np.asarray(tris, float), name=name, kind="test")
+    return m if m.volume > 0 else Mesh(m.tris[:, [0, 2, 1]], name=name, kind="test")
+
+
+def sphere(radius: float = 10.0, rings: int = 24, sides: int = 32) -> Mesh:
+    """A UV sphere with a vertex at each pole, so on the bed it touches at one point."""
+    def at(i, j):
+        th, ph = math.pi * i / rings, 2 * math.pi * j / sides
+        return (radius * math.sin(th) * math.cos(ph), radius * math.sin(th) * math.sin(ph), radius * math.cos(th))
+    tris = []
+    for i in range(rings):
+        for j in range(sides):
+            a, b, c, d = at(i, j), at(i, j + 1), at(i + 1, j + 1), at(i + 1, j)
+            if i > 0:
+                tris.append([a, b, c])
+            if i < rings - 1:
+                tris.append([a, c, d])
+    return outward(tris, "sphere")
+
+
+def prism_xz(poly, depth: float, name: str = "prism") -> Mesh:
+    """A convex polygon in the xz plane, extruded depth mm along y."""
+    p0 = [(x, 0.0, z) for x, z in poly]
+    p1 = [(x, depth, z) for x, z in poly]
+    tris = [[p0[0], p0[k], p0[k + 1]] for k in range(1, len(poly) - 1)]
+    tris += [[p1[0], p1[k + 1], p1[k]] for k in range(1, len(poly) - 1)]
+    for k in range(len(poly)):
+        tris += _quad(p0[k], p1[k], p1[(k + 1) % len(poly)], p0[(k + 1) % len(poly)])
+    return outward(tris, name)
+
+
+def chamfer(deg: float = 52.0) -> Mesh:
+    """A 10 mm foot, 20 mm tall and 20 deep, whose one side leans out deg degrees from vertical: its only
+    overhang."""
+    return prism_xz([(0, 0), (10, 0), (10 + 20 * math.tan(math.radians(deg)), 20), (0, 20)], 20.0, "chamfer")
+
+
+def pyramid_arm() -> Mesh:
+    """A 20 mm column 30 tall on the bed with a 20 x 20 x 10 arm out at its top; under the arm hangs a
+    square pyramid whose tip is 10 mm above the bed."""
+    m = boxes((0, 20, 0, 20, 0, 30), (20, 40, 0, 20, 20, 30))
+    t = m.tris
+    under = (t[:, :, 2] == 20).all(axis=1) & (t[:, :, 0] >= 20).all(axis=1)
+    c = [(20, 0, 20), (40, 0, 20), (40, 20, 20), (20, 20, 20)]
+    tip = (30, 10, 10)
+    cone = [[c[k], tip, c[(k + 1) % 4]] for k in range(4)]
+    return outward(np.concatenate([t[~under], np.array(cone, float)]), "pyramid-arm")
