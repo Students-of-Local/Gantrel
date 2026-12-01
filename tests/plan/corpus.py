@@ -3,7 +3,8 @@
 generate(seed) draws every size from one numpy generator, so a seed always gives the same parts. Each family
 asserts only the rules its construction decides, and every random range stays at least 10% of a threshold away
 from it, so no label depends on rounding. Parts are judged with supports off, as drawn, on the generic 220 mm
-printer, in PLA unless the case says otherwise. The turned family repeats towers turned about z: tip_over
+printer, in PLA unless the case says otherwise. The dense family (tilted terrain, 6k to 80k triangles) is
+what makes the time budget mean something. The turned family repeats towers turned about z: tip_over
 should not change, and today it does (#61 item 1), which the floor records.
 """
 
@@ -102,11 +103,14 @@ def _family(fam: str, i: int, rng: np.random.Generator) -> Case:
         b = u(8, 12)
         aspect, st = _band(rng, i, TOWER[1:])
         return Case(n, fam, _turned(b, aspect * b, u(10, 80), n), {"tip_over": st})
+    if fam == "dense":
+        k = int(rng.integers(40, 141))
+        return Case(n, fam, lambda: shapes.terrain(k), {"closed": "pass", "fits": "pass"})
     raise ValueError(fam)
 
 
 FAMILIES = ("block", "chamfer-ok", "chamfer-droop", "chamfer-steep", "mushroom", "floating", "hang", "arch",
-            "tower", "thin", "warp", "toobig", "turned")
+            "tower", "thin", "warp", "toobig", "turned", "dense")
 
 
 def generate(seed: int = 0, per_family: int = 48) -> list[Case]:

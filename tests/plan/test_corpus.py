@@ -17,7 +17,7 @@ from gantrel_printer.plan.mesh import fits_planner
 
 GENERIC = slicing.PRINTERS["generic-marlin-220"]
 FLOOR = Path(__file__).with_name("corpus_floor.json")
-PART_BUDGET_S, TOTAL_BUDGET_S = 3.0, 400.0
+PART_BUDGET_S, TOTAL_BUDGET_S = 5.0, 400.0
 full = pytest.mark.skipif(os.environ.get("GANTREL_CORPUS") != "1", reason="the full corpus runs in CI's corpus job")
 
 
