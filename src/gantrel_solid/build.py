@@ -62,6 +62,11 @@ def read_design(path: Path) -> dict:
         data = json.loads(path.read_text())
     except (OSError, ValueError) as e:
         raise Refused(f"cannot read the design {path}: {e}") from None
+    return parse_design(data)
+
+
+def parse_design(data: object) -> dict:
+    """The design as build runs it, from its parsed JSON: the commands, and the sources when they are a list."""
     cmds = data.get("commands") if isinstance(data, dict) else data
     if not isinstance(cmds, list) or not cmds:
         raise Refused('the design must be {"commands": [{"command": ..., "params": {...}}, ...]}')
