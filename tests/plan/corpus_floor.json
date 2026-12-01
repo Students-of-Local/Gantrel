@@ -1,0 +1,66 @@
+{
+  "note": "Measured by tests/plan/test_corpus.py in CI's corpus job (seed 0, 48 per family). Any change fails until this file is edited in the same PR. turned misses 11: contact width is an x-by-y box, so turning a tower changes its tip-over ratio (#61 item 1).",
+  "rows": {
+    "block": {
+      "agree": 48,
+      "total": 48
+    },
+    "chamfer-ok": {
+      "agree": 48,
+      "total": 48
+    },
+    "chamfer-droop": {
+      "agree": 48,
+      "total": 48
+    },
+    "chamfer-steep": {
+      "agree": 48,
+      "total": 48
+    },
+    "mushroom": {
+      "agree": 48,
+      "total": 48
+    },
+    "floating": {
+      "agree": 48,
+      "total": 48
+    },
+    "hang": {
+      "agree": 48,
+      "total": 48
+    },
+    "arch": {
+      "agree": 48,
+      "total": 48
+    },
+    "tower": {
+      "agree": 48,
+      "total": 48
+    },
+    "thin": {
+      "agree": 48,
+      "total": 48
+    },
+    "warp": {
+      "agree": 48,
+      "total": 48
+    },
+    "toobig": {
+      "agree": 48,
+      "total": 48
+    },
+    "turned": {
+      "agree": 37,
+      "total": 48
+    },
+    "all": {
+      "agree": 661,
+      "total": 672
+    },
+    "dense": {
+      "agree": 48,
+      "total": 48
+    }
+  },
+  "reports_sha256": "ef040d269f67caa75fc667ea97b8cc13e54511ec5c1adccf64e46a313263ab94"
+}
