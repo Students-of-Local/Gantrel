@@ -17,6 +17,8 @@ import secrets
 from pathlib import Path
 
 from gantrel_printer.plan import dfm, mesh
+from gantrel_solid import build as solid
+from gantrel_solid.cli import Refused as Unbuildable
 
 from . import product
 from .catalog import PartsError, Refused
@@ -106,13 +108,14 @@ def _finding(level: str, text: str) -> dict:
     return {"level": level, "bus": None, "text": f"molding: {text}"}
 
 
-def _same_json(a: Path, b: Path) -> bool:
-    """True when both files parse to the same JSON value. A file that is missing or will not parse is not."""
+def _built_from(design: dict, stamp: Path) -> bool:
+    """True when build/design.json holds what gantrel-solid build writes for this design: its commands, and its
+    sources when it has them. A stamp that is missing or will not parse is not."""
     try:
-        va, vb = (json.loads(p.read_bytes()) for p in (a, b))
+        got = json.loads(stamp.read_bytes())
     except (OSError, ValueError, RecursionError):
         return False
-    return json.dumps(va, sort_keys=True) == json.dumps(vb, sort_keys=True)
+    return json.dumps(got, sort_keys=True) == json.dumps(design, sort_keys=True)
 
 
 def molding(prod: dict, base: Path) -> tuple[dict | None, list[dict]]:
@@ -132,9 +135,15 @@ def molding(prod: dict, base: Path) -> tuple[dict | None, list[dict]]:
         for p in (part, stamp):  # before either is opened, so nothing outside the folder is read
             if not Path(os.path.realpath(base / p)).is_relative_to(root):
                 return None, [_finding("warn", f"{p.as_posix()} leads outside the product folder")]
+        try:
+            design = solid.read_design(base / enc)
+        except (Unbuildable, RecursionError) as exc:
+            why = str(exc) if isinstance(exc, Unbuildable) else "it is nested too deeply"
+            return None, [_finding("note", f"{enc} is not a design gantrel-solid can build ({why}), so there is no "
+                                           "built part to check")]
         if not (base / part).exists():
             return None, [_finding("note", "build the enclosure with gantrel-solid build to check it for molding")]
-        if not _same_json(base / enc, base / stamp):
+        if not _built_from(design, base / stamp):
             return None, [_finding("warn", f"{part.as_posix()} was built from a different design than {enc}; "
                                            "rebuild it with gantrel-solid build to check the current one")]
     else:

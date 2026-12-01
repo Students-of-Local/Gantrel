@@ -291,10 +291,10 @@ def _3mf(path, tris):
     return path
 
 
-def _design(folder, built=True, stamp=DESIGN):
+def _design(folder, built=True, stamp=DESIGN, design=DESIGN):
     """case/design.json, and when built, case/build/part.stl (the drafted tray) and the stamp build writes."""
     (folder / "case").mkdir(parents=True)
-    (folder / "case" / "design.json").write_text(json.dumps(DESIGN), encoding="utf-8")
+    (folder / "case" / "design.json").write_text(json.dumps(design), encoding="utf-8")
     if built:
         _stl(folder / "case" / "build" / "part.stl", _tray().tris)
         if stamp is not None:
@@ -343,6 +343,28 @@ def test_25_a_built_design_is_checked(tmp_path):
     r = _export(tmp_path, WEATHER | {"enclosure": "case/design.json"})
     assert r["dfm"]["source"] == "case/build/part.stl"
     assert _rule(r, "draft")["status"] == "pass" and _rule(r, "undercut")["status"] == "pass"
+
+
+def test_25b_a_design_written_as_a_bare_list_matches_its_build(tmp_path):
+    # gantrel-solid build writes {"commands": [...]} for a design given as a bare list of commands.
+    _design(tmp_path, design=DESIGN["commands"])
+    r = _export(tmp_path, WEATHER | {"enclosure": "case/design.json"})
+    assert r["dfm"]["source"] == "case/build/part.stl" and not _molding(r)
+
+
+def test_25c_keys_build_does_not_keep_do_not_make_it_stale(tmp_path):
+    # Build keeps only commands and sources, so a name or note in the design is not a difference.
+    _design(tmp_path, design=DESIGN | {"name": "case", "sources": "not a list"})
+    r = _export(tmp_path, WEATHER | {"enclosure": "case/design.json"})
+    assert r["dfm"]["source"] == "case/build/part.stl" and not _molding(r)
+
+
+def test_25d_a_design_build_would_refuse_is_a_note(tmp_path):
+    _design(tmp_path, design={"commands": []})
+    r = _export(tmp_path, WEATHER | {"enclosure": "case/design.json"})
+    assert r["result"] == "exported" and r["dfm"] is None
+    assert [f["level"] for f in _molding(r)] == ["note"]
+    assert _molding(r)[0]["text"].startswith("molding: case/design.json is not a design gantrel-solid can build (")
 
 
 def test_26_an_unbuilt_design_is_a_note(tmp_path):
