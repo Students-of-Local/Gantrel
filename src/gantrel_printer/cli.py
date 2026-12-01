@@ -643,8 +643,7 @@ def cmd_risk(args):
     return EXIT_WILL_FAIL if rep["verdict"] == "will_fail" else 0
 
 
-DFM_NEXT = {"ready": "No draft or undercut problems found; wall thickness is not checked yet, and the molder's "
-                     "own review still decides",
+DFM_NEXT = {"ready": "No draft, undercut or wall problems found; the molder's own review still decides",
             "at_risk": "Tell the person each warning and its fix before they ask for a quote",
             "needs_changes": "Fix each failing rule in the model, then run dfm again"}
 
@@ -1039,7 +1038,7 @@ def parser() -> argparse.ArgumentParser:
     sp.add_argument("--orient", help="best (default): the planner's orientation; asis: the file's own")
     sp.add_argument("--plan", metavar="PLAN.JSON", help="judge the part turned the way this plan --json output "
                                                          "chose (not with --orient)")
-    sp = add("dfm", cmd_dfm, "check a mesh for straight-pull injection molding: draft, undercuts, closed; exits 0 "
+    sp = add("dfm", cmd_dfm, "check a mesh for straight-pull injection molding: draft, undercuts, walls; exits 0 "
                              "for ready or at_risk, 3 for needs_changes, 2 for bad input")
     sp.add_argument("file", metavar="MODEL", help="an STL or 3MF file")
     # Checked by dfm.report, not argparse, so a bad one under --json still answers in JSON.

@@ -1,4 +1,4 @@
-"""Check a mesh for straight-pull injection molding: draft, undercuts and a closed surface.
+"""Check a mesh for straight-pull injection molding: draft, undercuts, walls and a closed surface.
 
 The model is a two-plate mold opened along one axis. Each face goes to the half its normal leans toward and
 must slide out along that direction. The check names problems a molder's own review would raise; it never
@@ -29,8 +29,18 @@ DRAFT_AREA_MM2 = 1.0                         # Gantrel default, uncited: low-dra
 UNDERCUT_SAMPLES = 4096                      # Gantrel default, uncited: seeded, area-weighted sample points
 MIN_HIT_MM = 1e-4                            # Gantrel default, uncited: a ray ignores hits closer than this
 MAX_TRIANGLES = orient.THIN_MAX_TRIANGLES    # owned by orient.py: past this the ray test is too slow
+WALL_SAMPLES = 2048                          # Gantrel default, uncited: points p whose thickness is measured
+WALL_POINTS = 20_000                         # Gantrel default, uncited: surface points q that bound each ball
+BALL_EPS = 1e-9                              # Gantrel default, uncited: q must lie this far behind p's face
+WALL_MIN_MM = 1.016                          # Protolabs uniform wall thickness: walls 0.040 in and up
+WALL_MAX_MM = 3.556                          # Protolabs uniform wall thickness: walls up to 0.140 in
+THICK_RATIO = 2.5                            # Protolabs: a wall no less than 40 percent of the walls next to it
+THICK_SHARE = 0.02                           # Gantrel default, uncited: share of wall samples that may be thick
+RIB_DRAFT_DEG = 15.0                         # Gantrel default, uncited: a rib's face runs along the pull
+RIB_RATIO = 0.6                              # Stratasys: ribs 50 to 60 percent of the wall; Moldflow: 60 percent
 OPEN = "the mesh is open, so inside and outside are unknown"
 TOO_BIG = "too many triangles for the ray test; simplify the mesh"
+NO_WALL = "no wall samples to measure against"
 
 
 def _flipped_edges(m: Mesh) -> int:
@@ -41,15 +51,38 @@ def _flipped_edges(m: Mesh) -> int:
     return int((counts > 1).sum())
 
 
+def _overlapping_shells(m: Mesh) -> int:
+    """Closed shells, not cavities, whose first vertex lies inside another shell: a ray up from it crosses the
+    other shells' faces an odd number of times. A cavity (negative volume) sits inside its outer shell on
+    purpose, and a shell inside a cavity crosses both, an even count."""
+    f = m.faces
+    shell = risk._components(int(f.max()) + 1, f.ravel(), np.roll(f, 1, axis=1).ravel())[f[:, 0]]
+    roots, inv = np.unique(shell, return_inverse=True)
+    if len(roots) < 2:
+        return 0
+    t = m.tris
+    vol = np.bincount(inv, weights=np.einsum("ij,ij->i", t[:, 0], np.cross(t[:, 1], t[:, 2])) / 6.0)
+    start = t.reshape(-1, 3)[np.unique(f.ravel(), return_index=True)[1][roots]]   # a shell's root is its least id
+    n = 0
+    for k in np.flatnonzero(vol > 0):
+        z = geometry.vertical_hits(start[k:k + 1, :2], t[inv != k])[0]
+        n += int((z > start[k, 2] + geometry.SAME_Z_MM).sum()) % 2
+    return n
+
+
 def closed(m: Mesh) -> dict:
     wt = m.watertight()
     flipped = _flipped_edges(m)
-    ok = wt["watertight"] and flipped == 0 and m.volume > 0
+    shut = wt["watertight"] and flipped == 0 and m.volume > 0
+    overlap = _overlapping_shells(m) if shut else 0
+    ok = shut and not overlap
     return _r("closed", "pass" if ok else "fail",
-              "open edges + nonmanifold edges + edges between faces wound opposite ways = 0, volume > 0",
+              "open edges + nonmanifold edges + edges between faces wound opposite ways + shells inside another "
+              "shell = 0, volume > 0",
               {"open_edges": wt["open_edges"], "nonmanifold_edges": wt["nonmanifold_edges"],
-               "flipped_edges": flipped, "volume_mm3": float(m.volume)},
+               "flipped_edges": flipped, "overlapping_shells": overlap, "volume_mm3": float(m.volume)},
               "" if ok else
+              "Union the bodies in the CAD program so the part is one closed surface" if shut else
               "Repair the mesh in the CAD program or a mesh repair tool so it is closed and every face points out: "
               "otherwise inside and outside are unknown")
 
@@ -131,13 +164,7 @@ def undercut(m: Mesh, axis: str, is_closed: bool) -> dict:
     total = float(a.sum())
     if total <= 0:
         return _r("undercut", "pass", formula, {"area_mm2": 0.0, "samples": 0, "hits": 0, "at": []})
-    rng = np.random.default_rng(orient.SEED)    # the same sampling as orient.thinnest_wall
-    pick = ok[rng.choice(len(a), size=UNDERCUT_SAMPLES, p=a / total)]
-    r1, r2 = rng.random(UNDERCUT_SAMPLES), rng.random(UNDERCUT_SAMPLES)
-    flip = r1 + r2 > 1
-    r1[flip], r2[flip] = 1 - r1[flip], 1 - r2[flip]
-    tri = m.tris[pick]
-    pts = tri[:, 0] + r1[:, None] * (tri[:, 1] - tri[:, 0]) + r2[:, None] * (tri[:, 2] - tri[:, 0])
+    pick, pts = _sample(m, ok, UNDERCUT_SAMPLES, np.random.default_rng(orient.SEED))
     up = (m.normals[pick] @ pull) > 0
     # The rays run along an axis: turn it to z and use the bucketed vertical test, not a ray per triangle.
     perm = PERM[axis]
@@ -153,6 +180,83 @@ def undercut(m: Mesh, axis: str, is_closed: bool) -> dict:
                "at": at},
               "Open each spot in `at` to the parting line, or plan a side action or lifter in the mold, which the "
               "molder prices" if hits else "")
+
+
+def _sample(m: Mesh, ids: np.ndarray, n: int, rng) -> tuple[np.ndarray, np.ndarray]:
+    """n area-weighted points on the faces `ids`, and each one's face: the same sampling as orient.thinnest_wall."""
+    a = m.areas[ids]
+    pick = ids[rng.choice(len(a), size=n, p=a / a.sum())]
+    r1, r2 = rng.random(n), rng.random(n)
+    flip = r1 + r2 > 1
+    r1[flip], r2[flip] = 1 - r1[flip], 1 - r2[flip]
+    tri = m.tris[pick]
+    return pick, tri[:, 0] + r1[:, None] * (tri[:, 1] - tri[:, 0]) + r2[:, None] * (tri[:, 2] - tri[:, 0])
+
+
+def _thickness(m: Mesh, p: np.ndarray, n: np.ndarray, q: np.ndarray, inward: np.ndarray) -> np.ndarray:
+    """Per point p with outward normal n: the diameter of the largest ball inside the part touching p, bounded by
+    the surface points q (r = min |q - p|^2 / (2 n . (p - q)) over q behind p's face), capped by the inward ray."""
+    mid = (m.bbox[0] + m.bbox[1]) / 2                  # centered, so the expanded squares stay accurate
+    p, q = p - mid, q - mid
+    qq = np.einsum("ij,ij->i", q, q)
+    r = np.empty(len(p))
+    step = max(1, geometry.CHUNK // len(q))            # no temporary past CHUNK elements
+    for s in range(0, len(p), step):
+        pc, nc = p[s:s + step], n[s:s + step]
+        dn = np.einsum("ij,ij->i", nc, pc)[:, None] - nc @ q.T                       # n . (p - q)
+        d2 = np.maximum(np.einsum("ij,ij->i", pc, pc)[:, None] + qq[None, :] - 2 * (pc @ q.T), 0.0)
+        behind = dn > BALL_EPS
+        r[s:s + step] = np.where(behind, d2 / (2 * np.where(behind, dn, 1.0)), np.inf).min(axis=1)
+    return np.minimum(2 * r, inward)
+
+
+def walls(m: Mesh, axis: str, is_closed: bool) -> list[dict]:
+    """The wall rules on one pull: `wall` (nominal thickness), `thick` (sections past THICK_RATIO x nominal) and
+    `rib` (ribs against nominal). A sample is a rib when its face runs along the pull and the part lies on both
+    sides of it; every other sample is wall."""
+    forms = {"wall": f"median wall-sample thickness (ball inside the part touching the sample, capped by the inward "
+                     f"ray) from {WALL_MIN_MM:g} to {WALL_MAX_MM:g} mm",
+             "thick": f"share of wall samples thicker than {THICK_RATIO:g} x nominal <= {THICK_SHARE:g}",
+             "rib": f"median rib thickness / nominal <= {RIB_RATIO:g}; a rib face has under {RIB_DRAFT_DEG:g} "
+                    f"degrees of draft and the part on both sides"}
+    why = OPEN if not is_closed else TOO_BIG if len(m.tris) > MAX_TRIANGLES else None
+    if why:
+        return [_r(k, "skip", f, {"reason": why}) for k, f in forms.items()]
+    rng, every = np.random.default_rng(orient.SEED), np.flatnonzero(m.areas > 0)
+    face, p = _sample(m, every, WALL_SAMPLES, rng)
+    _, q = _sample(m, every, WALL_POINTS, rng)
+    n = m.normals[face]
+    inward = geometry.ray_distances(p, -n, m.tris, min_t=MIN_HIT_MM)
+    t = _thickness(m, p, n, q, inward)
+    rib = (_draft_deg(m, axis)[face] < RIB_DRAFT_DEG) & np.isfinite(inward)
+    c = np.flatnonzero(rib)
+    rib[c] = np.isfinite(geometry.ray_distances(p[c], n[c], m.tris, min_t=MIN_HIT_MM))      # part outside p
+    c = np.flatnonzero(rib)
+    far = p[c] - n[c] * inward[c, None]                                 # the far face, then on past it
+    rib[c] = np.isfinite(geometry.ray_distances(far, -n[c], m.tris, min_t=MIN_HIT_MM))
+    if rib.all():                                                       # no nominal wall to compare with
+        return [_r(k, "skip", f, {"reason": NO_WALL}) for k, f in forms.items()]
+    wt, rt = t[~rib], t[rib]
+    nominal = float(np.median(wt))
+    st = "pass" if WALL_MIN_MM <= nominal <= WALL_MAX_MM else "warn"
+    out = [_r("wall", st, forms["wall"], {"nominal_mm": nominal, "samples": len(wt)},
+              "" if st == "pass" else f"Bring the main wall to {WALL_MIN_MM:g} to {WALL_MAX_MM:g} mm (0.040 to 0.140 "
+              "in): thinner may not fill, thicker shrinks more and cools slowly")]
+    big = wt > THICK_RATIO * nominal
+    share = float(big.mean())
+    st = "warn" if share > THICK_SHARE else "pass"
+    at = _spread(np.unique(np.round(p[~rib][big], 1), axis=0)) if big.any() else []
+    out.append(_r("thick", st, forms["thick"], {"share": share, "thickest_mm": float(wt.max()), "at": at},
+                  "" if st == "pass" else
+                  "Core out the thick section to the nominal wall: it shrinks more and leaves sink marks or voids"))
+    if not len(rt):
+        return out + [_r("rib", "pass", forms["rib"], {"ratio": None, "ribs": 0, "note": "no ribs found"})]
+    ratio = float(np.median(rt)) / nominal
+    st = "warn" if ratio > RIB_RATIO else "pass"
+    return out + [_r("rib", st, forms["rib"], {"ratio": ratio, "ribs": len(rt)},
+                     "" if st == "pass" else
+                     "Thin each rib to about half the wall it joins, or move it so the face opposite can show a "
+                     "sink mark")]
 
 
 def _spread(pts: np.ndarray, n: int = 5) -> list:
@@ -192,10 +296,10 @@ def report(m: Mesh, pull: str = "z") -> dict:
         rules = runs[axis]
     else:
         axis, rules = pull, _rules(m, pull, shut)
+    rules = rules + walls(m, axis, shut["status"] == "pass")     # after the pick: walls never choose the pull
     out = {"verdict": verdict(rules), "pull": axis, "rules": rules, "triangles": len(m.tris),
            "notes": ["A straight-pull, two-plate mold only: no parting-line search, gate, flow, texture or "
-                     "slides. Wall thickness, thick sections and ribs are not checked yet. The molder's own review "
-                     "still decides."]}
+                     "slides. The molder's own review still decides."]}
     if tried:
         out["tried"] = tried
     return _round(out)
