@@ -11,6 +11,7 @@ should not change, and today it does (#61 item 1), which the floor records.
 from __future__ import annotations
 
 import math
+import zlib
 from dataclasses import dataclass, field
 from typing import Callable
 
@@ -114,5 +115,10 @@ FAMILIES = ("block", "chamfer-ok", "chamfer-droop", "chamfer-steep", "mushroom",
 
 
 def generate(seed: int = 0, per_family: int = 48) -> list[Case]:
-    rng = np.random.default_rng(seed)
-    return [_family(f, i, rng) for f in FAMILIES for i in range(per_family)]
+    """Each family draws from its own stream, keyed by seed and family name, so changing one family's draws
+    never moves another family's parts."""
+    out = []
+    for f in FAMILIES:
+        rng = np.random.default_rng([seed, zlib.crc32(f.encode())])
+        out += [_family(f, i, rng) for i in range(per_family)]
+    return out

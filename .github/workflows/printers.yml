@@ -25,6 +25,8 @@ jobs:
   # AGPL program; nothing links or ships it. The runner and the apt version are pinned together so the score
   # (tests/plan/slicer_agreement.json) only moves when the code does.
   slicer:
+    permissions:
+      contents: read
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -41,6 +43,8 @@ jobs:
   # Slice 3a: the risk report on 600+ generated parts whose labels follow from how they are built, with a time
   # budget and a rerun check. The score (tests/plan/corpus_floor.json) only moves when the code does.
   corpus:
+    permissions:
+      contents: read
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:

@@ -61,5 +61,6 @@
       "agree": 48,
       "total": 48
     }
-  }
+  },
+  "reports_sha256": "measured-in-ci"
 }
