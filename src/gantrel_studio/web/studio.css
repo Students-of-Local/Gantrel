@@ -82,6 +82,13 @@ legend { padding: 0; margin-bottom: 4px; font-size: 14px; font-weight: 600; colo
 .param input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent); }
 .reset { margin-top: 8px; padding-left: 0; }
 
+details#parts-box { margin-top: 24px; }
+#parts-list { list-style: none; margin: 8px 0 0; padding: 0; }
+#parts-list li { display: flex; gap: 8px; padding: 4px 0; font-size: 14px; color: var(--sec); }
+#parts-list li b { min-width: 48px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
+#parts-list li span { min-width: 0; overflow-wrap: anywhere; }
+#parts-list li.fail b { color: var(--err); }
+.parts-credit { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
 details#checks-box { margin-top: 32px; }
 summary { cursor: pointer; color: var(--sec); min-height: 24px; }
 #checks { list-style: none; margin: 8px 0 0; padding: 0; }
@@ -98,3 +105,4 @@ summary { cursor: pointer; color: var(--sec); min-height: 24px; }
   .panel { border-left: 0; border-top: 1px solid var(--line); padding: 16px; }
 }
 .fixed { color: var(--sec); max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+[hidden] { display: none !important; }
