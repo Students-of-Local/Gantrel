@@ -407,6 +407,14 @@ def pack_settings(printer: PrinterProfile, mat: Material) -> dict:
     return s
 
 
+def _support_args(s: dict) -> list[str]:
+    """Supports on (the default) with the threshold in degrees from horizontal, or off when s["support"] is off."""
+    if s.get("support", "on") == "off":
+        return ["--no-support-material"]
+    return ["--support-material", "--support-material-auto",
+            "--support-material-threshold", f"{s.get('support_threshold_deg', 50):g}"]
+
+
 def prusa_args(s: dict, printer: PrinterProfile) -> list[str]:
     w, d = printer.bed
     a = [
@@ -424,8 +432,7 @@ def prusa_args(s: dict, printer: PrinterProfile) -> list[str]:
         "--solid-infill-speed", str(s["infill_speed_mms"]), "--first-layer-speed", str(s["first_layer_speed_mms"]),
         "--travel-speed", str(s["travel_speed_mms"]), "--max-volumetric-speed", str(s["max_flow_mm3s"]),
         "--retract-length", str(s["retract_mm"]),
-        "--filament-type", s["material"], "--support-material", "--support-material-auto",
-        "--support-material-threshold", "50", "--brim-width", "0", "--skirts", "1",
+        "--filament-type", s["material"], *_support_args(s), "--brim-width", "0", "--skirts", "1",
         "--center", f"{w // 2},{d // 2}", "--ensure-on-bed",
     ]
     if printer.filament_mm != 1.75:
@@ -641,6 +648,56 @@ def parse_duration(text: str) -> float | None:
         total += float(num) * {"d": 86400, "h": 3600, "m": 60, "s": 1}[unit]
         found = True
     return total if found else None
+
+
+SUPPORT_TYPES = ("Support material", "Support material interface")
+_TYPE_RE = re.compile(r"^;TYPE:(.+?)\s*$")
+_E_RE = re.compile(r"\bE(-?\d*\.?\d+)")
+
+
+def gcode_features(path: Path) -> dict:
+    """Filament extruded under each ;TYPE: label of a PrusaSlicer G-code, in mm, and the layer count. Reads
+    the whole file. Absolute (M82) and relative (M83) E both work; G92 E resets; a retract and the unretract
+    that pays it back are not counted."""
+    p = Path(path)
+    if p.suffix.lower() not in (".gcode", ".gco", ".g"):
+        raise ConfigError(f"{p.name} is not a text G-code file", "Slice to .gcode, not .bgcode, to read it back")
+    by_type: dict[str, float] = {}
+    kind, relative, e_now, debt, layers = "none", False, 0.0, 0.0, 0
+    with open(p, encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            if line.startswith(";"):
+                m = _TYPE_RE.match(line)
+                if m:
+                    kind = m.group(1)
+                elif line.startswith(";LAYER_CHANGE"):
+                    layers += 1
+                continue
+            code = line.split(";", 1)[0].strip()
+            if not code:
+                continue
+            word = code.split(None, 1)[0].upper()
+            if word in ("M82", "M83"):
+                relative = word == "M83"
+            elif word == "G92":
+                m = _E_RE.search(code)
+                if m:
+                    e_now = float(m.group(1))
+            elif word in ("G1", "G0", "G2", "G3"):
+                m = _E_RE.search(code)
+                if m:
+                    e = float(m.group(1))
+                    step = e if relative else e - e_now
+                    e_now = e_now + e if relative else e
+                    if step < 0:
+                        debt -= step
+                    elif step > debt:
+                        by_type[kind] = by_type.get(kind, 0.0) + step - debt
+                        debt = 0.0
+                    else:
+                        debt -= step
+    return {"extrusion_mm": by_type, "support_mm": sum(by_type.get(k, 0.0) for k in SUPPORT_TYPES),
+            "layers": layers}
 
 
 def gcode_facts(path: Path) -> dict:

@@ -1,0 +1,11 @@
+{
+  "slicer": "PrusaSlicer 2.7.2 (Ubuntu 24.04 prusa-slicer 2.7.2+dfsg-1build2)",
+  "note": "Measured by tests/plan/test_slicer_agree.py in CI's slicer job. Any change fails until this file is edited in the same PR.",
+  "rows": {
+    "floating_body": {"agree": 0, "total": 0},
+    "islands": {"agree": 0, "total": 0},
+    "overhang": {"agree": 0, "total": 0},
+    "none": {"agree": 0, "total": 0},
+    "all": {"agree": 0, "total": 0}
+  }
+}

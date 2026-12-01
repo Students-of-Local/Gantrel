@@ -1,0 +1,160 @@
+"""Slice 2: does the risk report agree with PrusaSlicer about where supports go? Cases 1 to 9 of the spec run
+everywhere; the corpus test (10 to 12) runs PrusaSlicer, which CI's slicer job installs, and compares the score
+with slicer_agreement.json. Without a slicer it skips, unless GANTREL_REQUIRE_SLICER=1."""
+
+import json
+import os
+from pathlib import Path
+
+import pytest
+
+import shapes
+from gantrel_printer import materials, slicing
+from gantrel_printer.errors import ConfigError
+from gantrel_printer.plan import agree, mesh as pmesh
+
+GENERIC = slicing.PRINTERS["generic-marlin-220"]
+FLOOR = Path(__file__).with_name("slicer_agreement.json")
+
+
+def _args(**kw):
+    s = slicing.settings(GENERIC, slicing.material("PLA")) | kw
+    return slicing.prusa_args(s, GENERIC)
+
+
+def test_01_default_support_args_are_unchanged():
+    a = _args()
+    i = a.index("--support-material")
+    assert a[i:i + 4] == ["--support-material", "--support-material-auto", "--support-material-threshold", "50"]
+    assert "--no-support-material" not in a
+
+
+def test_02_support_off():
+    a = _args(support="off")
+    assert "--no-support-material" in a
+    assert not {"--support-material", "--support-material-auto", "--support-material-threshold"} & set(a)
+
+
+def test_03_support_threshold():
+    a = _args(support_threshold_deg=45.0)
+    assert a[a.index("--support-material-threshold") + 1] == "45"
+
+
+ABSOLUTE = """M82
+G92 E0
+;LAYER_CHANGE
+;TYPE:Perimeter
+G1 X10 Y0 E2.5
+G1 X10 Y10 E5 ; a comment E99
+G1 E4.2 F2100
+G1 X0 Y0
+G1 E5
+G1 X0 Y10 E6
+;LAYER_CHANGE
+;TYPE:Support material
+G92 E0
+G1 X5 Y5 E1.5
+;TYPE:Support material interface
+G1 X6 Y5 E2
+"""
+
+RELATIVE = """M83
+;LAYER_CHANGE
+;TYPE:Perimeter
+G1 X10 Y0 E2.5
+G1 X10 Y10 E2.5
+G1 E-0.8 F2100
+G1 X0 Y0
+G1 E0.8
+G1 X0 Y10 E1
+;LAYER_CHANGE
+;TYPE:Support material
+G1 X5 Y5 E1.5
+;TYPE:Support material interface
+G1 X6 Y5 E0.5
+"""
+
+
+@pytest.mark.parametrize("text", [ABSOLUTE, RELATIVE], ids=["absolute", "relative"])
+def test_04_05_gcode_features(tmp_path, text):
+    g = tmp_path / "part.gcode"
+    g.write_text(text)
+    f = slicing.gcode_features(g)
+    assert f["extrusion_mm"] == pytest.approx({"Perimeter": 6.0, "Support material": 1.5,
+                                               "Support material interface": 0.5})
+    assert f["support_mm"] == pytest.approx(2.0) and f["layers"] == 2
+
+
+def test_06_binary_gcode_is_refused(tmp_path):
+    g = tmp_path / "part.bgcode"
+    g.write_bytes(b"GCDE")
+    with pytest.raises(ConfigError, match="not a text G-code"):
+        slicing.gcode_features(g)
+
+
+def floating_pair():
+    return shapes.boxes((0, 20, 0, 20, 0, 20), (30, 40, 0, 10, 15, 25), name="floating")
+
+
+def test_07_predict():
+    assert agree.predict(shapes.cube(), GENERIC) == []
+    assert agree.predict(shapes.mushroom(), GENERIC) == ["overhang"]
+    assert "floating_body" in agree.predict(floating_pair(), GENERIC)
+
+
+def test_08_table():
+    rows = [{"model": "a", "predicted": ["overhang"], "support_mm": 40.0},
+            {"model": "b", "predicted": ["overhang", "islands"], "support_mm": 0.5},
+            {"model": "c", "predicted": [], "support_mm": 0.0},
+            {"model": "d", "predicted": [], "support_mm": 12.0}]
+    assert agree.table(rows) == {"floating_body": {"agree": 0, "total": 0}, "islands": {"agree": 0, "total": 1},
+                                 "overhang": {"agree": 1, "total": 2}, "none": {"agree": 1, "total": 2},
+                                 "all": {"agree": 2, "total": 4}}
+
+
+def test_09_ratchet():
+    floor = {"overhang": {"agree": 3, "total": 4}, "none": {"agree": 2, "total": 2}}
+    assert agree.ratchet(floor, floor) == []
+    lower = floor | {"overhang": {"agree": 2, "total": 4}}
+    higher = floor | {"overhang": {"agree": 4, "total": 4}}
+    grown = floor | {"overhang": {"agree": 3, "total": 5}}
+    assert "dropped" in agree.ratchet(lower, floor)[0]
+    assert "raise the floor to 4 of 4" in agree.ratchet(higher, floor)[0]
+    assert "corpus changed" in agree.ratchet(grown, floor)[0]
+    assert "missing from the table" in agree.ratchet({"overhang": floor["overhang"]}, floor)[0]
+
+
+CORPUS = {
+    "cube": shapes.cube, "l-bracket": shapes.l_bracket, "mushroom": shapes.mushroom,
+    "arch-30": lambda: shapes.arch(30), "arch-60": lambda: shapes.arch(60), "pin": shapes.pin,
+    "cylinder": shapes.cylinder, "sphere": shapes.sphere, "chamfer-30": lambda: shapes.chamfer(30),
+    "chamfer-52": lambda: shapes.chamfer(52), "chamfer-70": lambda: shapes.chamfer(70),
+    "pyramid-arm": shapes.pyramid_arm, "ridge-arm": shapes.ridge_arm, "hollow-cube": shapes.hollow_cube,
+    "floating": floating_pair, "terrain": shapes.terrain,
+}
+
+
+def test_10_12_corpus_agrees_with_prusaslicer(tmp_path):
+    found = slicing.find_slicers().get("prusaslicer")
+    if not found:
+        if os.environ.get("GANTREL_REQUIRE_SLICER") == "1":
+            pytest.fail("GANTREL_REQUIRE_SLICER=1 but PrusaSlicer is not installed")
+        pytest.skip("PrusaSlicer is not installed")
+    s = slicing.settings(GENERIC, slicing.material("PLA")) | {
+        "support": "on", "support_threshold_deg": 90 - materials.get("PLA").max_overhang_deg}
+    rows = []
+    for name, build in CORPUS.items():
+        stl = pmesh.write_stl(tmp_path / f"{name}.stl", build())
+        out = tmp_path / f"{name}.gcode"
+        argv = found + ["--export-gcode"] + slicing.prusa_args(s, GENERIC) + ["--output", str(out), str(stl)]
+        code, stdout, stderr = slicing.run_slicer(argv, 300)
+        assert code == 0, f"{name}: PrusaSlicer exit {code}: {(stderr or stdout)[-600:]}"
+        warn = [ln for ln in (stdout + stderr).splitlines() if "warn" in ln.lower()]
+        row = {"model": name, "predicted": agree.predict(build(), GENERIC),
+               "support_mm": round(slicing.gcode_features(out)["support_mm"], 1), "warnings": warn}
+        print(json.dumps(row))
+        rows.append(row)
+    got = agree.table(rows)
+    print(json.dumps(got, indent=2))
+    problems = agree.ratchet(got, json.loads(FLOOR.read_text())["rows"])
+    assert not problems, "\n".join(problems)

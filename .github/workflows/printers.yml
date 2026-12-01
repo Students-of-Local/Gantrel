@@ -20,3 +20,19 @@ jobs:
       # Every shared printer pack must pass its check: a refusal fails the build; findings are printed for the
       # reviewer, who compares them with the ones listed in the pull request (profiles/community/README.md).
       - run: uv run --python 3.12 gantrel-printer pack check profiles/community/*.json
+
+  # Slice 2: does the risk report agree with PrusaSlicer about where supports go? PrusaSlicer runs as a separate
+  # AGPL program; nothing links or ships it. The runner and the apt version are pinned together so the score
+  # (tests/plan/slicer_agreement.json) only moves when the code does.
+  slicer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends prusa-slicer=2.7.2+dfsg-1build2
+        timeout-minutes: 12
+      - run: prusa-slicer --help | head -1
+      - run: uv run --python 3.12 pytest -v -s tests/plan/test_slicer_agree.py
+        env:
+          GANTREL_REQUIRE_SLICER: "1"
