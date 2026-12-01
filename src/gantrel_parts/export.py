@@ -14,6 +14,7 @@ import json
 import os
 import re
 import secrets
+import unicodedata
 from pathlib import Path
 
 from gantrel_printer.plan import dfm, mesh
@@ -105,17 +106,18 @@ def links_md(name: str, links: list[dict]) -> str:
 
 
 def _finding(level: str, text: str) -> dict:
+    """A molding finding. Text quoted from a file (a 3MF's error, a design's command) has its control, format and
+    line-separator characters written as \\uXXXX, so it cannot move the cursor or flip text in a terminal."""
+    text = "".join(f"\\u{ord(c):04x}" if unicodedata.category(c) in product.NOT_PLAIN else c for c in text)
     return {"level": level, "bus": None, "text": f"molding: {text}"}
 
 
-def _built_from(design: dict, stamp: Path) -> bool:
-    """True when build/design.json holds what gantrel-solid build writes for this design: its commands, and its
-    sources when it has them. A stamp that is missing or will not parse is not."""
+def _stamp(stamp: Path) -> object:
+    """The design gantrel-solid build left in its output folder, or None when it is missing or will not parse."""
     try:
-        got = json.loads(stamp.read_bytes())
+        return json.loads(stamp.read_bytes())
     except (OSError, ValueError, RecursionError):
-        return False
-    return json.dumps(got, sort_keys=True) == json.dumps(design, sort_keys=True)
+        return None
 
 
 def molding(prod: dict, base: Path) -> tuple[dict | None, list[dict]]:
@@ -128,9 +130,9 @@ def molding(prod: dict, base: Path) -> tuple[dict | None, list[dict]]:
     if suffix in MESHES:
         part = Path(enc)
     elif suffix == ".json":
-        # A SolidCraft design: gantrel-solid build writes build/part.stl and the design it ran beside it.
-        part = Path(enc).parent / "build" / "part.stl"
-        stamp = part.parent / "design.json"
+        # A SolidCraft design: gantrel-solid build writes its part and the design it ran beside the design.
+        part = Path(enc).parent / solid.OUT / solid.PART
+        stamp = part.parent / solid.STAMP
         root = os.path.realpath(base)
         for p in (part, stamp):  # before either is opened, so nothing outside the folder is read
             if not Path(os.path.realpath(base / p)).is_relative_to(root):
@@ -143,7 +145,11 @@ def molding(prod: dict, base: Path) -> tuple[dict | None, list[dict]]:
                                            "built part to check")]
         if not (base / part).exists():
             return None, [_finding("note", "build the enclosure with gantrel-solid build to check it for molding")]
-        if not _built_from(design, base / stamp):
+        got = _stamp(base / stamp)
+        if got is None:
+            return None, [_finding("warn", f"{stamp.as_posix()} is missing or unreadable, so {part.as_posix()} cannot "
+                                           f"be matched to {enc}; rebuild it with gantrel-solid build to check it")]
+        if json.dumps(got, sort_keys=True) != json.dumps(design, sort_keys=True):  # 1 is not true, 60 not 60.0
             return None, [_finding("warn", f"{part.as_posix()} was built from a different design than {enc}; "
                                            "rebuild it with gantrel-solid build to check the current one")]
     else:
@@ -223,7 +229,10 @@ def export(path: str | Path, lib: dict, out: str | Path | None = None) -> dict:
         _write_all({files[0]: bom_csv(lines), files[1]: links_md(prod["name"], links)})
     except OSError as exc:
         raise PartsError(f"export: could not write to {target}: {exc.strerror or exc}") from None
-    report, molded = molding(prod, real.parent)
+    try:
+        report, molded = molding(prod, real.parent)
+    except Exception as exc:  # noqa: BLE001  advice for a quote: a fault in it must not hide the files just written
+        report, molded = None, [_finding("warn", f"the check could not run ({type(exc).__name__}: {exc})")]
     findings = [f for f in checked["findings"] if f["level"] != "error"] + own + molded
     findings.sort(key=lambda f: (product.LEVELS.index(f["level"]), f["bus"] or 0, f["text"]))
     return {"ok": True, "result": "exported", "name": prod["name"], "bom": lines, "links": links,

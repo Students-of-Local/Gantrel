@@ -24,6 +24,9 @@ RUN_TIMEOUT = 120
 CHECK_TIMEOUT = 120
 PLATE_MM = 220.0
 PARTS = ("part.step", "part.stl", "part.3mf")
+OUT = "build"              # the job's output folder
+PART = "part.stl"          # the mesh in it that print and molding checks read
+STAMP = "design.json"      # the design build ran, as stamp() writes it
 # Only commands that model the open design; SolidCraft's file, document, app and plugin commands are refused.
 MODELING = ("sketch.", "solid.", "construct.", "face.", "surface.", "body.", "parameters.change", "material.",
             "appearance.", "plastic.")
@@ -70,6 +73,11 @@ def read_design(path: Path) -> dict:
             raise Refused(f"commands[{i}] {cid} reaches outside the design; build exports the files itself")
     sources = data.get("sources") if isinstance(data, dict) else None
     return {"sources": sources, "commands": cmds} if isinstance(sources, list) else {"commands": cmds}
+
+
+def stamp(design: dict) -> str:
+    """The text of the design build runs and leaves in its output folder: read_design's result, not the file."""
+    return json.dumps(design, indent=1) + "\n"
 
 
 def stone_checks(stl: Path) -> list[dict]:
@@ -144,7 +152,7 @@ def is_file_in(dir_fd: int, name: str) -> bool:
 def build(args) -> int:
     try:
         job = job_dir(args.job)
-        out = job / "build"
+        out = job / OUT
         try:
             design = read_design(Path(args.design) if args.design else job / "design.json")
         finally:
@@ -185,7 +193,7 @@ def build(args) -> int:
 
 
 def _build(exe: str, design: dict, work: Path, work_fd: int, out: Path, out_fd: int) -> int:
-    write_in(work_fd, "design.json", json.dumps(design, indent=1) + "\n")
+    write_in(work_fd, STAMP, stamp(design))
     argv = [exe, "run", str(work / "design.json"), "--quiet", "--results", "--json-out", str(work / "results.json")]
     for f in PARTS:
         argv += ["--out", str(work / f)]
