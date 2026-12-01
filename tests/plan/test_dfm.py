@@ -465,8 +465,8 @@ def _on_flange(boxes):
     (shapes.boxes((0, 60, 0, 40, 0, 2), (0, 2, 0, 40, 0, 20), (58, 60, 0, 40, 0, 20), (0, 60, 38, 40, 0, 20),
                   (2, 58, 20, 21, 2, 12), name="u-divider-open-low-y"), 0),
     (LIP_TRAY, "some"),
-    (shapes.boxes(FLANGE, *_on_flange(U_OPEN), name="u-open-on-flange"), "some"),
-    (shapes.boxes(FLANGE, *_on_flange(END_HOLE), name="flange-tray-end-hole"), "some"),
+    (shapes.boxes(FLANGE, *_on_flange(U_OPEN), name="u-open-on-flange"), "warn"),
+    (shapes.boxes(FLANGE, *_on_flange(END_HOLE), name="flange-tray-end-hole"), "warn"),
 ])
 def test_w07e_the_misses_the_docs_name(part, ribs):
     """#85 review r1 F1 and F4 and r2 P2-F1 (#86), listed under What it does not do in PRINTERS.md. The rib test
@@ -476,3 +476,5 @@ def test_w07e_the_misses_the_docs_name(part, ribs):
     change it, and this test with it."""
     rib = next(r for r in dfm.report(part, "z")["rules"] if r["rule"] == "rib")
     assert (rib["values"]["ribs"] == 0) == (ribs == 0)
+    if ribs == "warn":   # the symptom the docs name: whole walls read as ribs, so the ratio is about 1
+        assert rib["status"] == "warn" and rib["values"]["ratio"] == pytest.approx(1.0, abs=0.05)
