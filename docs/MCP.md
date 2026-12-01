@@ -43,6 +43,7 @@ anything else.
 | `parts_device` | `device_id` | One device's ports, connector, logic and power voltages, I2C addresses, and the pages each fact comes from. Read-only. |
 | `parts_compat` | `a`, `b` | Whether two `device:port`s join directly, by a listed cable, through an adapter (wiring or a level shifter), or not, with pin-by-pin wiring and reasons. A `no` is an answer, not an error. Read-only. |
 | `parts_product_check` | `path` | Checks a whole `product.json`: each connection, then each bus's I2C addresses, power source, voltages, current budget and logic levels. A `fail` is an answer with each error in `findings`; a malformed file is an error. Read-only. |
+| `parts_product_export` | `path`, `out` | Checks the product, then writes `bom.csv` and `links.md` into `out` (default `export`), a folder inside the product's folder reached through no `..` and no link, and runs the molding check on its enclosure. A `fail` writes nothing and is an answer with each error in `findings`. Never orders, quotes or pays: the links open supplier pages for the person. Writes local files only. |
 
 File arguments (`path`, `model_path`, `design`) must name an existing regular file whose real location, after
 following links, is inside the person's home folder or the server's working folder (never `/` itself).

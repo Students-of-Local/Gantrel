@@ -226,3 +226,94 @@ def test_mcp_product_check_timeout_keeps_its_advice(tmp_path, monkeypatch):
     r = call("parts_product_check", {"path": _product(tmp_path, WEATHER)})
     assert r.is_error and "Run gantrel-parts product in a terminal" in r.text
     assert "Fix that field" not in r.text
+
+
+TWO = {"name": "two", "devices": {"mcu": "adafruit-4900", "a": "adafruit-4885", "b": "adafruit-4885"},
+       "connections": [{"a": "mcu:qt", "b": "a:qt1"}, {"a": "a:qt2", "b": "b:qt1"}]}
+OUT_FIX = "Give a folder name inside the product's folder, such as export"
+
+
+def _files_under(root):
+    return sorted(p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file())
+
+
+def test_mcp_product_export_writes_inside_the_product_folder(tmp_path, monkeypatch):
+    _device_env(tmp_path, monkeypatch)
+    r = call("parts_product_export", {"path": _product(tmp_path, WEATHER)})
+    assert not r.is_error and r.data["result"] == "exported" and r.data["dfm"] is None
+    assert (tmp_path / "export" / "bom.csv").is_file() and (tmp_path / "export" / "links.md").is_file()
+    assert r.data["next"].startswith("Give the person bom.csv and links.md in export; the links open supplier "
+                                     "pages and Gantrel never orders")
+    assert "Molding" not in r.data["next"]
+    r = call("parts_product_export", {"path": _product(tmp_path, TWO, "two.json"), "out": "two-out"})
+    assert not r.is_error and r.data["result"] == "fail" and not (tmp_path / "two-out").exists()
+    assert r.data["next"].startswith("Fix each error in findings (parts_device and parts_compat show the facts), "
+                                     "then call parts_product_export again")
+    r = call("parts_product_export", {"path": _product(tmp_path, WEATHER), "out": "parts/run1"})
+    assert not r.is_error and (tmp_path / "parts" / "run1" / "bom.csv").is_file()
+    assert r.data["next"].startswith("Give the person bom.csv and links.md in parts/run1;")
+
+
+def test_mcp_product_export_refuses_a_folder_outside(tmp_path, monkeypatch):
+    _device_env(tmp_path, monkeypatch)
+    (tmp_path / "p").mkdir()
+    (tmp_path / "elsewhere").mkdir()
+    path = _product(tmp_path / "p", WEATHER)
+    before = _files_under(tmp_path)
+    for bad in ("../x", "/tmp/gantrel-x", "a/../../x", "", "  ", "a\x00b"):
+        r = call("parts_product_export", {"path": path, "out": bad})
+        assert r.is_error and OUT_FIX in r.text, (bad, r.text)
+    (tmp_path / "p" / "link").symlink_to(tmp_path / "elsewhere", target_is_directory=True)
+    (tmp_path / "p" / "real").mkdir()
+    (tmp_path / "p" / "real" / "deep").symlink_to(tmp_path / "elsewhere", target_is_directory=True)
+    for bad in ("link", "real/deep/x"):
+        r = call("parts_product_export", {"path": path, "out": bad})
+        assert r.is_error and "goes through the link" in r.text and OUT_FIX in r.text, (bad, r.text)
+    assert _files_under(tmp_path) == before
+    (tmp_path / "p" / "f").write_text("not a folder", encoding="utf-8")
+    r = call("parts_product_export", {"path": path, "out": "f"})
+    assert r.is_error and "is not a folder" in r.text
+
+
+def test_mcp_product_export_reports_the_molding_check(tmp_path, monkeypatch):
+    from test_export import _box_tray, _stl, _tray
+
+    _device_env(tmp_path, monkeypatch)
+    _stl(tmp_path / "case.stl", _tray().tris)
+    r = call("parts_product_export", {"path": _product(tmp_path, WEATHER | {"enclosure": "case.stl"})})
+    assert not r.is_error and r.data["dfm"]["verdict"] == "ready"
+    assert ". Molding: ready on the z pull" in r.data["next"] and "before they ask for a quote" not in r.data["next"]
+    _stl(tmp_path / "case.stl", _box_tray().tris)
+    r = call("parts_product_export", {"path": _product(tmp_path, WEATHER | {"enclosure": "case.stl"})})
+    assert not r.is_error and r.data["dfm"]["verdict"] == "needs_changes"
+    assert ". Molding: needs_changes on the z pull. Tell the person each molding finding before they ask for a " \
+           "quote" in r.data["next"]
+    assert "Tell the person each warning before they build it" in r.data["next"]
+
+
+def test_mcp_product_export_refusals_keep_their_advice(tmp_path, monkeypatch):
+    from gantrel_mcp import server
+
+    _device_env(tmp_path, monkeypatch)
+    r = call("parts_product_export", {"path": _product(tmp_path, WEATHER | {"extra": 1})})
+    assert r.is_error and "product: unknown keys ['extra']" in r.text
+    assert "Fix that field in the product file, then call parts_product_export again" in r.text
+    monkeypatch.setattr(server, "PARTS_S", 0.001)
+    r = call("parts_product_export", {"path": _product(tmp_path, WEATHER)})
+    assert r.is_error and "Run gantrel-parts product in a terminal" in r.text and "Fix that field" not in r.text
+
+
+def test_mcp_product_export_is_a_local_write():
+    import asyncio
+
+    from mcp import Client
+
+    from gantrel_mcp.server import build
+
+    async def go():
+        async with Client(build()) as c:
+            return {t.name: t for t in (await c.list_tools()).tools}
+    tool = asyncio.run(go())["parts_product_export"]
+    a = tool.annotations
+    assert (a.read_only_hint, a.destructive_hint, a.open_world_hint) == (False, False, False)
+    assert "never orders" in tool.description

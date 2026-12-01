@@ -77,7 +77,8 @@ unknown source, a pinout that doesn't fit its connector, or a bad LCSC number or
 
 The seed set is five Qwiic / STEMMA QT boards (QT Py RP2040, SHT40, BME280, VL53L0X, 128x32 OLED), the
 JST SH 4-pin header and housing, and Adafruit's 100 mm JST SH cable. The same three commands are MCP tools:
-`parts_devices`, `parts_device` and `parts_compat`, and `parts_product_check` runs the product check below.
+`parts_devices`, `parts_device` and `parts_compat`, `parts_product_check` runs the product check below, and
+`parts_product_export` runs export.
 
 ## Products
 
@@ -145,5 +146,11 @@ gets a note or a warning instead. `--json` adds `dfm`: the file
 checked, the verdict, the pull and each rule. A failing rule is a warning and a rule that warns is a
 note. The check is advice to settle before you ask a molder for a quote: it never stops the export, and
 `bom.csv` and `links.md` are written whatever it finds.
+
+Over MCP, `parts_product_export` runs the same export. Its `out` is a folder name inside the product's
+folder (default `export`); an absolute path, a `..` or a link on the way is refused, so the model never
+chooses where files land outside the product it was given. Its `next` names the folder to hand the person,
+the molding verdict and pull when the product has an enclosure, and asks the model to pass on each molding
+finding before the person asks for a quote when the verdict is `at_risk` or `needs_changes`.
 
 Gantrel never orders, quotes or pays for anything: the person opens the links.

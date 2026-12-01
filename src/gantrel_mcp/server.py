@@ -2,7 +2,7 @@
 
 Read tools: printers, printer_status, filaments, jobs, camera_snapshot, plan, check, risk, solid_measure.
 Safe write tools: slice, upload (never starts), pause, cancel, emergency_stop, solid_build (never touches a
-printer).
+printer), parts_product_export (writes a bill of materials and buy links; never orders).
 print_start and print_resume start or resume a print only after the person answers a Local Studio
 card (gantrel_mcp.start). Every tool returns JSON text; an error is one plain sentence.
 
@@ -26,7 +26,7 @@ from mcp_types import ToolAnnotations
 
 from gantrel_printer import cli, config, safety, slicing
 from gantrel_printer.adapters import adapter_class
-from gantrel_printer.errors import PrinterError, Refused, SafetyError
+from gantrel_printer.errors import ConfigError, PrinterError, Refused, SafetyError
 
 from . import __version__, files, printerlock, start
 
@@ -135,6 +135,33 @@ def parts(*args: str) -> dict:
     if code != 0 and args[0] != "doctor" and not answer:
         raise PrinterError(data.get("error", f"gantrel-parts {args[0]} failed (exit {code})"))
     return data
+
+
+def export_dir(base: Path, out) -> Path:
+    """The folder `out` names inside the product folder `base`: a relative name with no '..' and no link at any
+    step, so the files land only where the product lives. ConfigError otherwise."""
+    fix = "Give a folder name inside the product's folder, such as export"
+    if not isinstance(out, str) or not out.strip() or "\x00" in out:
+        raise ConfigError("the out folder is empty or not a folder name", fix)
+    rel = Path(out)
+    if rel.is_absolute() or ".." in rel.parts:
+        raise ConfigError(f"out {files.shown(out)} is not inside the product's folder", fix)
+    p = base
+    for part in rel.parts:
+        p = p / part
+        if p.is_symlink():
+            raise ConfigError(f"out {files.shown(out)} goes through the link {files.shown(p.relative_to(base))}", fix)
+    return base / rel
+
+
+def _said(r: dict) -> str:
+    """The suffix the product tools add for the warnings and notes in findings."""
+    said, text = {f["level"] for f in r.get("findings", [])}, ""
+    if "warn" in said:
+        text += ". Tell the person each warning before they build it"
+    if "note" in said:
+        text += ". Pass the notes on to the person: each is a check the library could not make."
+    return text
 
 
 def build() -> MCPServer:
@@ -517,16 +544,41 @@ def build() -> MCPServer:
                 raise
             raise Refused(str(err), "Fix that field in the product file, then call parts_product_check again") \
                 from None
-        said = {f["level"] for f in r.get("findings", [])}
         if r.get("result") == "fail":
             r["next"] = ("Fix each error in findings (parts_device and parts_compat show the facts), then call "
                          "parts_product_check again")
         else:
             r["next"] = "It passes"
-        if "warn" in said:
-            r["next"] += ". Tell the person each warning before they build it"
-        if "note" in said:
-            r["next"] += ". Pass the notes on to the person: each is a check the library could not make."
+        r["next"] += _said(r)
+        return dumps(r)
+
+    @tool(WRITE)
+    def parts_product_export(path: str, out: str = "export") -> str:
+        """Check a product.json, then write bom.csv and links.md into `out`, a folder inside the product's
+        folder, and run the molding check on its enclosure. Gantrel never orders, quotes or pays: the links
+        open supplier pages for the person. A product that fails writes nothing, with each error in findings."""
+        real = files.checked(path, "product")
+        target = export_dir(real.parent, out)
+        try:
+            r = parts("product", "export", "--json", "--out", str(target), "--", str(real))
+        except Refused as err:
+            if not str(err).startswith("product:"):  # export's own refusal or a timeout keeps its own advice
+                raise
+            raise Refused(str(err), "Fix that field in the product file, then call parts_product_export again") \
+                from None
+        if r.get("result") == "fail":
+            r["next"] = ("Fix each error in findings (parts_device and parts_compat show the facts), then call "
+                         "parts_product_export again")
+        else:
+            where = target.relative_to(real.parent).as_posix()
+            r["next"] = (f"Give the person bom.csv and links.md in {where}; the links open supplier pages and "
+                         "Gantrel never orders")
+            dfm = r.get("dfm")
+            if dfm:
+                r["next"] += f". Molding: {dfm['verdict']} on the {dfm['pull']} pull"
+                if dfm["verdict"] in ("at_risk", "needs_changes"):
+                    r["next"] += ". Tell the person each molding finding before they ask for a quote"
+        r["next"] += _said(r)
         return dumps(r)
 
     # ------------------------------------------------------------ start and resume: the person decides
