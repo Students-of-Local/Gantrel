@@ -159,3 +159,54 @@ def test_mcp_compat_crash_is_an_error(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     r = call("parts_compat", {"a": "adafruit-4900:qt", "b": "adafruit-4885:qt1"})
     assert r.is_error and "disk gone" in r.text
+
+
+WEATHER = {"name": "weather station",
+           "devices": {"mcu": "adafruit-4900", "th": "adafruit-4885", "oled": "adafruit-4440"},
+           "connections": [{"a": "mcu:qt", "b": "th:qt1"}, {"a": "th:qt2", "b": "oled:qt1"}]}
+
+
+def _product(tmp_path, prod, name="product.json"):
+    path = tmp_path / name
+    path.write_text(json.dumps(prod), encoding="utf-8")
+    return str(path)
+
+
+def test_mcp_product_check_pass_and_fail(tmp_path, monkeypatch):
+    _device_env(tmp_path, monkeypatch)
+    r = call("parts_product_check", {"path": _product(tmp_path, WEATHER)})
+    assert not r.is_error and r.data["result"] == "pass"
+    assert r.data["buses"][0]["i2c"] == {"oled": "0x3C", "th": "0x44"}
+    assert r.data["next"] == ("It passes. Pass the notes on to the person: each is a check the library could "
+                              "not make.")
+    two = {"name": "two", "devices": {"mcu": "adafruit-4900", "a": "adafruit-4885", "b": "adafruit-4885"},
+           "connections": [{"a": "mcu:qt", "b": "a:qt1"}, {"a": "a:qt2", "b": "b:qt1"}]}
+    r = call("parts_product_check", {"path": _product(tmp_path, two, "two.json")})
+    assert not r.is_error and r.data["result"] == "fail"
+    assert r.data["next"].startswith("Fix each error in findings")
+    assert any(f["level"] == "error" and "0x44" in f["text"] for f in r.data["findings"])
+
+
+def test_mcp_product_check_warnings(tmp_path, monkeypatch):
+    from test_devices import _lib
+
+    lib_path = tmp_path / "devices.json"
+    lib_path.write_text(json.dumps(_lib()), encoding="utf-8")
+    _device_env(tmp_path, monkeypatch, lib_path)
+    prod = {"name": "l5", "devices": {"mcu": "adafruit-4900", "l5": "logic5"},
+            "connections": [{"a": "mcu:qt", "b": "l5:qt"}]}
+    r = call("parts_product_check", {"path": _product(tmp_path, prod)})
+    assert not r.is_error and r.data["result"] == "pass"
+    assert r.data["next"].startswith("It passes with warnings: tell the person each one")
+
+
+def test_mcp_product_check_refuses(tmp_path, monkeypatch):
+    _device_env(tmp_path, monkeypatch)
+    r = call("parts_product_check", {"path": _product(tmp_path, WEATHER | {"extra": 1})})
+    assert r.is_error and "unknown keys ['extra']" in r.text
+    r = call("parts_product_check", {"path": str(tmp_path / "none.json")})
+    assert r.is_error and "no file at" in r.text
+    r = call("parts_product_check", {"path": "/etc/hosts"})
+    assert r.is_error and "outside your home folder" in r.text
+    r = call("parts_product_check", {"path": str(tmp_path)})
+    assert r.is_error and "not a regular file" in r.text

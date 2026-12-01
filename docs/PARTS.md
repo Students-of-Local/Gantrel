@@ -77,7 +77,7 @@ unknown source, a pinout that doesn't fit its connector, or a bad LCSC number or
 
 The seed set is five Qwiic / STEMMA QT boards (QT Py RP2040, SHT40, BME280, VL53L0X, 128x32 OLED), the
 JST SH 4-pin header and housing, and Adafruit's 100 mm JST SH cable. The same three commands are MCP tools:
-`parts_devices`, `parts_device` and `parts_compat`.
+`parts_devices`, `parts_device` and `parts_compat`, and `parts_product_check` runs the product check below.
 
 ## Products
 

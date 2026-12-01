@@ -42,6 +42,7 @@ anything else.
 | `parts_devices` | `kind` | Lists the device library: boards, sensors, displays and modules, with port ids. Read-only. |
 | `parts_device` | `device_id` | One device's ports, connector, logic and power voltages, I2C addresses, and the pages each fact comes from. Read-only. |
 | `parts_compat` | `a`, `b` | Whether two `device:port`s join directly, by a listed cable, through an adapter (wiring or a level shifter), or not, with pin-by-pin wiring and reasons. A `no` is an answer, not an error. Read-only. |
+| `parts_product_check` | `path` | Checks a whole `product.json`: each connection, then each bus's I2C addresses, power source, voltages, current budget and logic levels. A `fail` is an answer with each error in `findings`; a malformed file is an error. Read-only. |
 
 File arguments (`path`, `model_path`, `design`) must name an existing regular file whose real location, after
 following links, is inside the person's home folder or the server's working folder (never `/` itself).

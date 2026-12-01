@@ -131,7 +131,7 @@ def parts(*args: str) -> dict:
         raise PrinterError(f"gantrel-parts {args[0]} printed no result (exit {code})", err.strip()[-300:])
     if code == 2:
         raise Refused(data.get("error", "gantrel-parts refused"))
-    answer = code == 1 and args[0] == "compat" and "result" in data  # compat's "no" is an answer
+    answer = code == 1 and args[0] in ("compat", "product") and "result" in data  # a "no" or "fail" is an answer
     if code != 0 and args[0] != "doctor" and not answer:
         raise PrinterError(data.get("error", f"gantrel-parts {args[0]} failed (exit {code})"))
     return data
@@ -503,6 +503,24 @@ def build() -> MCPServer:
                      }.get(r.get("result"), "They do not join as listed: reasons say why. Pick another port or device")
         if r.get("notes"):
             r["next"] += ". Pass the notes on to the person."
+        return dumps(r)
+
+    @tool(READ)
+    def parts_product_check(path: str) -> str:
+        """Check a whole product.json: every connection, then each bus's I2C addresses, power source, voltages,
+        current budget and logic levels. A product that fails is an answer, with each error in findings."""
+        real = files.checked(path, "product")
+        r = parts("product", "check", "--json", "--", str(real))
+        said = {f["level"] for f in r.get("findings", [])}
+        if r.get("result") == "fail":
+            r["next"] = ("Fix each error in findings (parts_device and parts_compat show the facts), then call "
+                         "parts_product_check again")
+        elif "warn" in said:
+            r["next"] = "It passes with warnings: tell the person each one before they build it"
+        else:
+            r["next"] = "It passes"
+        if "note" in said:
+            r["next"] += ". Pass the notes on to the person: each is a check the library could not make."
         return dumps(r)
 
     # ------------------------------------------------------------ start and resume: the person decides
