@@ -14,7 +14,7 @@ import json
 import os
 import re
 import secrets
-import stat
+import shlex
 import unicodedata
 from pathlib import Path
 
@@ -110,25 +110,33 @@ def _finding(level: str, text: str) -> dict:
     return {"level": level, "bus": None, "text": f"molding: {text}"}
 
 
-def _read(path: Path, limit: int) -> bytes:
-    """A regular file's bytes. The open follows no link at its last step and never waits on a pipe; OSError when
-    the file is not a regular one or is over `limit` bytes."""
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
-    with os.fdopen(os.open(path, flags), "rb") as fh:
-        if not stat.S_ISREG(os.fstat(fh.fileno()).st_mode):
-            raise OSError(f"{path.name} is not a regular file")
-        data = fh.read(limit + 1)
-    if len(data) > limit:
-        raise OSError(f"{path.name} is over {limit // (1 << 20)} MB")
-    return data
-
-
-def _stamp(stamp: Path) -> object:
-    """The design gantrel-solid build left in its output folder, or None when it is missing or will not parse."""
+def _read_under(root: Path, rel: Path, limit: int, read_in) -> bytes:
+    """A regular file's bytes, at `rel` under the real folder `root`, reached one folder at a time with no link
+    followed at any step and no wait on a pipe, through build's own read_in. OSError when a step is a link, the
+    file is not a regular one, or it is over `limit` bytes."""
+    from gantrel_printer.plan import mesh
+    fd = os.open(root, os.O_RDONLY | os.O_DIRECTORY)
     try:
-        return json.loads(_read(stamp, DESIGN_MAX))
-    except (OSError, ValueError, RecursionError):
-        return None
+        for part in rel.parts[:-1]:
+            nxt = os.open(part, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=fd)
+            os.close(fd)
+            fd = nxt
+        try:
+            return read_in(fd, rel.name, limit)[0]
+        except mesh.MeshError:
+            raise OSError(f"{rel.name} is over {limit // (1 << 20)} MB") from None
+    finally:
+        os.close(fd)
+
+
+def _build_hint(design: Path, solid) -> str:
+    """The command that builds `design` (relative to the product folder, links resolved) where export looks:
+    its own folder's build folder. Paths are quoted for a shell; --design is left out for the default name."""
+    job = design.parent.as_posix()
+    cmd = f"gantrel-solid build --job {shlex.quote(job)}"
+    if design.name != solid.DESIGN:
+        cmd += f" --design {shlex.quote(design.as_posix())}"
+    return f"{cmd} (in the product folder)"
 
 
 def molding(prod: dict, base: Path) -> tuple[dict | None, list[dict]]:
@@ -156,31 +164,40 @@ def molding(prod: dict, base: Path) -> tuple[dict | None, list[dict]]:
         # ran sit in that folder's build folder. A design built into another job is not found.
         job = Path(enc).parent
         part, stamp = job / solid.OUT / solid.PART, job / solid.OUT / solid.STAMP
-        rel, build = part.as_posix(), f"gantrel-solid build --job {job.as_posix()} (in the product folder)"
-        root = os.path.realpath(base)
-        real = {p: Path(os.path.realpath(base / p)) for p in (part, stamp)}
-        for p in (part, stamp):  # each is then opened by this resolved path, never by the link again
+        root = Path(os.path.realpath(base))
+        real = {p: Path(os.path.realpath(base / p)) for p in (Path(enc), part, stamp)}
+        for p in (part, stamp):
             if not real[p].is_relative_to(root):
                 return None, [_finding("warn", f"{p.as_posix()} leads outside the product folder")]
+        # Each file is read by its resolved path under the product folder, one folder at a time with no link
+        # followed, so a link swapped in after the check above is refused, not read.
+        under = {p: r.relative_to(root) for p, r in real.items()}
+        build = _build_hint(under[Path(enc)], solid)
+
+        def read(p: Path, limit: int) -> bytes:
+            return _read_under(root, under[p], limit, solid.read_in)
+
         try:
-            design = solid.parse_design(json.loads(_read(base / enc, DESIGN_MAX)))
+            design = solid.parse_design(json.loads(read(Path(enc), DESIGN_MAX)))
         except OSError as exc:
             return None, [_finding("warn", f"could not read {enc}: {exc.strerror or exc}")]
         except (Unbuildable, ValueError, RecursionError) as exc:
             why = str(exc) if isinstance(exc, Unbuildable) else "it is not JSON build can read"
             return None, [_finding("note", f"{enc} is not a design gantrel-solid can build ({why}), so there is no "
                                            "built part to check")]
+        rel = part.as_posix()
         if not real[part].exists():
             return None, [_finding("note", f"build the enclosure with {build} to check it for molding")]
-        got = _stamp(real[stamp])
-        if got is None:
+        try:
+            got = json.loads(read(stamp, DESIGN_MAX))
+        except (OSError, ValueError, RecursionError):
             return None, [_finding("warn", f"{stamp.as_posix()} is missing or unreadable, so {rel} cannot be matched "
                                            f"to {enc}; rebuild it with {build} to check it")]
         if json.dumps(got, sort_keys=True) != json.dumps(design, sort_keys=True):  # 1 is not true, 60 not 60.0
             return None, [_finding("warn", f"{rel} was built from a different design than {enc}; rebuild it with "
                                            f"{build} to check the current one")]
         try:
-            m = mesh.read_stl(_read(real[part], mesh.MAX_BYTES))
+            m = mesh.read_stl(read(part, mesh.MAX_BYTES))
         except mesh.MeshError as exc:
             return None, [_finding("warn", f"could not read {rel}: {exc.message}")]
         except OSError as exc:
