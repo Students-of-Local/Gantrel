@@ -1,6 +1,6 @@
 """Gantrel's MCP server, stdio only (docs/MCP.md).
 
-Read tools: printers, printer_status, filaments, jobs, camera_snapshot, plan, check, solid_measure.
+Read tools: printers, printer_status, filaments, jobs, camera_snapshot, plan, check, risk, solid_measure.
 Safe write tools: slice, upload (never starts), pause, cancel, emergency_stop, solid_build (never touches a
 printer).
 print_start and print_resume start or resume a print only after the person answers a Local Studio
@@ -244,6 +244,26 @@ def build() -> MCPServer:
         return dumps({"printer": prof.key, "material": fil.name, "goal": g, "part_orientation": turned, **c,
                       "next": "Fix every failed rule as its advice says, then check again" if not c["ok"] else
                       "The settings pass; tell the person about any warnings"})
+
+    @tool(READ)
+    def risk(path: str, printer: str | None = None, material: str = "PLA", supports: str = "auto",
+             brim_mm: float = 0.0, orient: str | None = None, plan: dict | None = None) -> str:
+        """Predict whether an STL or 3MF will fail to print, and why: twelve rules and a verdict (will_fail,
+        at_risk or should_print), as gantrel-printer risk --json does. Contacts no printer and slices nothing.
+
+        printer: a paired printer name or a profile key (default generic-marlin-220). supports: off, auto or on.
+        orient: best (the planner's orientation, the default) or asis (as drawn). plan: the whole plan result,
+        to judge the original part turned the plan's way (then leave orient out).
+        """
+        from gantrel_printer.plan import risk as prisk
+
+        if supports not in prisk.SUPPORTS:
+            raise ValueError(f"supports must be one of {', '.join(prisk.SUPPORTS)}")
+        if orient is not None and orient not in prisk.ORIENTS:
+            raise ValueError(f"orient must be one of {', '.join(prisk.ORIENTS)}")
+        model = files.checked(path, "model")
+        rep = cli.risk_for(str(model), printer, material, supports, brim_mm, orient, plan)
+        return dumps({**rep, "next": cli.RISK_NEXT[rep["verdict"]]})
 
     # ------------------------------------------------------------ write, never starts
 

@@ -497,6 +497,54 @@ pack's own max_flow when the profile is a pack) to both slicers, as PrusaSlicer'
 and only when the standard settings are over the cap. Its Bowden retraction (0.8 mm) is under the Bowden
 range and warns.
 
+### Predicting failure
+
+`gantrel-printer risk <file> [--printer <key>] [--material <family>] [--supports off|auto|on] [--brim MM]
+[--orient best|asis | --plan PLAN.JSON] [--json]` says whether a part will fail to print, and why. It
+reads one mesh in one orientation on one printer (default `generic-marlin-220`) with one filament
+(default PLA). It never slices, never contacts a printer and never uses the network. `--orient best`
+(the default) judges the planner's best orientation, `asis` the file as drawn, and `--plan` the part
+turned the way a `plan --json` result chose (its `orientations[0]`; the report's `orientation.mode` is
+then `plan`). `--plan` and `--orient` together are refused. The MCP `risk` tool runs the same code.
+
+Each rule returns its name, pass, warn, fail or skip, the formula, the numbers and the fix, in the
+same shape as the check above. The rules run in this order:
+
+| Rule | Fails when | Warns when | Supports cure it |
+|---|---|---|---|
+| `closed` | the mesh has open or nonmanifold edges | never | no |
+| `fits` | the part is bigger than the bed either way round, or taller than the printer builds | never | no |
+| `printer_material` | one of the check's hotend, bed, enclosure, hardened nozzle or direct drive rules fails at the material's coolest temperatures | one of them warns | no |
+| `floating_body` | a separate body starts more than one first layer above the bed | supports are on but Gantrel's estimate puts none there | yes |
+| `islands` | a point or level plateau more than one first layer up, lower than all its neighbours, has solid just above it | supports are on but Gantrel's estimate puts none there | yes |
+| `overhang` | area faces down past 60 degrees from vertical (or the material's overhang limit, if higher) | area faces down between the material's overhang limit and 60 degrees | yes |
+| `bridge` | the longest bridge is over 50 mm | the longest bridge is over 25 mm | yes |
+| `bed_contact` | a body's bed contact plus brim is under 10 mm2 | under 50 mm2 | no |
+| `tip_over` | a body's height / (narrower side of its bed contact + 2 x brim) is over 8 | over 3 | no |
+| `thin_wall` | the thinnest wall is under half the nozzle | under one line width | no |
+| `warp` | a material that needs an enclosure has a bed contact diagonal over 100 mm on an open printer | over 50 mm on an open printer, or over 100 mm enclosed | no |
+| `small_layer` | never | the fastest layer is under the material's minimum layer time | no |
+
+A rule that supports cure fails (or warns) only with `--supports off`. With `auto` or `on` (the same
+here) it passes, its values carry the support volume and contact area, and its fix notes the scar
+supports leave; those rules are listed in `notes` and printed as NOTE lines. If Gantrel's support
+estimate puts no support where the rule found a problem, the rule warns instead: check the slicer's
+preview. `overhang` leaves bridged faces to `bridge`. `bed_contact`, `tip_over` and `warp` judge each
+body that touches the bed, and the worst one decides; a brim is a ring around each contact patch.
+`thin_wall` is skipped over 200000 triangles or when its rays find no wall, and `tip_over` and
+`warp` when nothing touches the bed; a skip says why and never changes the verdict.
+
+The verdict is `will_fail` if any rule fails, `at_risk` if none fails and any warns, and
+`should_print` otherwise. The exit status is 0 for `should_print` and `at_risk`, 3 for `will_fail`
+and 2 for bad input. With `--json`, bad input prints `{"error", "fix", "next"}` on stdout; without it
+the `ERROR:` and `NEXT:` lines go to stderr. The same inputs give the same JSON, apart from `seconds`.
+
+The overhang limit and minimum layer time come from the filament table. Every other threshold has no
+citation and is a Gantrel default: 60 degrees, 50 mm bridges, 10 and 50 mm2, aspect 8, half a nozzle,
+and 50 and 100 mm are named in `plan/risk.py` and marked uncited; the 25 mm bridge, aspect 3 and one
+line width are shared with `plan/check.py` and the optimizer so the two agree. Slice 2 tunes them
+against a slicer.
+
 ## Sharing a printer setup
 
 Once a printer works, its setup can be saved as a printer pack and shared with other owners of the

@@ -67,7 +67,7 @@ Calibration prints (`gantrel-printer calibrate <printer> first-layer|temp-tower|
 
 ### Planning a print
 
-`gantrel-printer plan` and `gantrel-printer check`. Details and formulas in [docs/PRINTERS.md](docs/PRINTERS.md#planning-a-print). Everything below is proven by unit tests on synthetic meshes built in code (`tests/plan/`); no planned part has been sliced or printed for real yet.
+`gantrel-printer plan`, `gantrel-printer check` and `gantrel-printer risk`. Details and formulas in [docs/PRINTERS.md](docs/PRINTERS.md#planning-a-print). Everything below is proven by unit tests on synthetic meshes built in code (`tests/plan/`); no planned part has been sliced or printed for real yet.
 
 | Part | Proven |
 |---|---|
@@ -76,6 +76,7 @@ Calibration prints (`gantrel-printer calibrate <printer> first-layer|temp-tower|
 | Time and filament estimate | Unit tests on a 20 mm cube against the formulas worked by hand. Never compared with a slicer's estimate or a real print time; treat it as a rough guide. The slicer G-code reader is tested on PrusaSlicer and OrcaSlicer comment formats only. |
 | Settings check | Unit tests: every rule has a passing and a failing case. The material numbers are cited (materials.json); printer limits are cited for the Creality K2 and K2 Plus and are Gantrel's marked defaults elsewhere. The flow cap is the printer vendor's own Generic filament preset in OrcaSlicer where one exists (12 printers, `printer_material_flow.json`), else Gantrel's rule (90 percent of the lower of hotend and filament); each result names its source. These are slicer presets, not measured on our printers. |
 | Optimizer | Unit tests: for every printer, filament and goal it either passes its own check or refuses with the reason. Not tuned against real prints. |
+| Failure risk (`risk`) | Math-proven on meshes built in code only: unit tests for every rule's pass, warn and fail cases (`tests/plan/test_risk.py`), the MCP tool and the plan's orientation. Not yet checked against a slicer (slice 2 compares it with PrusaSlicer) or a real print. Its uncited thresholds are Gantrel defaults. |
 | Mesh files | Unit tests: binary and ASCII STL round trip, the first build object of a 3MF, including Bambu Studio and OrcaSlicer's layout with components in `3D/Objects/*.model` and their transforms (built in code, not a file saved by either slicer), malformed files, component cycles and paths outside the archive refused, size and triangle limits enforced. |
 
 ### Watching a print
@@ -110,7 +111,7 @@ Calibration prints (`gantrel-printer calibrate <printer> first-layer|temp-tower|
 
 | Part | Proven |
 |---|---|
-| The 22 tools list and answer through the MCP SDK (mcp 2.3.0) | Fake: in-process client, and `bin/gantrel-mcp` answering initialize and tools/list over stdio from a copy of the plugin without `scripts` and `tests` (the catalog's exclude), writing nothing in that copy. Each checkout gets its own environment, keyed on its resolved path (`tests/mcp/test_launcher.py`, with a stub `uv`). |
+| The 23 tools list and answer through the MCP SDK (mcp 2.3.0) | Fake: in-process client, and `bin/gantrel-mcp` answering initialize and tools/list over stdio from a copy of the plugin without `scripts` and `tests` (the catalog's exclude), writing nothing in that copy. Each checkout gets its own environment, keyed on its resolved path (`tests/mcp/test_launcher.py`, with a stub `uv`). |
 | A print starts only on the exact answer Start print, once, with a token bound to that job, file hash and printer | Fake (Moonraker fake). Don't start, Stop, a refusal, typed text and near misses ("start print", "Start print.") start nothing. |
 | No answer in time withdraws the card; nothing starts. One 50 s budget covers the checks, the wait and the start, so the call ends under the client's 60 s, and an answer too late or checks too slow to start in time start nothing | Fake, with the budget shortened in the test, a slow fake status and a late answer. |
 | While a start card is open, pause, cancel and emergency_stop on another printer still answer at once | Fake: a card held open through the in-process client; each stop returns within 2 s while the card is still open. The same test fails when the SDK is patched to run sync tools on the event loop. |
