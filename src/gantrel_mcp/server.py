@@ -513,6 +513,8 @@ def build() -> MCPServer:
         try:
             r = parts("product", "check", "--json", "--", str(real))
         except Refused as err:
+            if not str(err).startswith("product:"):  # a timeout or an unreadable file keeps its own advice
+                raise
             raise Refused(str(err), "Fix that field in the product file, then call parts_product_check again") \
                 from None
         said = {f["level"] for f in r.get("findings", [])}

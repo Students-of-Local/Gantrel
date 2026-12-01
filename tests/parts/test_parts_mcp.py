@@ -216,3 +216,13 @@ def test_mcp_product_check_refuses(tmp_path, monkeypatch):
     assert r.is_error and "outside your home folder" in r.text
     r = call("parts_product_check", {"path": str(tmp_path)})
     assert r.is_error and "not a regular file" in r.text
+
+
+def test_mcp_product_check_timeout_keeps_its_advice(tmp_path, monkeypatch):
+    from gantrel_mcp import server
+
+    _device_env(tmp_path, monkeypatch)
+    monkeypatch.setattr(server, "PARTS_S", 0.001)
+    r = call("parts_product_check", {"path": _product(tmp_path, WEATHER)})
+    assert r.is_error and "Run gantrel-parts product in a terminal" in r.text
+    assert "Fix that field" not in r.text
