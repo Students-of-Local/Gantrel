@@ -143,8 +143,9 @@ gives the exact command to run in the product folder, with links resolved, paths
 reads the enclosure and each build file folder by folder from the product folder, following no link,
 and reads regular files only, up to 1 MB for a design. A file of another kind, a design build would
 refuse, a part not built yet, or any of these files that links outside the product folder gets a note
-or a warning instead. The check runs on macOS and Linux, where it can refuse a link at each step;
-elsewhere export says it did not run. `--json` adds `dfm`: the file
+or a warning instead. The check runs where the system can open a file one folder at a time refusing links (macOS and
+Linux); elsewhere export says it did not run. When a resolved path has characters a note cannot show,
+the note names no command rather than one that would name the wrong file. `--json` adds `dfm`: the file
 checked, the verdict, the pull and each rule. A failing rule is a warning and a rule that warns is a
 note. The check is advice to settle before you ask a molder for a quote: it never stops the export, and
 `bom.csv` and `links.md` are written whatever it finds.

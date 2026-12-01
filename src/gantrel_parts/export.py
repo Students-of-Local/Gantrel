@@ -142,6 +142,9 @@ def _build_hint(job: Path, design: Path, solid) -> str:
     """The command that builds `design` into `job`'s build folder, where export looks (both relative to the
     product folder, links resolved). Values are quoted for a shell and joined with '=', so a name that starts
     with '-' is not read as an option; --design is left out when build would read that file anyway."""
+    if not all(product._plain(p.as_posix()) for p in (job, design)):
+        return ("gantrel-solid build, run on that design from the product folder (its real path has characters a "
+                "note cannot show)")
     cmd = f"gantrel-solid build --job={shlex.quote(job.as_posix())}"
     if design != job / solid.DESIGN:
         cmd += f" --design={shlex.quote(design.as_posix())}"
@@ -156,9 +159,6 @@ def molding(prod: dict, base: Path) -> tuple[dict | None, list[dict]]:
     enc = prod.get("enclosure")
     if enc is None:
         return None, []
-    if not _walks():
-        return None, [_finding("note", "the check reads the enclosure only on macOS or Linux, where it can refuse "
-                                       "links on the way to each file")]
     # Here, not at the top, so parts commands that never mold load neither package.
     from gantrel_printer.plan import dfm, mesh
     from gantrel_solid import build as solid
@@ -169,10 +169,13 @@ def molding(prod: dict, base: Path) -> tuple[dict | None, list[dict]]:
     if suffix not in MESHES and suffix != ".json":
         return None, [_finding("note", "the check reads an STL or 3MF enclosure, or a SolidCraft design.json; "
                                        f"{enc} is neither")]
+    if not _walks():
+        return None, [_finding("note", "this system cannot open a file one folder at a time refusing links, so the "
+                                       "check did not run")]
     job = Path(enc).parent
     part, stamp = job / solid.OUT / solid.PART, job / solid.OUT / solid.STAMP
     under = {}
-    for p in (Path(enc), job) + ((part, stamp) if suffix == ".json" else ()):
+    for p in (Path(enc),) + ((job, part, stamp) if suffix == ".json" else ()):   # a mesh never reads its folder
         real = Path(os.path.realpath(base / p))
         if not real.is_relative_to(root):
             return None, [_finding("warn", f"{p.as_posix()} leads outside the product folder")]

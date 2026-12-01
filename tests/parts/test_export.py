@@ -714,11 +714,44 @@ def test_51_an_enclosure_that_leads_outside_is_a_warning_not_a_crash(tmp_path):
         (None, [{"level": "warn", "bus": None, "text": "molding: case.json leads outside the product folder"}])
 
 
-def test_52_a_system_that_cannot_refuse_links_gets_a_note(tmp_path, monkeypatch):
-    """#84 review r2 F14: without dir_fd opens (Windows) the check is not run, and says so."""
-    monkeypatch.setattr(export.os, "supports_dir_fd", set())
+NO_WALK = ("molding: this system cannot open a file one folder at a time refusing links, so the check did not "
+           "run")
+
+
+@pytest.mark.parametrize("lack", ["supports_dir_fd", "O_NOFOLLOW"])
+def test_52_a_system_that_cannot_refuse_links_gets_a_note(tmp_path, monkeypatch, lack):
+    """#84 review r2 F14 and #88 review r1 F2, F3: without dir_fd opens or O_NOFOLLOW (Windows) the check is not
+    run, and says so by what is missing; a file it would not read anyway still gets its own note."""
+    if lack == "supports_dir_fd":
+        monkeypatch.setattr(export.os, "supports_dir_fd", set())
+    else:
+        monkeypatch.delattr(export.os, lack)
     _stl(tmp_path / "case.stl", _tray().tris)
     r = _export(tmp_path, WEATHER | {"enclosure": "case.stl"})
     assert r["result"] == "exported" and r["dfm"] is None
-    assert _molding(r) == [{"level": "note", "bus": None, "text": "molding: the check reads the enclosure only on "
-                            "macOS or Linux, where it can refuse links on the way to each file"}]
+    assert _molding(r) == [{"level": "note", "bus": None, "text": NO_WALK}]
+    (tmp_path / "case.obj").write_text("o case\n", encoding="utf-8")
+    assert export.molding({"enclosure": "case.obj"}, tmp_path)[1][0]["text"].endswith("case.obj is neither")
+
+
+def test_54_a_mesh_whose_folder_links_out_and_back_is_still_checked(tmp_path):
+    """#88 review r1 F1: a mesh enclosure never reads its folder, so only where the file itself lands counts."""
+    (tmp_path / "p").mkdir()
+    _stl(tmp_path / "p" / "real" / "case.stl", _tray().tris)
+    (tmp_path / "out").mkdir()
+    (tmp_path / "out" / "case.stl").symlink_to(tmp_path / "p" / "real" / "case.stl")
+    (tmp_path / "p" / "m").symlink_to(tmp_path / "out", target_is_directory=True)
+    r = export.molding({"enclosure": "m/case.stl"}, tmp_path / "p")
+    assert r[0] is not None and r[0]["source"] == "m/case.stl"
+
+
+def test_55_a_name_a_note_cannot_show_gets_no_command(tmp_path):
+    """#88 review r1 F4: the hint is never a command that names a path other than the real one."""
+    (tmp_path / "shared").mkdir()
+    (tmp_path / "shared" / "\u202ev2.json").write_text(json.dumps(DESIGN), encoding="utf-8")
+    (tmp_path / "case").mkdir()
+    (tmp_path / "case" / "design.json").symlink_to(tmp_path / "shared" / "\u202ev2.json")
+    r = _export(tmp_path, WEATHER | {"enclosure": "case/design.json"})
+    assert _molding(r) == [{"level": "note", "bus": None, "text": "molding: build the enclosure with gantrel-solid "
+                            "build, run on that design from the product folder (its real path has characters a note "
+                            "cannot show) to check it for molding"}]
