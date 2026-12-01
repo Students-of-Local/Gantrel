@@ -545,6 +545,51 @@ and 50 and 100 mm are named in `plan/risk.py` and marked uncited; the 25 mm brid
 line width are shared with `plan/check.py` and the optimizer so the two agree. Slice 2 tunes them
 against a slicer.
 
+### Molding check
+
+`gantrel-printer dfm <file> [--pull x|y|z|auto] [--json]` checks a mesh for straight-pull injection
+molding. The model is a two-plate mold opened along one axis (`z` by default; the mold opening either
+way along an axis gives the same answer). Each face goes to the mold half its normal leans toward and must slide out along that
+direction. The rules, in order, return the same shape as the check above:
+
+- `closed` fails when the mesh has open or nonmanifold edges, faces wound inward next to faces wound
+  out, or negative volume. Then `undercut` is skipped (inside and outside are unknown) and `draft`
+  still runs.
+- `draft` is asin(|n . pull|) per face. It counts a low-draft face when the region of low-draft faces it
+  joins (at shared corners) is at least 0.5 mm deep along the pull, so a finely meshed wall counts.
+  A region that holds faces leaning both ways along the pull is where the mold halves meet on a
+  curved surface (a sphere or a rounded case parted at its widest point), so its leaning faces are
+  left out; faces running flat along the pull still count. It fails when over 1 mm2 of them have under 0.5
+  degrees of draft, and warns when over 1 mm2 have under 1 degree.
+- `undercut` casts 4096 seeded, area-weighted rays from faces with at least 0.5 degrees of draft,
+  each along the pull on its face's side. Any ray that hits the part fails it; `area_mm2` (hits /
+  samples x the area sampled) is an estimate and `at` lists up to 5 spots, spread so separate undercuts
+  all show. It is skipped over 200000
+  triangles, as `thin_wall` is.
+
+`--pull auto` tries `x`, `y` and `z` and keeps the one with the fewest failing rules, then the least
+undercut area, then the least area under 1 degree of draft, then the order `z`, `x`, `y`; `tried`
+shows each axis. The verdict is `needs_changes` if any rule fails, `at_risk` if none fails and any
+warns, and `ready` otherwise. The exit status is 0 for `ready` and `at_risk`, 3 for `needs_changes`
+and 2 for bad input, which prints `{"error", "fix", "next"}` under `--json`. The same mesh gives the
+same JSON on every run.
+
+Sources: the 1 degree warning comes from [Protolabs, injection molding
+basics](https://www.protolabs.com/resources/design-tips/injection-molding-basics/) (1 to 2 degrees on
+polished faces, 3 to 5 on textured). The 0.5 degree failure, 0.5 mm depth and 1 mm2 area are Gantrel
+defaults, uncited; [Stratasys's injection molding design
+guidelines](https://stratasys.com/siteassets/sdm/resources/design-guidelines/injection-molding/injection_molding_design_guidelines_2017.pdf)
+put the floor for ribs at 0.25 to 0.5 degrees. The wall rules planned next use [Protolabs on uniform
+wall thickness](https://www.protolabs.com/resources/design-tips/improving-part-design-with-uniform-wall-thickness/)
+and [Autodesk Moldflow on sink
+marks](https://help.autodesk.com/cloudhelp/2014/ENU/MoldflowComm/files/GUID-E37E12FE-DE85-4173-BCD9-064513224425.htm).
+
+What it does not do: no parting-line search (it judges the axis you give or the best of three), no
+gate or flow analysis, no texture, and no slides or lifters. It does not check wall thickness yet, and it does not judge a part
+drafted under 0.5 degrees both ways from a parting line it sits on (it reads that as a curved parting band). It
+names problems a molder's own review would raise; it never replaces that review and never contacts
+a molder.
+
 ## Sharing a printer setup
 
 Once a printer works, its setup can be saved as a printer pack and shared with other owners of the

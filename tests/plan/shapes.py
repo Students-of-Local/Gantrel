@@ -207,3 +207,19 @@ def hollow_cube(size: float = 30.0, wall: float = 10.0) -> Mesh:
     """A cube with a closed cubic cavity in the middle: the cavity's shell is wound inward."""
     inner = boxes((wall, size - wall, wall, size - wall, wall, size - wall))
     return Mesh(np.concatenate([cube(size).tris, inner.tris[:, [0, 2, 1]]]), name="hollow-cube", kind="test")
+
+
+def tray(w: float = 60.0, d: float = 40.0, h: float = 20.0, wall: float = 2.0, draft_deg: float = 2.0) -> Mesh:
+    """An open-top box, w x d at its rim and h tall, with walls and floor `wall` thick and every wall tilted
+    draft_deg inside and out, so it widens toward the open top. Four rings of four corners, joined by strips:
+    the bottom, the outer rim, the inner rim and the inner floor."""
+    s = math.tan(math.radians(draft_deg))
+
+    def ring(inset, z):
+        return [(inset, inset, z), (w - inset, inset, z), (w - inset, d - inset, z), (inset, d - inset, z)]
+    rings = [ring(h * s, 0.0), ring(0.0, h), ring(wall, h), ring(wall + (h - wall) * s, wall)]
+    tris = _quad(*rings[0][::-1]) + _quad(*rings[3])
+    for a, b in zip(rings, rings[1:]):
+        for k in range(4):
+            tris += _quad(a[k], a[(k + 1) % 4], b[(k + 1) % 4], b[k])
+    return outward(tris, "tray")
