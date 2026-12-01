@@ -222,15 +222,23 @@ def _device(lib: dict, item: str, d: dict) -> None:
 
 # ---------------------------------------------------------------- compat
 
+# Signals that only work together: half of one of these buses is no bus. (TX and RX are not grouped: a
+# transmit-only device, such as a GPS, is a real UART.)
+GROUPS = (frozenset({"SDA", "SCL"}), frozenset({"D+", "D-"}))
+NOT_DATA = POWER | {"GND", "NC"}
+
+
+def cite_keys(obj: dict) -> list[str]:
+    """Every source key an item's `cite` names, sorted."""
+    return sorted({k for v in (obj.get("cite") or {}).values() for k in ([v] if isinstance(v, str) else v)})
+
 
 def _pinkey(p: str) -> tuple[int, str]:
     return (int(p), "") if p.isdigit() else (1 << 30, p)
 
 
 def _agree(x: str, y: str) -> bool:
-    """Two joined pins agree: the same signal, a TX on an RX, or either one not connected."""
-    if "NC" in (x, y):
-        return True
+    """Two joined pins agree: the same signal (NC on NC), or a TX on an RX."""
     if {x, y} <= {"TX", "RX"}:
         return x != y
     return x == y
@@ -260,7 +268,7 @@ def _mate(lib: dict, x: str, y: str) -> dict | None:
 
 
 def _paths(lib: dict, ca: str, cb: str) -> list[tuple[str, dict]]:
-    """(via, a pin -> b pin): the direct mate first, then each cable by id that fits both ends."""
+    """(via, a pin -> b pin): the direct mate first, then each cable by id, each way round that fits."""
     out = []
     m = _mate(lib, ca, cb)
     if m is not None:
@@ -269,18 +277,29 @@ def _paths(lib: dict, ca: str, cb: str) -> list[tuple[str, dict]]:
         c = lib["cables"][cid]
         fwd = {a: b for a, b in c["wires"]}
         back = {b: a for a, b in fwd.items()}
+        seen: list[dict] = []
         for e0, e1, w in ((c["ends"][0], c["ends"][1], fwd), (c["ends"][1], c["ends"][0], back)):
             ma, mb = _mate(lib, ca, e0), _mate(lib, e1, cb)
             if ma is not None and mb is not None:
-                out.append((cid, {pa: mb[w[x]] for pa, x in ma.items() if x in w and w[x] in mb}))
-                break
+                path = {pa: mb[w[x]] for pa, x in ma.items() if x in w and w[x] in mb}
+                if path not in seen:
+                    seen.append(path)
+                    out.append((cid, path))
     return out
 
 
-def _power(pa: dict | None, pb: dict | None) -> tuple[str | None, str | None]:
-    """(why the supplies clash, a note) for two ports' power pins of the same signal."""
-    if not pa or not pb or pa["signal"] != pb["signal"]:
-        return None, None
+def _judge(rows: list[dict], a: str, sa: dict, b: str, sb: dict) -> list[str]:
+    """Why a path fails: a wire joining signals that differ, or a live pin on either port with no wire."""
+    why = [f"pin {r['a_pin']} {r['a_signal']} meets pin {r['b_pin']} {r['b_signal']}"
+           for r in rows if not _agree(r["a_signal"], r["b_signal"])]
+    for ref, pins, wired in ((a, sa, {r["a_pin"] for r in rows}), (b, sb, {r["b_pin"] for r in rows})):
+        why += [f"{ref} pin {p} {pins[p]} has no wire"
+                for p in sorted(pins, key=_pinkey) if pins[p] != "NC" and p not in wired]
+    return why
+
+
+def _power(pa: dict, pb: dict) -> tuple[str | None, str | None]:
+    """(why the supplies clash, a note) for two ports' ratings on one joined rail."""
     sig = pa["signal"]
     if pa["role"] == pb["role"] == "source":
         return f"both ports supply {sig}: two sources joined on {sig}", None
@@ -293,19 +312,43 @@ def _power(pa: dict | None, pb: dict | None) -> tuple[str | None, str | None]:
     return None, None
 
 
-def _by_name(sa: dict, sb: dict) -> list[dict] | None:
-    """Pins paired by signal name, when every data signal on one side has a match on the other."""
-    da = {s for s in sa.values() if s not in POWER | {"GND", "NC"}}
-    db = {s for s in sb.values() if s not in POWER | {"GND", "NC"}}
-    small, big = (da, db) if len(da) <= len(db) else (db, da)
-    if not small or not all(any(_agree(s, t) and "NC" not in (s, t) for t in big) for s in small):
-        return None
+def _rails(rows: list[dict], a: str, pa: dict, b: str, pb: dict) -> tuple[list[str], list[str]]:
+    """(clashes, notes) for every power rail the wiring joins; an unrated side gets a note, not a pass."""
+    clash, notes = [], []
+    for sig in sorted({r["a_signal"] for r in rows if r["a_signal"] in POWER and r["b_signal"] == r["a_signal"]}):
+        wa = pa.get("power") if (pa.get("power") or {}).get("signal") == sig else None
+        wb = pb.get("power") if (pb.get("power") or {}).get("signal") == sig else None
+        if wa and wb:
+            why, note = _power(wa, wb)
+            clash += [why] if why else []
+            notes += [note] if note else []
+        notes += [f"{ref} does not publish what it does on {sig}; check before joining"
+                  for ref, w in ((a, wa), (b, wb)) if w is None]
+    return clash, notes
+
+
+def _by_name(sa: dict, sb: dict) -> tuple[list[dict] | None, str | None]:
+    """Pins paired by signal name, or why they can't be: every data signal on the port with fewer must find
+    a match, a bus goes whole, and two power-only ports pair when they share a rail."""
+    da = {s for s in sa.values() if s not in NOT_DATA}
+    db = {s for s in sb.values() if s not in NOT_DATA}
+    if not da and not db:
+        if not set(sa.values()) & set(sb.values()) & POWER:
+            return None, "the ports share no signal"
+    else:
+        small, big = (da, db) if len(da) <= len(db) else (db, da)
+        if not small or not all(any(_agree(s, t) for t in big) for s in small):
+            return None, "no data signal on one port matches the other"
+        for g in GROUPS:
+            if small & g and not g <= small:
+                have, lack = " and ".join(sorted(small & g)), " and ".join(sorted(g - small))
+                return None, f"{have} without {lack}: the bus needs both"
     rows = []
     for p in sorted(sa, key=_pinkey):
-        q = next((q for q in sorted(sb, key=_pinkey) if "NC" not in (sa[p], sb[q]) and _agree(sa[p], sb[q])), None)
+        q = next((q for q in sorted(sb, key=_pinkey) if sa[p] != "NC" and _agree(sa[p], sb[q])), None)
         if q is not None:
             rows.append({"a_pin": p, "a_signal": sa[p], "b_pin": q, "b_signal": sb[q]})
-    return rows
+    return rows, None
 
 
 def compat(lib: dict, a: str, b: str) -> dict:
@@ -315,33 +358,36 @@ def compat(lib: dict, a: str, b: str) -> dict:
     if da == db:
         raise Refused(f"both ports are on {da}; compat joins two devices")
     sa, sb = lib["pinouts"][pa["pinout"]]["pins"], lib["pinouts"][pb["pinout"]]["pins"]
-    clash, note = _power(pa.get("power"), pb.get("power"))
-    out: dict = {"a": a, "b": b, "result": "no", "via": None, "wiring": [], "needs": [], "reasons": [],
-                 "notes": [note] if note else []}
-    if clash:
-        out["reasons"].append(clash)
-        return out
+    out: dict = {"a": a, "b": b, "result": "no", "via": None, "wiring": [], "needs": [], "reasons": [], "notes": []}
     paths = _paths(lib, pa["connector"], pb["connector"])
     for via, m in paths:
         rows = [{"a_pin": p, "a_signal": sa[p], "b_pin": m[p], "b_signal": sb[m[p]]} for p in sorted(m, key=_pinkey)]
-        bad = [r for r in rows if not _agree(r["a_signal"], r["b_signal"])]
-        if bad:
-            out["reasons"].append(f"{via}: " + "; ".join(
-                f"pin {r['a_pin']} {r['a_signal']} meets pin {r['b_pin']} {r['b_signal']}" for r in bad))
+        clash, notes = _rails(rows, a, pa, b, pb)
+        why = _judge(rows, a, sa, b, sb) + clash
+        if why:
+            out["reasons"].append(f"{via}: " + "; ".join(why))
             continue
-        out.update(result="direct" if via == "mate" else "cable", via=via, wiring=rows)
+        out.update(result="direct" if via == "mate" else "cable", via=via, wiring=rows, notes=notes)
         break
     else:
         if not paths:
             out["reasons"].append(f"no mate or cable listed joins {pa['connector']} and {pb['connector']}")
-        rows = _by_name(sa, sb)
+        rows, why = _by_name(sa, sb)
         if rows is None:
-            out["reasons"].append("no data signal on one port matches the other")
+            out["reasons"].append(why)
             return out
-        out.update(result="adapter", wiring=rows, needs=["wiring"])
+        clash, notes = _rails(rows, a, pa, b, pb)
+        if clash:
+            out["reasons"] += clash
+            return out
+        out.update(result="adapter", wiring=rows, needs=["wiring"], notes=notes)
     la, lb = pa.get("logic_v"), pb.get("logic_v")
     if la and lb and max(la[0], lb[0]) > min(la[1], lb[1]):
         out["result"] = "adapter"
         out["needs"] = sorted(set(out["needs"]) | {"level shifter"})
         out["reasons"].append(f"logic {la[0]:g} to {la[1]:g} V and {lb[0]:g} to {lb[1]:g} V do not overlap")
+    if any(r["a_signal"] not in NOT_DATA for r in out["wiring"]):
+        out["notes"] += [f"{ref} does not publish its logic level; check before joining"
+                         for ref, lv in ((a, la), (b, lb)) if lv is None]
+    out["notes"] = sorted(set(out["notes"]))
     return out

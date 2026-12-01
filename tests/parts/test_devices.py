@@ -40,18 +40,25 @@ def _lib() -> dict:
     lib["sources"]["t"] = "https://example.com/t"
     qt = {"connector": "jst-sh-4-header", "pinout": "qwiic", "logic_v": [3.3, 3.3]}
     lib["connectors"] |= {"m2": _conn("header", 2), "f2": _conn("housing", 2), "u-h": _conn("header", 3),
-                          "u-s": _conn("housing", 3), "pads-5": _conn("header", 5)}
+                          "u-s": _conn("housing", 3), "pads-5": _conn("header", 5), "pads-3": _conn("header", 3),
+                          "pads-2": _conn("header", 2)}
     lib["pinouts"] |= {"i2c2": _cite({"pins": {"1": "SDA", "2": "SCL"}}),
                        "uart": _cite({"pins": {"1": "GND", "2": "TX", "3": "RX"}}),
                        "usb": _cite({"pins": {"1": "GND", "2": "VBUS", "3": "D+", "4": "D-"}}),
-                       "pads": _cite({"pins": {"1": "GND", "2": "3V3", "3": "SDA", "4": "SCL", "5": "TX"}})}
+                       "pads": _cite({"pins": {"1": "GND", "2": "3V3", "3": "SDA", "4": "SCL", "5": "TX"}}),
+                       "qwiic-nc": _cite({"pins": {"1": "GND", "2": "3V3", "3": "SDA", "4": "NC"}}),
+                       "uart-rev": _cite({"pins": {"1": "RX", "2": "TX", "3": "GND"}}),
+                       "sda3": _cite({"pins": {"1": "GND", "2": "3V3", "3": "SDA"}}),
+                       "pwr": _cite({"pins": {"1": "GND", "2": "5V"}})}
     lib["mates"] += [_cite({"a": "m2", "b": "f2", "wires": _straight(2)}),
                      _cite({"a": "u-h", "b": "u-s", "wires": _straight(3)})]
     lib["cables"] |= {
         "cross": _cite({"name": "x", "manufacturer": "Test", "mpn": "2", "lcsc": None, "length_mm": 100,
                         "ends": ["u-s", "u-s"], "wires": [["1", "1"], ["2", "3"], ["3", "2"]]}),
         "straight": _cite({"name": "s", "manufacturer": "Test", "mpn": "3", "lcsc": None, "length_mm": 100,
-                           "ends": ["u-s", "u-s"], "wires": _straight(3)})}
+                           "ends": ["u-s", "u-s"], "wires": _straight(3)}),
+        "cycle": _cite({"name": "c", "manufacturer": "Test", "mpn": "4", "lcsc": None, "length_mm": 100,
+                        "ends": ["u-s", "u-s"], "wires": [["1", "2"], ["2", "3"], ["3", "1"]]})}
     lib["devices"] |= {
         "board2": _dev([qt | {"id": "qt", "power": {"signal": "3V3", "role": "source", "v": 3.3}}], "board"),
         "dm": _dev([{"id": "p", "connector": "m2", "pinout": "i2c2"}]),
@@ -63,6 +70,15 @@ def _lib() -> dict:
         "ub": _dev([{"id": "u", "connector": "u-h", "pinout": "uart"}]),
         "usbdev": _dev([{"id": "usb", "connector": "jst-sh-4-header", "pinout": "usb"}]),
         "padsdev": _dev([{"id": "p", "connector": "pads-5", "pinout": "pads"}]),
+        "ncscl": _dev([{"id": "qt", "connector": "jst-sh-4-header", "pinout": "qwiic-nc", "logic_v": [3.3, 5],
+                        "power": {"signal": "3V3", "role": "sink", "range": [3.3, 5]}}]),
+        "nopower": _dev([{"id": "qt", "connector": "jst-sh-4-header", "pinout": "qwiic", "logic_v": [3.3, 5]}]),
+        "uc": _dev([{"id": "u", "connector": "u-h", "pinout": "uart-rev"}]),
+        "sdaonly": _dev([{"id": "p", "connector": "pads-3", "pinout": "sda3"}]),
+        "pwa": _dev([{"id": "p", "connector": "pads-2", "pinout": "pwr",
+                      "power": {"signal": "5V", "role": "source", "v": 5}}]),
+        "pwb": _dev([{"id": "p", "connector": "pads-2", "pinout": "pwr",
+                      "power": {"signal": "5V", "role": "sink", "range": [4.5, 5.5]}}]),
     }
     devices.validate(lib)
     return lib
@@ -106,23 +122,28 @@ def test_06_headers_that_mate_are_direct():
 
 def test_07_source_outside_the_sink_range():
     r = devices.compat(_lib(), "adafruit-4900:qt", "five:qt")
-    assert r["result"] == "no" and r["reasons"] == ["3.3 V on 3V3 is outside the sink's 5 to 5 V"]
+    assert r["result"] == "no"
+    assert r["reasons"] == ["adafruit-4210: 3.3 V on 3V3 is outside the sink's 5 to 5 V",
+                            "3.3 V on 3V3 is outside the sink's 5 to 5 V"]
 
 
 def test_08_logic_mismatch_needs_a_level_shifter():
     r = devices.compat(_lib(), "adafruit-4900:qt", "logic5:qt")
     assert (r["result"], r["via"], r["needs"]) == ("adapter", "adafruit-4210", ["level shifter"])
+    assert r["reasons"] == ["logic 3.3 to 3.3 V and 5 to 5 V do not overlap"]
 
 
 def test_09_crossed_cable_joins_uart():
-    r = devices.compat(_lib(), "ua:u", "ub:u")
+    lib = _lib()
+    del lib["cables"]["cycle"]
+    r = devices.compat(lib, "ua:u", "ub:u")
     assert (r["result"], r["via"]) == ("cable", "cross")
     assert _signals(r) == [("GND", "GND"), ("TX", "RX"), ("RX", "TX")]
 
 
 def test_10_straight_cable_only_needs_wiring():
     lib = _lib()
-    del lib["cables"]["cross"]
+    del lib["cables"]["cross"], lib["cables"]["cycle"]
     r = devices.compat(lib, "ua:u", "ub:u")
     assert (r["result"], r["needs"]) == ("adapter", ["wiring"])
     assert r["reasons"] == ["straight: pin 2 TX meets pin 2 TX; pin 3 RX meets pin 3 RX"]
@@ -140,6 +161,48 @@ def test_12_pads_pair_by_signal():
     assert (r["result"], r["needs"]) == ("adapter", ["wiring"])
     assert r["reasons"] == ["no mate or cable listed joins jst-sh-4-header and pads-5"]
     assert _signals(r) == [("GND", "GND"), ("3V3", "3V3"), ("SDA", "SDA"), ("SCL", "SCL")]
+
+
+def test_12b_a_data_pin_on_nc_is_no():
+    r = devices.compat(_lib(), "adafruit-4885:qt1", "ncscl:qt")
+    assert r["result"] == "no"
+    assert r["reasons"] == ["adafruit-4210: pin 4 SCL meets pin 4 NC", "SDA without SCL: the bus needs both"]
+
+
+def test_12c_a_cable_missing_wires_fails_its_path():
+    lib = _lib()
+    lib["cables"]["half"] = lib["cables"].pop("adafruit-4210") | {"wires": [["3", "3"], ["4", "4"]]}
+    r = devices.compat(lib, "adafruit-4900:qt", "adafruit-4885:qt1")
+    assert (r["result"], r["needs"]) == ("adapter", ["wiring"])
+    assert r["reasons"][0] == ("half: adafruit-4900:qt pin 1 GND has no wire; adafruit-4900:qt pin 2 3V3 has no wire; "
+                               "adafruit-4885:qt1 pin 1 GND has no wire; adafruit-4885:qt1 pin 2 3V3 has no wire")
+
+
+def test_12d_a_cable_is_tried_both_ways_round():
+    lib = _lib()
+    del lib["cables"]["cross"], lib["cables"]["straight"]
+    r = devices.compat(lib, "ua:u", "uc:u")
+    assert (r["result"], r["via"]) == ("cable", "cycle")
+    assert _signals(r) == [("GND", "GND"), ("TX", "RX"), ("RX", "TX")]
+
+
+def test_12e_unpublished_ratings_get_a_note():
+    r = devices.compat(_lib(), "adafruit-4900:qt", "nopower:qt")
+    assert r["result"] == "cable"
+    assert r["notes"] == ["nopower:qt does not publish what it does on 3V3; check before joining"]
+    r = devices.compat(_lib(), "adafruit-4885:qt1", "five:qt")
+    assert "five:qt does not publish its logic level; check before joining" in r["notes"]
+
+
+def test_12f_half_a_bus_by_name_is_no():
+    r = devices.compat(_lib(), "adafruit-4885:qt1", "sdaonly:p")
+    assert r["result"] == "no" and r["reasons"][-1] == "SDA without SCL: the bus needs both"
+
+
+def test_12g_power_only_ports_pair_by_name():
+    r = devices.compat(_lib(), "pwa:p", "pwb:p")
+    assert (r["result"], r["needs"]) == ("adapter", ["wiring"])
+    assert _signals(r) == [("GND", "GND"), ("5V", "5V")]
 
 
 def _break(fn):
@@ -240,3 +303,19 @@ def test_15_cli_no_exits_1(monkeypatch, capsys):
 def test_16_devices_by_kind(capsys):
     assert cli.main(["devices", "--kind", "sensor", "--json"]) == 0
     assert [d["id"] for d in json.loads(capsys.readouterr().out)["devices"]] == ["adafruit-4885"]
+
+
+
+def test_15_cli_adapter_exits_0(monkeypatch, capsys):
+    monkeypatch.setattr(devices, "load", lambda path=None: _lib())
+    assert cli.main(["compat", "adafruit-4900:qt", "logic5:qt"]) == 0
+    assert "need: level shifter" in capsys.readouterr().out
+
+
+def test_16_device_shows_ports(capsys):
+    assert cli.main(["device", "adafruit-4900"]) == 0
+    out = capsys.readouterr().out
+    assert "port qt: jst-sh-4-header, pinout qwiic, logic [3.3, 3.3] V, source 3.3 V on 3V3" in out
+    assert cli.main(["device", "adafruit-4900", "--json"]) == 0
+    info = json.loads(capsys.readouterr().out)
+    assert info["sources"]["adafruit-4900"] == "https://www.adafruit.com/product/4900"

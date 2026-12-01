@@ -63,10 +63,15 @@ unknown source, a pinout that doesn't fit its connector, or a bad LCSC number or
 - `gantrel-parts device ID [--json]` shows one device's ports, voltages, I2C addresses and sources.
 - `gantrel-parts compat DEV:PORT DEV:PORT [--json]` says whether two ports connect:
   - `direct`: the two connectors plug together.
-  - `cable`: a listed cable joins them, and every wire lands on a matching signal (TX on RX).
+  - `cable`: a listed cable joins them, every wire lands on a matching signal (TX on RX), and
+    every live pin has a wire. A cable is tried both ways round.
   - `adapter`: the signals match, but the logic voltages need a level shifter, or no listed plug or
     cable joins them (it prints the wiring by signal name).
-  - `no`: two power sources meet, a supply is outside the other board's range, or no signal matches.
+  - `no`: two power sources meet, a supply is outside the other board's range, a signal lands on an
+    unconnected pin, half a bus is wired (SDA without SCL), or no signal matches.
+
+  When a board doesn't publish its logic level or what it does on a power pin, the answer carries a
+  note to check before joining them.
 
   It exits 0 when the ports connect, 1 for `no`, and 2 for an unknown device or port.
 
