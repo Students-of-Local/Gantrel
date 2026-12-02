@@ -44,6 +44,10 @@ anything else.
 | `parts_compat` | `a`, `b` | Whether two `device:port`s join directly, by a listed cable, through an adapter (wiring or a level shifter), or not, with pin-by-pin wiring and reasons. A `no` is an answer, not an error. Read-only. |
 | `parts_product_check` | `path` | Checks a whole `product.json`: each connection, then each bus's I2C addresses, power source, voltages, current budget and logic levels. A `fail` is an answer with each error in `findings`; a malformed file is an error. Read-only. |
 | `parts_product_export` | `path`, `out` | Checks the product, then writes `bom.csv` and `links.md` into `out` (default `export`), a folder inside the product's folder reached through no `..` and no link, and runs the molding check on its enclosure. A `fail` writes nothing and is an answer with each error in `findings`. Never orders, quotes or pays: the links open supplier pages for the person. Writes local files only, and replaces an earlier `bom.csv` and `links.md` in that folder, so it is marked destructive and a client asks first. |
+| `backplane_doctor` | none | Checks whether `backplane-hub`, `backplane`, and `kicad-cli` are installed. Installs nothing. Read-only. |
+| `backplane_inspect` | `path` | Inspects a Backplane/KiCad/RTL/firmware hardware project folder: PCB `Edge.Cuts`, mounting holes, fab DFM, `.fab.json` checks, Tiny Tapeout/RTL static checks, and firmware manifests. Read-only. |
+| `backplane_fab_check` | `path` | Validates Backplane `.fab.json` manufacturing specs against option rules and live `.kicad_pcb` geometry. Read-only; never orders or spends money. |
+| `backplane_enclosure` | `path`, `out`, `clearance`, `wall`, `height`, `boss_height` | Generates a SolidCraft enclosure `design.json` sized to a `.kicad_pcb`'s outline and mounting holes. Writes only inside the working folder; contacts no printer and places no order. |
 
 File arguments (`path`, `model_path`, `design`) must name an existing regular file whose real location, after
 following links, is inside the person's home folder or the server's working folder (never `/` itself).
