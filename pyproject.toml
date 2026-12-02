@@ -39,4 +39,4 @@ build-backend = "hatchling.build"
 packages = ["src/gantrel_printer", "src/gantrel_studio", "src/gantrel_mcp", "src/gantrel_solid", "src/gantrel_backplane", "src/gantrel_parts"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests/printers", "tests/skills/printers", "tests/skills/parametric-cad-dfm", "tests/skills/dfm-accommodation", "tests/skills/mechanical-tolerance-dfm", "tests/skills/pcb-kicad-dfm", "tests/skills/architecture-home-design", "tests/studio", "tests/plan", "tests/mcp", "tests/packs", "tests/solid", "tests/backplane", "tests/parts"]
+testpaths = ["tests/printers", "tests/skills/printers", "tests/skills/parametric-cad-dfm", "tests/skills/dfm-accommodation", "tests/skills/mechanical-tolerance-dfm", "tests/skills/pcb-kicad-dfm", "tests/skills/architecture-home-design", "tests/skills/chip-design-rtl", "tests/studio", "tests/plan", "tests/mcp", "tests/packs", "tests/solid", "tests/backplane", "tests/parts"]
