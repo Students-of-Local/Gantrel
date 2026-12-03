@@ -39,8 +39,9 @@ SNAPSHOT_MAX = 8 * 1024 * 1024
 # refused before the printer is touched; the rest of the call is kept for connecting and reading back.
 SLICE_S = 45.0
 UPLOAD_SEND_S = 35.0
-# gantrel-solid and gantrel-parts calls longer than SUBPROC_S are stopped the same way.
+# gantrel-solid, gantrel-forma and gantrel-parts calls longer than SUBPROC_S are stopped the same way.
 SOLID_S = 50.0
+FORMA_S = 50.0
 PARTS_S = 50.0
 NOT_PLAIN = ("Cc", "Cf", "Cs", "Cn", "Zl", "Zp")   # as gantrel_parts.product: not shown as typed
 GOALS = ("quality", "balanced", "speed")
@@ -116,6 +117,25 @@ def solid(*args: str) -> dict:
         raise PrinterError(f"gantrel-solid {args[0]} printed no result (exit {code})", err.strip()[-300:])
     if code == 2:
         raise Refused(data.get("error", "gantrel-solid refused"))
+    return data
+
+
+def forma(*args: str) -> dict:
+    """Run gantrel-forma in this Python and return its JSON line. Never touches a printer."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("LOCAL_STUDIO_ASK")}
+    try:
+        code, out, err = slicing.run_slicer([sys.executable, "-m", "gantrel_forma", *args], FORMA_S, env=env)
+    except subprocess.TimeoutExpired:
+        raise Refused(f"gantrel-forma {args[0]} took longer than {FORMA_S:.0f} s, so Gantrel stopped it",
+                      f"Run gantrel-forma {args[0]} in a terminal, where the MCP time limit does not apply") from None
+    try:
+        data = json.loads(out.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        data = None
+    if not isinstance(data, dict):
+        raise PrinterError(f"gantrel-forma {args[0]} printed no result (exit {code})", err.strip()[-300:])
+    if code == 2:
+        raise Refused(data.get("error", "gantrel-forma refused"))
     return data
 
 
@@ -415,6 +435,59 @@ def build() -> MCPServer:
         r["next"] = ("Every size_mm value must be within 0.1 mm of the asked size; if one is not, fix the design"
                      if r.get("ok") else "Tell the person the error")
         return dumps(r)
+
+    # ------------------------------------------------------------ Forma parts: pure-Rust/WASM, never touches a printer
+
+    @tool(READ)
+    def forma_spec(dialect: str = "pipe", gbnf: bool = False) -> str:
+        """Return Forma's compact language reference (~355 tokens) or formal GBNF grammar for constrained decoding."""
+        if dialect not in ("pipe", "compact"):
+            raise ValueError("dialect must be pipe or compact")
+        argv = ["spec", "--dialect", dialect, "--json"]
+        if gbnf:
+            argv.append("--gbnf")
+        r = forma(*argv)
+        r["next"] = ("Use the grammar for constrained decoding or write a millimeter .forma script and call forma_build"
+                     if r.get("ok") else "Ask the person to run `gantrel-forma doctor`")
+        return dumps(r)
+
+    @tool(WRITE)
+    def forma_build(design: str, job: str = "forma-job", size: int = 512) -> str:
+        """Build a millimeter Forma-Pipe design (.forma) into part.stl, part.3mf, part.step, part.glb, preview.png
+        and blueprint.svg in <job>/build/, and run the print checks on the STL. job must be inside the working folder."""
+        r = forma("build", str(files.checked(design, "design")), "--job", job, "--size", str(int(size)))
+        if r.get("ok"):
+            r["next"] = "Call forma_preview to inspect the 4-view PNG and verify size_mm matches the asked sizes"
+        elif r.get("fixes"):
+            r["next"] = "Change the .forma script as each fix says and call forma_build again"
+        else:
+            r["next"] = "Fix the reported Forma error in the .forma script or tell the person if Forma is not installed"
+        return dumps(r)
+
+    @tool(READ)
+    def forma_measure(path: str) -> str:
+        """Bounding box size in mm, volume, and Euler genus of a .forma script or STL mesh."""
+        kind = "design" if Path(path).suffix.lower() == ".forma" else "model"
+        r = forma("measure", str(files.checked(path, kind)))
+        r["next"] = ("Compare size_mm and genus against the asked dimensions and through-holes"
+                     if r.get("ok") else "Tell the person the error")
+        return dumps(r)
+
+    @tool(READ)
+    def forma_preview(path: str, size: int = 512) -> Image:
+        """Render a zero-GPU 4-view studio PNG (Front, Right, Top, Iso) of a .forma script (or mesh with native forma)."""
+        kind = "design" if Path(path).suffix.lower() == ".forma" else "model"
+        checked = files.checked(path, kind)
+        with tempfile.TemporaryDirectory(prefix="gantrel-forma-") as tmp:
+            out_png = Path(tmp) / "preview.png"
+            r = forma("preview", str(checked), "--out", str(out_png), "--size", str(int(size)))
+            if not r.get("ok") or not out_png.is_file():
+                raise PrinterError(r.get("error") or "Forma preview produced no image")
+            nbytes = out_png.stat().st_size
+            if nbytes > SNAPSHOT_MAX:
+                raise PrinterError(f"preview PNG is {nbytes // 1024} KB, over Gantrel's {SNAPSHOT_MAX // 1024} KB limit")
+            data = out_png.read_bytes()
+        return Image(data=data, format="png")
 
     # ------------------------------------------------------------ KiCad 3D parts: offline cache, never touches a printer
 
