@@ -1,0 +1,37 @@
+name: forma
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - run: |
+          uv run --python 3.12 gantrel-forma fetch --yes
+      - run: |
+          uv run --python 3.12 gantrel-forma doctor --json | tee doctor.json
+          grep -q '"pinned": true' doctor.json
+      - run: |
+          uv tool install --python 3.12 "git+https://github.com/Students-of-Local/smoothstone@$(sed -n 2p skills/plugin/smoothstone/UPSTREAM)"
+      - run: |
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - run: |
+          curl -fsSL -o "$RUNNER_TEMP/forma-3d.tgz" "$(uv run --python 3.12 python -c 'from gantrel_forma import pin; print(pin.REGISTRY + "/" + pin.TARBALL)')"
+      - name: tests/forma, none skipped
+        shell: bash
+        env:
+          GANTREL_FORMA_TARBALL: ${{ runner.temp }}/forma-3d.tgz
+        run: |
+          set -o pipefail
+          export GANTREL_FORMA="$HOME/.local/share/gantrel/forma/0.4.1/pkg/bin/forma.mjs"
+          uv run --python 3.12 pytest tests/forma -v -rs | tee forma.log
+          ! grep -q SKIPPED forma.log
