@@ -1,0 +1,4 @@
+# 16 mm hex knob with 10 mm helical threaded shank (2 mm pitch, 6 turns).
+head = cyl(9.0, 5.0, segs=6, z0=0)
+shank = thread(4.2, 5.0, 2.0, 6) | align_z0(4.6)
+bolt = head | add(shank)

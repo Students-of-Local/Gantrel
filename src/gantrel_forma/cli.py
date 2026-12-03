@@ -293,11 +293,25 @@ def make_parser() -> argparse.ArgumentParser:
     s.add_argument("--dialect", choices=("pipe", "compact"), default="pipe")
     s.add_argument("--gbnf", action="store_true", help="print the formal GBNF grammar for constrained decoding")
     s.add_argument("--json", action="store_true")
+    b = sub.add_parser("build", help="build a millimeter Forma-Pipe design into the job folder and check it prints")
+    b.add_argument("design", nargs="?", help="design script (default <job>/design.forma)")
+    b.add_argument("--job", default="./forma-job", help="job folder inside the working folder (default ./forma-job)")
+    b.add_argument("--size", type=int, default=512, help="4-view preview PNG size in pixels (128..1024)")
+    m = sub.add_parser("measure", help="bounding box (mm), volume, and genus of a .forma script or STL")
+    m.add_argument("file")
+    pr = sub.add_parser("preview", help="render a zero-GPU 4-view PNG and optional millimeter SVG blueprint")
+    pr.add_argument("file", help=".forma script (or .stl/.glb/.obj with native forma)")
+    pr.add_argument("--out", required=True, help="output 4-view preview PNG path")
+    pr.add_argument("--draw", help="optional output millimeter SVG blueprint path")
+    pr.add_argument("--size", type=int, default=512, help="PNG size in pixels (128..1024)")
     return p
 
 
 def main(argv: list[str] | None = None) -> int:
     args = make_parser().parse_args(argv)
+    if args.cmd in ("build", "measure", "preview"):
+        from . import build
+        return getattr(build, args.cmd)(args)
     return {"doctor": doctor, "fetch": fetch, "spec": spec}[args.cmd](args)
 
 
