@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import json, os, subprocess, sys, threading
+import json, os, shutil, subprocess, sys, threading
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -30,6 +30,17 @@ def run(tmp_path) -> Run:
     home.mkdir()
     work.mkdir()
     return Run(home, work)
+
+
+@pytest.fixture
+def forma(run) -> Run:
+    exe = os.environ.get("GANTREL_FORMA")
+    if not exe or not Path(exe).is_file():
+        pytest.skip("GANTREL_FORMA does not name forma or forma.mjs (run gantrel-forma fetch --yes and set it)")
+    if not shutil.which("stone"):
+        pytest.skip("stone (smoothstone) is not on PATH; build runs its print checks")
+    run.env["GANTREL_FORMA"] = exe
+    return run
 
 
 class Release:
