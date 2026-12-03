@@ -65,6 +65,18 @@ Not checked yet: `fetch` on Linux aarch64, the by-hand steps on macOS and Window
 
 Calibration prints (`gantrel-printer calibrate <printer> first-layer|temp-tower|retraction|flow`) are checked by tests for every filament printer profile: moves inside the bed, nozzle temperatures inside the material's range, tower bands as stated. None has been printed on a real printer yet.
 
+### Forma parts
+
+`gantrel-forma doctor|fetch|spec|build|measure|preview`, MCP tools (`forma_spec`, `forma_build`, `forma_measure`, `forma_preview`), and the `/forma` plugin skill. Details in [docs/FORMA.md](docs/FORMA.md).
+
+| Part | Proven |
+|---|---|
+| `doctor`, `fetch --yes`, `spec --gbnf` | Tested in `tests/forma/test_forma_fetch.py` and CI (`.github/workflows/forma.yml`) against the pinned `forma-3d` 0.4.1 tarball: `--yes` refusal, HTTPS enforcement, SHA-256 verification, truncated download refusal, tar traversal and symlink refusal, and GBNF grammar output. |
+| `build`, `measure`, `preview`, millimeter normalization | Tested in `tests/forma/test_forma_build.py` with real `forma-3d` 0.4.1 WASM and `stone check`: 5-hole plate, beveled enclosure, and helical threaded bolt; millimeter STL, 3MF (`unit="millimeter"`), faceted STEP (`SI_UNIT(.MILLI.,.METRE.)`), GLB (0.001 meter scale), 4-view PNG, millimeter SVG blueprint, Gantrel Studio state, and `load()`/`import()`/`..`/symlink refusals. |
+| MCP tools & `/forma` skill | Tested in `tests/forma/test_forma_mcp.py`, `tests/forma/test_forma_skill.py`, and `tests/mcp/test_mcp_tools.py`: `forma_spec`, `forma_build`, `forma_measure`, and `forma_preview` (PNG image over stdio), timeout process-group kill, stripped `LOCAL_STUDIO_ASK*`, and worked skill designs matching tested `.forma` files. |
+
+Not checked yet: `/forma` inside Local Studio on local models (1.7B to 31B) with or without GBNF constrained decoding, external mesh previews with a compiled native `forma` binary, and physical prints of Forma-built parts.
+
 ### Planning a print
 
 `gantrel-printer plan`, `gantrel-printer check` and `gantrel-printer risk`. Details and formulas in [docs/PRINTERS.md](docs/PRINTERS.md#planning-a-print). Everything below is proven by unit tests on synthetic meshes built in code (`tests/plan/`); no planned part has been sliced or printed for real yet.
