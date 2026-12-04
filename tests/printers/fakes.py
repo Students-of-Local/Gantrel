@@ -132,9 +132,15 @@ class _Handler(BaseHTTPRequestHandler):
         self.routes(self, "DELETE")
 
 
+class _HTTPServer(ThreadingHTTPServer):
+    def shutdown(self) -> None:
+        super().shutdown()
+        self.server_close()
+
+
 def serve_http(brain: Brain, routes, **attrs) -> ThreadingHTTPServer:
     handler = type("H", (_Handler,), {"brain": brain, "routes": staticmethod(routes), **attrs})
-    srv = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    srv = _HTTPServer(("127.0.0.1", 0), handler)
     srv.daemon_threads = True
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     return srv
