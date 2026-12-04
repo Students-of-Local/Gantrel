@@ -25,6 +25,7 @@ gantrel-printer = "gantrel_printer.cli:main"
 gantrel-studio = "gantrel_studio.cli:main"
 gantrel-mcp = "gantrel_mcp.server:main"
 gantrel-solid = "gantrel_solid.cli:main"
+gantrel-forma = "gantrel_forma.cli:main"
 gantrel-backplane = "gantrel_backplane.cli:main"
 gantrel-parts = "gantrel_parts.cli:main"
 
@@ -36,7 +37,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["src/gantrel_printer", "src/gantrel_studio", "src/gantrel_mcp", "src/gantrel_solid", "src/gantrel_backplane", "src/gantrel_parts"]
+packages = ["src/gantrel_printer", "src/gantrel_studio", "src/gantrel_mcp", "src/gantrel_solid", "src/gantrel_forma", "src/gantrel_backplane", "src/gantrel_parts"]
 
 [tool.pytest.ini_options]
-testpaths = ["tests/printers", "tests/skills/printers", "tests/skills/parametric-cad-dfm", "tests/skills/dfm-accommodation", "tests/skills/mechanical-tolerance-dfm", "tests/skills/pcb-kicad-dfm", "tests/skills/architecture-home-design", "tests/studio", "tests/plan", "tests/mcp", "tests/packs", "tests/solid", "tests/backplane", "tests/parts"]
+testpaths = ["tests/printers", "tests/skills/printers", "tests/skills/parametric-cad-dfm", "tests/skills/dfm-accommodation", "tests/skills/mechanical-tolerance-dfm", "tests/skills/pcb-kicad-dfm", "tests/skills/architecture-home-design", "tests/studio", "tests/plan", "tests/mcp", "tests/packs", "tests/solid", "tests/forma", "tests/backplane", "tests/parts"]
