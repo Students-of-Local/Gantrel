@@ -8,13 +8,16 @@ the release's SHA256SUMS. Nothing here runs install.sh, uses sudo, starts teleme
 from __future__ import annotations
 
 import argparse
+import errno
 import hashlib
 import http.client
 import json
 import os
 import platform
 import re
+import secrets
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -261,6 +264,157 @@ def fetch(args) -> int:
     return 0
 
 
+def _safe_out(raw: str) -> tuple[Path, Path]:
+    """Validate that raw stays strictly inside cwd with no '..' and no symlink along any segment."""
+    if not isinstance(raw, str) or not raw.strip() or "\x00" in raw:
+        raise Refused("output path is empty or invalid")
+    p = Path(raw)
+    if ".." in p.parts:
+        raise Refused(f"output path {raw!r} uses '..'")
+    cwd = Path.cwd().resolve()
+    full = p if p.is_absolute() else (cwd / p)
+    logical = Path(os.environ.get("PWD") or cwd)
+    if not full.is_relative_to(cwd) and logical.is_absolute() and full.is_relative_to(logical):
+        try:
+            if os.path.samefile(logical, cwd):
+                full = cwd / full.relative_to(logical)
+        except OSError:
+            pass
+    if not full.is_relative_to(cwd):
+        raise Refused(f"output path {raw!r} is outside the working folder")
+    rel = full.relative_to(cwd)
+    if not rel.parts:
+        raise Refused(f"output path {raw!r} must name a file inside the working folder")
+    cur = cwd
+    for part in rel.parts:
+        cur = cur / part
+        if cur.is_symlink():
+            raise Refused(f"output path {raw!r} goes through or targets a symlink: {cur}")
+    if full.exists() and full.is_dir():
+        raise Refused(f"output path {raw!r} is a directory")
+    return cwd, rel
+
+
+def _write_safe_json(raw: str, payload: dict) -> Path:
+    """Atomically write JSON inside cwd using O_NOFOLLOW directory-FD traversal."""
+    cwd, rel = _safe_out(raw)
+    data = (json.dumps(payload, indent=2) + "\n").encode("utf-8")
+    o_dir = getattr(os, "O_DIRECTORY", 0)
+    o_nofollow = getattr(os, "O_NOFOLLOW", 0)
+    fd = os.open(cwd, os.O_RDONLY | o_dir)
+    try:
+        for part in rel.parts[:-1]:
+            try:
+                os.mkdir(part, 0o755, dir_fd=fd)
+            except FileExistsError:
+                pass
+            try:
+                next_fd = os.open(part, os.O_RDONLY | o_dir | o_nofollow, dir_fd=fd)
+            except OSError as e:
+                if e.errno in (errno.ELOOP, errno.ENOTDIR):
+                    raise Refused(f"output path {raw!r} goes through a symlink or non-directory") from None
+                raise
+            os.close(fd)
+            fd = next_fd
+
+        leaf = rel.parts[-1]
+        try:
+            st = os.lstat(leaf, dir_fd=fd)
+        except FileNotFoundError:
+            st = None
+        if st is not None:
+            if stat.S_ISLNK(st.st_mode):
+                raise Refused(f"output path {raw!r} targets a symlink")
+            if stat.S_ISDIR(st.st_mode):
+                raise Refused(f"output path {raw!r} is a directory")
+
+        tmp = f".gantrel-tmp-{secrets.token_hex(6)}"
+        wfd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | o_nofollow, 0o644, dir_fd=fd)
+        try:
+            with os.fdopen(wfd, "wb") as fh:
+                fh.write(data)
+            os.replace(tmp, leaf, src_dir_fd=fd, dst_dir_fd=fd)
+        except Exception:
+            try:
+                os.unlink(tmp, dir_fd=fd)
+            except OSError:
+                pass
+            raise
+    finally:
+        os.close(fd)
+    return cwd / rel
+
+
+def cmd_inspect(args) -> int:
+    from . import project
+
+    try:
+        res = project.inspect_project(Path(args.path))
+    except (FileNotFoundError, ValueError, OSError) as e:
+        emit({"ok": False, "error": str(e)})
+        return 1
+    emit(res)
+    return 0
+
+
+def cmd_fab_check(args) -> int:
+    from . import project
+
+    target_path = Path(args.path)
+    if target_path.is_file():
+        res = project.check_fab_file(target_path)
+        emit(res)
+        return 0 if res["ok"] else 1
+    if not target_path.is_dir():
+        emit({"ok": False, "error": f"path not found: {args.path}"})
+        return 1
+    fabs = project.files_under(target_path, "*.fab.json")
+    if not fabs:
+        emit({"ok": False, "error": f"no *.fab.json files found under {target_path}"})
+        return 1
+    results = [project.check_fab_file(f, target_path) for f in fabs]
+    ok = all(r["ok"] for r in results)
+    emit({"ok": ok, "checks": results})
+    return 0 if ok else 1
+
+
+def cmd_enclosure(args) -> int:
+    from . import project
+
+    src = Path(args.path)
+    if src.is_dir():
+        pcbs = project.files_under(src, "*.kicad_pcb")
+        if not pcbs:
+            emit({"ok": False, "error": f"no .kicad_pcb file found under {src}"})
+            return 1
+        pcb_path = pcbs[0]
+    elif src.is_file():
+        pcb_path = src
+    else:
+        emit({"ok": False, "error": f"path not found: {args.path}"})
+        return 1
+
+    try:
+        built = project.build_enclosure_design(
+            pcb_path,
+            clearance_mm=args.clearance,
+            wall_mm=args.wall,
+            height_mm=args.height,
+            boss_height_mm=args.boss_height,
+        )
+        if args.out:
+            out_path = _write_safe_json(args.out, built["design"])
+            built["summary"]["design_path"] = str(out_path)
+    except Refused as e:
+        emit({"ok": False, "error": str(e)})
+        return 2
+    except (ValueError, OSError) as e:
+        emit({"ok": False, "error": str(e)})
+        return 1
+    emit(built["summary"])
+    return 0
+
+
 def make_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="gantrel-backplane",
@@ -271,12 +425,29 @@ def make_parser() -> argparse.ArgumentParser:
     d.add_argument("--json", action="store_true")
     f = sub.add_parser("fetch", help=f"download Backplane {pin.VERSION} binaries into {data_dir()}")
     f.add_argument("--yes", action="store_true", help="confirm the download")
+    ins = sub.add_parser("inspect", help="inspect KiCad PCBs, .fab.json specs, RTL, and firmware in a project")
+    ins.add_argument("path", help="hardware project folder")
+    fc = sub.add_parser("fab-check", help="validate Backplane .fab.json manufacturing specs (read-only)")
+    fc.add_argument("path", help="a .fab.json file or project folder")
+    enc = sub.add_parser("enclosure", help="generate a SolidCraft enclosure design.json from a .kicad_pcb")
+    enc.add_argument("path", help="a .kicad_pcb file or project folder")
+    enc.add_argument("--clearance", type=float, default=0.5, help="board clearance per side in mm (default 0.5)")
+    enc.add_argument("--wall", type=float, default=2.4, help="enclosure wall thickness in mm (default 2.4)")
+    enc.add_argument("--height", type=float, default=14.0, help="outer enclosure height in mm (default 14.0)")
+    enc.add_argument("--boss-height", type=float, default=3.0, help="mounting standoff height in mm (default 3.0)")
+    enc.add_argument("--out", default="solid-job/design.json", help="output design JSON inside working folder")
     return p
 
 
 def main(argv: list[str] | None = None) -> int:
     args = make_parser().parse_args(argv)
-    return {"doctor": doctor, "fetch": fetch}[args.cmd](args)
+    return {
+        "doctor": doctor,
+        "fetch": fetch,
+        "inspect": cmd_inspect,
+        "fab-check": cmd_fab_check,
+        "enclosure": cmd_enclosure,
+    }[args.cmd](args)
 
 
 if __name__ == "__main__":
