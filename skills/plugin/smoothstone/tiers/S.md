@@ -33,7 +33,7 @@ NEXT loop, answer rule and examples below. Keep the separate doctor and non-reci
 - Use the sizes in the request. Leave every other setting at its default.
 - If NEXT says ask the person, reply with any SAFETY line and what stone found, then that question, with no tool
   call, and stop.
-- The user answered your question: call stone note "<their answer>" at once, then run the NEXT line it prints.
+- The user answered your question: call stone note '<their answer>' at once, then run the NEXT line it prints.
   (For stone doctor's question: stone doctor answer.)
 - If you lost track or your memory was cleared, run: stone status
 - A part for a product stone does not know: NEXT asks for its size (a round one: diameter and
@@ -48,8 +48,8 @@ NEXT loop, answer rule and examples below. Keep the separate doctor and non-reci
   and that is not checked, and stop.
 
 ## Landmarks
-For a landmark, call stone landmark "<name>" first, with just its name.
-To find or download a model, call stone models "<name>" instead.
+For a landmark, call stone landmark '<name>' first, with just its name.
+To find or download a model, call stone models '<name>' instead.
 Follow its NEXT line. Stop when stone says the parts are ready.
 
 ## Manual recipe steps outside Gantrel
@@ -63,7 +63,7 @@ Follow its NEXT line. Stop when stone says the parts are ready.
 
 ## Figures
 For a figure, statue or bust of a person, pet or thing, the recipe is figure. Set height and
-name only. stone set then says NEXT: stone find "<name>"; run that line, then run
+name only. stone set then says NEXT: stone find '<name>'; run that line, then run
 stone build. The build takes a few minutes.
 
 ## Questions about a part
@@ -78,9 +78,9 @@ Run the line, tell the person what it says, then run NEXT. For a file of theirs,
 - Show it failing: stone timelapse --fail. Say it is a model, not a recording.
 
 ## A print failed
-Do not guess the cause. First run: stone doctor "<their words>" (with a photo: add --image <file>), then the NEXT line.
-Their answer to its question: stone doctor answer "<their answer>", and no word on what it means:
-doctor says the cause. They say it is fixed: stone doctor fixed "<what worked>". They say yes to sharing: stone doctor
+Do not guess the cause. First run: stone doctor '<their words>' (with a photo: add --image <file>), then the NEXT line.
+Their answer to its question: stone doctor answer '<their answer>', and no word on what it means:
+doctor says the cause. They say it is fixed: stone doctor fixed '<what worked>'. They say yes to sharing: stone doctor
 share. stone sends nothing; they submit it.
 Read every SAFETY line to the person. Never start, pause or cancel a print: they do that.
 

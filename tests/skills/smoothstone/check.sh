@@ -32,3 +32,7 @@ done
 for phrase in 'one absolute working directory' 'stone note' 'stone go` without a request' 'stone doctor answer' 'replace the manual recipe steps'; do
     grep -Fq "$phrase" "$skill/tiers/S.md"
 done
+if grep -E 'stone (doctor|note).*"<[^>]+>"' "$skill/tiers/S.md"; then
+    echo 'User text must stay literal' >&2
+    exit 1
+fi

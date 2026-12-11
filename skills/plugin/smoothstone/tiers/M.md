@@ -30,7 +30,7 @@ recipe and the settings that make the part look its best, then let stone build a
 - Figures: style chibi (big head, the default), statue (natural proportions) or bust. Keep the
   name short, under about 10 letters, so it fits the plinth's front arc. 70 to 120 mm tall
   prints well. Use stone find for a public figure, stone image for the user's own photo.
-- For a landmark, run stone landmark "<name>" first. Follow its NEXT line.
+- For a landmark, run stone landmark '<name>' first. Follow its NEXT line.
 - To find or download a model, run stone models "<landmark>" instead.
 - stone models "<landmark>" lists the
   best open models made for printing with their licenses; pick by the list (a model made for
@@ -41,7 +41,7 @@ recipe and the settings that make the part look its best, then let stone build a
 - A product stone's catalog does not have: ask the person for its width, depth and height in mm
   and where they come from (the maker's spec page, or their ruler), stone note the answer in their
   own words (stone converts units; never convert or round them yourself), then
-  stone product add "<name>" --size W D H --source "<URL or measured by the person>" (--round for
+  stone product add '<name>' --size W D H --source "<URL or measured by the person>" (--round for
   a disc: diameter and height). Sizes go to stone product add, not to the recipe. Never guess a size.
 - Phone cases: the phone_case recipe has Apple's numbers for the iPhone 17, 17 Pro, 17 Pro Max and Air; set phone to the exact model the request names, and ask if it names none.
 
@@ -54,8 +54,8 @@ recipe and the settings that make the part look its best, then let stone build a
   If they gave no weight or place, ask for it once; if they can't say, reply that the part is built and that is not checked.
   Never make up a number.
   Add material=, walls= and infill= when they said them.
-- A failed print: follow doctor.md, starting with stone doctor "<their words>" (--image for a photo). Don't name a
-  cause before stone does: when they answer its question, run stone doctor answer "<their answer>" and say nothing about what it
+- A failed print: follow doctor.md, starting with stone doctor '<their words>' (--image for a photo). Don't name a
+  cause before stone does: when they answer its question, run stone doctor answer '<their answer>' and say nothing about what it
   means. Read every SAFETY line. Never start, pause or cancel a print: tell the person that they do that.
 - When NEXT says ask the person, ask that question in its own words and stop: no command in the same turn.
 

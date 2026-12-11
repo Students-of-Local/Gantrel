@@ -60,7 +60,7 @@ A part for a product stone's catalog does not have (a mount for a Mac Studio, a 
 mini): stone asks the person for its width, depth and height (a round one: its diameter and height)
 and where the numbers come from (the maker's spec page, or their own ruler). `stone note` keeps the answer in the person's own
 words (stone does any unit conversion, and reads the metric figure when a page prints inches too), and NEXT is the
-`stone product add "<name>" --size W D H --source "<URL>"` line that writes the product to the job,
+`stone product add '<name>' --size W D H --source "<URL>"` line that writes the product to the job,
 where every product recipe takes it like a catalog one. Never guess a product's size.
 
 stone already carries the facts most parts need, each with its source: filament temperatures and
@@ -79,7 +79,7 @@ keychains, cookie cutters and signs, and makes a height map for lithophanes and 
 
 The figure recipe makes a mini figure on a round plinth with a name on it. Ask for it plainly:
 `stone new 'A mini figure of Jensen Huang, 90 mm tall, with "JENSEN" on the base'`. With no
-photo, stone set says to run `stone find "<name>"`, which downloads free-licensed photos from
+photo, stone set says to run `stone find '<name>'`, which downloads free-licensed photos from
 Wikimedia Commons and writes credits.txt. For a person it keeps only photos of one clear face
 that matches the person's Wikidata photo, leaves out artworks and group shots, and says what it
 left out. With your own photo, run `stone image <photo>` instead.
@@ -88,7 +88,7 @@ tools/figure/setup.sh once first.
 
 ## Landmarks
 
-`stone landmark "<name>"` builds a landmark from the map and cited facts, with every number's source kept, and landmarks.md
+`stone landmark '<name>'` builds a landmark from the map and cited facts, with every number's source kept, and landmarks.md
 says what to do when the map does not hold it: a large model writes its missing shapes once from real sources
 (docs/REFERENCE_PARTS.md), and then the one command builds it for any model.
 
@@ -160,7 +160,7 @@ Follow doctor.md: `stone doctor "<what the print looks like>"`, with `--image ph
 `--camera` for the printer's own camera. It asks for the printer when it needs it: `stone printer` lists the
 profiles and `stone printer set <id>` keeps it. stone ranks the causes for that printer, asks the one question that tells
 them apart, and gives the maker's fix. Read every SAFETY line to the person. When they say it worked:
-`stone doctor fixed "<what worked>"`. Sharing the fix is their choice, and stone sends nothing: `stone doctor
+`stone doctor fixed '<what worked>'`. Sharing the fix is their choice, and stone sends nothing: `stone doctor
 share` gives a link they open and submit themselves. stone never starts, pauses or cancels a print.
 
 ## Start

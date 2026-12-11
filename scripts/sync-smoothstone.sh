@@ -43,6 +43,8 @@ rules = rules[rules.index("Use one absolute"):].strip()
 for name in ("SKILL.md", "tiers/S.md", "tiers/M.md"):
     path = root / name
     body = path.read_text(encoding="utf-8")
+    for placeholder in ("their words", "their answer", "what worked", "name"):
+        body = body.replace(f'"<{placeholder}>"', f"'<{placeholder}>'")
     if name == "tiers/S.md":
         header, body = body.split("## Rules", 1)
         body = header + "## Gantrel recipe builds" + "\n\n" + rules + "\n\n" + "## Rules for other workflows" + body
