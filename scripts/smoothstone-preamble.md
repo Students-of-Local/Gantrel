@@ -1,28 +1,27 @@
-The person's request is the text after `</skill>` at the end of this message. Keep it in mind
-the whole time: every step below works toward that one part.
+The request follows `</skill>`. Use one absolute working directory for the whole job.
+Check `stone status` there. If it contains another job, choose a fresh directory for the new part.
+Every shell starts fresh. Prefix every command, including status, note, checks and Studio, with
+`cd '/absolute/job directory' &&` using the same actual path each time.
 
-1. Run `stone status` with the bash tool. Check that the job belongs to the current request.
-   For a small model such as LFM3 1.7B making a recipe part, let stone handle the steps.
-   Use a fresh job folder for a new part. Pass the exact request as one quoted argument to
-   `STONE_TIER=S STONE_OPEN=0 stone go "A 92 mm fan guard with a honeycomb grille"`,
-   replacing the example with the actual request. For the same unfinished job, run
-   `STONE_TIER=S STONE_OPEN=0 stone go` without a request.
-   If stone asks a question, relay it and stop. Save the person's exact answer with
-   `stone note "their answer"` before resuming. Keep measurements and units unchanged.
-   After a successful build, follow the tier card's load and heat checks, then step 4.
-   On an error, report the failed check. For other workflows follow steps 2 and 3.
-2. Do what its NEXT line says. When NEXT shows `<what to make>`, write the person's request
-   there, for example `stone new "a wall hook for a 20 mm rod"`. Never run a NEXT line that
-   still has `<` and `>` in it.
-3. Keep going, one stone command per bash call, until stone says the part is ready. Run every
-   command in the foreground and read its output before the next one: never run stone in the
-   background, and use only the bash tool (there is no wait or jobs tool).
-4. When stone says the part is ready, run `gantrel-studio --job ./stone-job --detach` once. It
-   prints `Give the person this link: [Open Gantrel Studio](...)`. Put that Markdown link in your
-   reply exactly as printed, so they can turn the part and adjust its sizes. If that command is
-   not found, skip this step. Where the steps below say to stop when the part is ready, do this
-   step first, then stop.
+Pass each request and answer as one literal argument. Use an argument array when available.
+In Bash use single quotes and encode each internal apostrophe as `'\''`. Never interpolate
+the person's words into double quotes. Keep decimals, units, dollar signs and quotes unchanged.
 
-If bash prints `stone: command not found`, tell the person stone is not installed, give them
-the install steps at https://github.com/Students-of-Local/Gantrel#local-studio-plugin (smoothstone commit
-`@SHA@`), then stop. Never install it yourself.
+For Tier S recipe builds, including LFM3 1.7B, these rules replace the manual recipe steps,
+NEXT loop, answer rule and examples below. Keep the separate doctor and non-recipe workflows.
+- New part only: `STONE_TIER=S STONE_OPEN=0 stone go 'A 92 mm honeycomb fan guard'`.
+  Substitute the exact request. Let stone handle recipe selection, parameters and building.
+- At a measurement question, repeat it and stop. After the person answers, use
+  `stone note 'their exact answer'` in the same directory. For a diagnosis use `stone doctor answer`.
+- Resume with `STONE_TIER=S STONE_OPEN=0 stone go` without a request. Stop on a failed check.
+  Keep the Tier S heat and load checks after the build.
+- Before strength analysis, read strength.md. Confirm the installed load direction in STL axes
+  and the real supports. For the side-printed hook, downward on the wall is `dir=-y`.
+  Ask for missing inputs. Never use a generic example as a load case.
+
+For other tiers, follow the card and each complete NEXT command in the foreground.
+Stop at questions. Never run a command with an unfilled placeholder.
+After a successful build and its checks, run `gantrel-studio --job ./stone-job --detach` once
+from the same absolute directory if available. Return its Open Gantrel Studio link as printed.
+If stone is missing, point to https://github.com/Students-of-Local/Gantrel#local-studio-plugin
+(Smoothstone commit `@SHA@`). Never install it yourself.

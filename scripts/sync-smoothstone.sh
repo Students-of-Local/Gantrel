@@ -32,17 +32,27 @@ lines[heading + 1:heading + 1] = ["\n", block]
 open(skill, "w", encoding="utf-8").write("".join(lines))
 PY
 
-python3 - "$stage/tiers/L.md" "$root/scripts/smoothstone-tier-L.md" "$sha" <<'PY'
+# Keep the plugin's recipe path consistent even when a model reads only the tier card.
+python3 - "$stage" "$preamble" <<'PYTHON'
+from pathlib import Path
 import sys
-card, note, sha = sys.argv[1:]
-lines = open(card, encoding="utf-8").read().splitlines(keepends=True)
-block = open(note, encoding="utf-8").read().replace("@SHA@", sha).rstrip("\n") + "\n"
-at = next((i for i, line in enumerate(lines) if "tools/sheet.py" in line), None)
-if at is None:
-    sys.exit("sync-smoothstone: no tools/sheet.py line in tiers/L.md to note after")
-lines[at + 1:at + 1] = [block]
-open(card, "w", encoding="utf-8").write("".join(lines))
-PY
+
+root = Path(sys.argv[1])
+rules = Path(sys.argv[2]).read_text(encoding="utf-8").split("For other tiers,")[0]
+rules = rules[rules.index("Use one absolute"):].strip()
+for name in ("SKILL.md", "tiers/S.md", "tiers/M.md"):
+    path = root / name
+    body = path.read_text(encoding="utf-8")
+    if name == "tiers/S.md":
+        header, body = body.split("## Rules", 1)
+        body = header + "## Gantrel recipe builds" + "\n\n" + rules + "\n\n" + "## Rules for other workflows" + body
+        body = body.replace("## Recipe steps", "## Manual recipe steps outside Gantrel")
+    example = "stone strength load=3kg at=tip dir=down fixed=bottom"
+    if example not in body:
+        sys.exit("review updated strength guidance in " + name)
+    body = body.replace(example, "read strength.md first, then stone strength (side-printed wall hook: dir=-y)")
+    path.write_text(body, encoding="utf-8")
+PYTHON
 
 printf '%s\n%s\n' "$repo_url" "$sha" > "$stage/UPSTREAM"
 rm -rf "$dest"

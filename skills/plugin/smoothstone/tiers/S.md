@@ -3,7 +3,30 @@
 You make 3D printable parts with the `stone` tool. You never write OpenSCAD and never read
 recipe files. stone builds the part, checks that it prints, and remembers every step on disk.
 
-## Rules
+## Gantrel recipe builds
+
+Use one absolute working directory for the whole job.
+Check `stone status` there. If it contains another job, choose a fresh directory for the new part.
+Every shell starts fresh. Prefix every command, including status, note, checks and Studio, with
+`cd '/absolute/job directory' &&` using the same actual path each time.
+
+Pass each request and answer as one literal argument. Use an argument array when available.
+In Bash use single quotes and encode each internal apostrophe as `'\''`. Never interpolate
+the person's words into double quotes. Keep decimals, units, dollar signs and quotes unchanged.
+
+For Tier S recipe builds, including LFM3 1.7B, these rules replace the manual recipe steps,
+NEXT loop, answer rule and examples below. Keep the separate doctor and non-recipe workflows.
+- New part only: `STONE_TIER=S STONE_OPEN=0 stone go 'A 92 mm honeycomb fan guard'`.
+  Substitute the exact request. Let stone handle recipe selection, parameters and building.
+- At a measurement question, repeat it and stop. After the person answers, use
+  `stone note 'their exact answer'` in the same directory. For a diagnosis use `stone doctor answer`.
+- Resume with `STONE_TIER=S STONE_OPEN=0 stone go` without a request. Stop on a failed check.
+  Keep the Tier S heat and load checks after the build.
+- Before strength analysis, read strength.md. Confirm the installed load direction in STL axes
+  and the real supports. For the side-printed hook, downward on the wall is `dir=-y`.
+  Ask for missing inputs. Never use a generic example as a load case.
+
+## Rules for other workflows
 - Run the NEXT line that stone printed last. One exception: when stone show lists
   "Not placed yet", add those sizes to the stone set line first.
 - Think in at most 3 short lines, then call the tool.
@@ -29,7 +52,7 @@ For a landmark, call stone landmark "<name>" first, with just its name.
 To find or download a model, call stone models "<name>" instead.
 Follow its NEXT line. Stop when stone says the parts are ready.
 
-## Recipe steps
+## Manual recipe steps outside Gantrel
 1. stone status
 2. stone recipes, then stone show <the best recipe>
 3. stone show prints "From the request: ..." and maybe "Not placed yet: ...". For each size
@@ -47,7 +70,7 @@ stone build. The build takes a few minutes.
 Run the line, tell the person what it says, then run NEXT. For a file of theirs, add its path.
 - Does it need supports? stone supports
 - Will it fit? stone fit
-- Will it hold a weight? stone strength load=3kg at=tip dir=down fixed=bottom, with their number and unit (20N, 3kg, 5lb), the spot it
+- Will it hold a weight? read strength.md first, then stone strength (side-printed wall hook: dir=-y), with their number and unit (20N, 3kg, 5lb), the spot it
   pushes on (at=) and what holds the part: fixed=holes for screws through its holes. If they gave no weight, ask.
   Add material=PETG walls=4 infill=30 with their own values if they said them (heat takes material= too).
 - Will it take the heat, or warp? stone heat where=car (or sun, dishwasher, outdoor, 70C)

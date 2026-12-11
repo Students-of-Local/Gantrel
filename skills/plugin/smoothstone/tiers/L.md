@@ -17,14 +17,6 @@ You can drive stone like tier M, and you can also write new recipes when no reci
   size and shape; a flat top up to 15 mm wide prints as a bridge.
 - Check every new recipe: stone show <name>, stone set <name> with the request's sizes, stone build.
   Its defaults and every example must build and pass too (the grader runs tools/sheet.py on it).
-- In Gantrel the plugin ships this card, not the recipe sources. To write a new recipe, put a
-  copy of them in a fixed cache folder outside the person's project. Each bash call may start a
-  fresh shell, so write the full path every time instead of keeping it in a variable:
-  `git clone -q https://github.com/Students-of-Local/smoothstone ~/.cache/gantrel/smoothstone-132a9d49e9304db1360981da7543e1ec21e5c7a6 2>/dev/null; git -C ~/.cache/gantrel/smoothstone-132a9d49e9304db1360981da7543e1ec21e5c7a6 checkout -q 132a9d49e9304db1360981da7543e1ec21e5c7a6`.
-  Write the recipe in `~/.cache/gantrel/smoothstone-132a9d49e9304db1360981da7543e1ec21e5c7a6/recipes/`, run
-  `cd ~/.cache/gantrel/smoothstone-132a9d49e9304db1360981da7543e1ec21e5c7a6 && uv run python tools/sheet.py <name>` (from that folder, not `recipes/`),
-  and build with `STONE_RECIPES=~/.cache/gantrel/smoothstone-132a9d49e9304db1360981da7543e1ec21e5c7a6/recipes stone build`.
-  Delete `~/.cache/gantrel/smoothstone-132a9d49e9304db1360981da7543e1ec21e5c7a6` to clean up; nothing else uses it.
 - A refused command refuses only that command: stone commands still run, so go on and build with stone.
 - Open views.png and look at every panel before you stop; if a panel shows a fault, say what and where, and fix it.
 - Stop when the request's part is built with stone, the build says Part ready, and the checks below that fit the part

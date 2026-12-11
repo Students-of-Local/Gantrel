@@ -46,7 +46,7 @@ recipe and the settings that make the part look its best, then let stone build a
 - Phone cases: the phone_case recipe has Apple's numbers for the iPhone 17, 17 Pro, 17 Pro Max and Air; set phone to the exact model the request names, and ask if it names none.
 
 ## Before it prints, and when a print fails
-- Questions about a part: stone supports, stone fit, stone strength load=3kg at=tip dir=down fixed=bottom (the
+- Questions about a part: stone supports, stone fit, read strength.md first, then stone strength (side-printed wall hook: dir=-y) (the
   person's load in their own unit (20N, 3kg, 5lb), the spot it pushes on, what holds it: fixed=holes for screws through its holes), stone heat where=car, stone timelapse, and
   stone timelapse --fail (a model, not a recording: say so). Add a file path for an STL stone did not build.
   Read the command's card (strength.md and so on) the first time, and pass on the limits it prints.
