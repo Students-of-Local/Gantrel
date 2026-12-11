@@ -1,7 +1,16 @@
 The person's request is the text after `</skill>` at the end of this message. Keep it in mind
 the whole time: every step below works toward that one part.
 
-1. Run `stone status` with the bash tool.
+1. Run `stone status` with the bash tool. Check that the job belongs to the current request.
+   For a small model such as LFM3 1.7B making a recipe part, let stone handle the steps.
+   Use a fresh job folder for a new part. Pass the exact request as one quoted argument to
+   `STONE_TIER=S STONE_OPEN=0 stone go "A 92 mm fan guard with a honeycomb grille"`,
+   replacing the example with the actual request. For the same unfinished job, run
+   `STONE_TIER=S STONE_OPEN=0 stone go` without a request.
+   If stone asks a question, relay it and stop. Save the person's exact answer with
+   `stone note "their answer"` before resuming. Keep measurements and units unchanged.
+   After a successful build, follow the tier card's load and heat checks, then step 4.
+   On an error, report the failed check. For other workflows follow steps 2 and 3.
 2. Do what its NEXT line says. When NEXT shows `<what to make>`, write the person's request
    there, for example `stone new "a wall hook for a 20 mm rod"`. Never run a NEXT line that
    still has `<` and `>` in it.

@@ -48,5 +48,13 @@ printf '%s\n%s\n' "$repo_url" "$sha" > "$stage/UPSTREAM"
 rm -rf "$dest"
 mkdir -p "$(dirname "$dest")"
 mv "$stage" "$dest"
-sed -i -E "s/(smoothstone[@/](tree\/)?)[0-9a-f]{40}/\1$sha/g; s/(Pinned smoothstone: \`)[0-9a-f]{40}/\1$sha/; s/(smoothstone checkout )[0-9a-f]{40}/\1$sha/" "$root/README.md"
+python3 - "$root/README.md" "$sha" <<'PYTHON'
+from pathlib import Path
+import re
+import sys
+
+path, sha = Path(sys.argv[1]), sys.argv[2]
+prefix = r"(smoothstone(?:@|/(?:tree/)?)|Pinned smoothstone: `|smoothstone checkout )"
+path.write_text(re.sub(prefix + r"[0-9a-f]{40}", lambda m: m[1] + sha, path.read_text(encoding="utf-8")), encoding="utf-8")
+PYTHON
 echo "smoothstone skill synced at $sha"
