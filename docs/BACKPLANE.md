@@ -32,3 +32,35 @@ its SHA-256 against both `pin.py` and the release's `SHA256SUMS`, unpacks only `
 `backplane` into `~/.local/share/gantrel/backplane/0.16.4/`, and verifies `backplane-hub --version`.
 It never runs `install.sh`, never asks for `sudo`, and never enables desktop telemetry. Without
 `--yes` it exits 2 and downloads nothing.
+
+## Project inspection, fab checks, and PCB-to-enclosure handoff
+
+These commands use the Python standard library only and work offline even when Backplane or KiCad is
+not installed:
+
+    gantrel-backplane inspect <project_dir>
+
+discovers KiCad PCBs (`.kicad_pcb`), schematics (`.kicad_sch`), STEP models (`*.step`), Backplane
+`.fab.json` specs, RTL/silicon sources (`*.v`, `*.sv`, `info.yaml`, `*.sby`), and embedded firmware
+manifests (`Cargo.toml`, `CMakeLists.txt`, `platformio.ini`, `prj.conf`, `Makefile`). It parses
+`.kicad_pcb` S-expressions for `Edge.Cuts` dimensions, copper layers, mounting holes, minimum trace
+width, via drill, and annular ring (checked against standard 0.127 mm / 0.30 mm / 0.15 mm fab
+minimums), validates Tiny Tapeout `tt_um_*` port contracts and clocked-block assignment hygiene, and
+lists installed silicon/firmware CLI toolchains.
+
+    gantrel-backplane fab-check <file_or_dir>
+
+validates `.fab.json` files across Backplane's fab kinds (`pcb`, `flex`, `hdi`, `aluminum`,
+`copper_core`, `rogers`, `ptfe`, `3dp`, `cnc`, `sheetmetal`), blocks path-escaping `source` entries,
+and cross-checks measured `features.width_mm`, `height_mm`, and `min_drill_mm` against the live
+`.kicad_pcb` to catch stale specs before ordering. Read-only: never places an order or spends money.
+
+    gantrel-backplane enclosure <pcb_or_project_dir> --out solid-job/design.json
+
+reads the measured board `Edge.Cuts` outline, thickness, and mounting-hole coordinates directly from
+`.kicad_pcb` (converting KiCad's Y-down coordinates into right-handed CAD +Y-up coordinates) and
+writes a single-body SolidCraft `design.json` (`solid.box` + `solid.shell` + joined standoffs via
+`solid.combine`, ready for `gantrel-solid build` and `gantrel-studio`) with board clearance
+(default 0.5 mm per side), walls (default 2.4 mm), mounting standoffs aligned to each PCB hole, and
+source citations. Output paths outside the working folder, containing `..`, or traversing/targeting
+symlinks are refused (exit 2).
