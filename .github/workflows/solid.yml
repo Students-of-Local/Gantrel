@@ -17,8 +17,18 @@ jobs:
       - run: |
           uv run --python 3.12 gantrel-solid doctor --json | tee doctor.json
           grep -q '"pinned": true' doctor.json
-      # The print checks are smoothstone's, at the commit the plugin's skill pins (skills/plugin/smoothstone/UPSTREAM).
-      - run: uv tool install --python 3.12 "git+https://github.com/Students-of-Local/smoothstone@$(sed -n 2p skills/plugin/smoothstone/UPSTREAM)"
+      # stone check reads recipes/lib/refs from the checkout, outside the Python wheel.
+      - name: Check out the plugin's pinned Smoothstone with its reference library
+        shell: bash
+        run: |
+          sha="$(sed -n 2p skills/plugin/smoothstone/UPSTREAM)"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          src="$RUNNER_TEMP/smoothstone"
+          git init -q "$src"
+          git -C "$src" fetch --depth=1 https://github.com/Students-of-Local/smoothstone.git "$sha"
+          git -C "$src" checkout -q --detach "$sha"
+          uv tool install --python 3.12 -e "$src"
+          "$HOME/.local/bin/stone" --help
       - run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: curl -fsSL -o "$RUNNER_TEMP/solidcraft.tar.gz" "$(uv run --python 3.12 python -c 'from gantrel_solid import pin; print(pin.RELEASE + "/" + pin.FILES["linux", "x86_64"][0])')"
       - name: tests/solid, none skipped

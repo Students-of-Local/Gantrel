@@ -24,11 +24,11 @@ Install:
 
    ```
    git clone https://github.com/Students-of-Local/smoothstone ~/.local/share/smoothstone
-   git -C ~/.local/share/smoothstone checkout 45e05ce28634216c6d029fa1be26ee85ae9b6b15
+   git -C ~/.local/share/smoothstone checkout 132a9d49e9304db1360981da7543e1ec21e5c7a6
    uv tool install -e ~/.local/share/smoothstone
    ```
 
-   Check it: `stone recipes` lists 17 recipes.
+   Run `stone recipes` and look for `fan_guard` in the list.
 
 2. Install Gantrel's own tools, which include `gantrel-studio`:
 
@@ -46,7 +46,7 @@ Install:
 
 The skill's first action is `stone status`; if that prints `stone: command not found`, the model is told to point you to these install steps and stop without installing anything. That step is not tested yet on a machine without `stone`.
 
-The skill is a copy of smoothstone's `skill/` folder, pinned to one commit. Pinned smoothstone: `45e05ce28634216c6d029fa1be26ee85ae9b6b15` ([skill at that commit](https://github.com/Students-of-Local/smoothstone/tree/45e05ce28634216c6d029fa1be26ee85ae9b6b15/skill)). Gantrel adds two steps to it: first run `stone status` and follow its NEXT line, and once the part is ready, start Gantrel Studio and give the person its link. To move to another smoothstone commit:
+The skill is a copy of smoothstone's `skill/` folder, pinned to one commit. Pinned smoothstone: `132a9d49e9304db1360981da7543e1ec21e5c7a6` ([skill at that commit](https://github.com/Students-of-Local/smoothstone/tree/132a9d49e9304db1360981da7543e1ec21e5c7a6/skill)). Gantrel adds two steps to it: first run `stone status` and follow its NEXT line, and once the part is ready, start Gantrel Studio and give the person its link. To move to another smoothstone commit:
 
 ```
 scripts/sync-smoothstone.sh <sha or ref>
