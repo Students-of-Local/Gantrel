@@ -378,3 +378,18 @@ def test_every_file_tool_applies_the_rules(printer, roots):
         assert r.is_error and "outside your home folder" in r.text, (name, r.text)
     assert printer.files == {}
     assert not os.path.exists(outside / "x_creality-k2_PLA.gcode")
+
+
+@pytest.mark.parametrize("defect", ["open", "flipped"])
+def test_plan_recommends_repair_instead_of_upload(tmp_path, defect):
+    import shapes
+    from gantrel_printer.plan import mesh
+
+    cube = shapes.cube(30)
+    if defect == "open":
+        cube.tris = cube.tris[1:]
+    else:
+        cube.tris[0] = cube.tris[0, [0, 2, 1]]
+    stl = mesh.write_stl(tmp_path / "broken.stl", cube)
+    p = call("plan", {"path": str(stl), "printer": "creality-k2", "material": "PLA"}).data
+    assert p["part"]["warnings"] and "Repair" in p["next"] and "upload" not in p["next"]

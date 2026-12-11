@@ -282,7 +282,9 @@ plan is refused. A refusal says why: the part fits the printer in no orientation
 part is W x D x H mm and does not fit ...`, `refused_for: ["part_too_big"]`), or the printer and
 filament cannot go together (`printer_filament`), or both.
 
-A mesh that is not watertight is planned with a warning. A watertight mesh whose total volume
+A mesh with holes, nonmanifold edges or inconsistent winding gets a part warning and a repair step.
+The settings check can still pass. Repair and re-export the mesh before relying on the volume,
+weight or support estimates. A consistently wound, watertight mesh whose total volume
 comes out negative (some exporters write facets facing inward) is turned right way out as a whole,
 with a warning, because every overhang and support figure depends on which way the facets face. A
 part made of separate bodies is judged as one, so check in the exporter that each body faces out.
@@ -523,7 +525,7 @@ same shape as the check above. The rules run in this order:
 
 | Rule | Fails when | Warns when | Supports cure it |
 |---|---|---|---|
-| `closed` | the mesh has open or nonmanifold edges | never | no |
+| `closed` | the mesh has open or nonmanifold edges, or two faces traverse a shared edge in the same direction | never | no |
 | `fits` | the part is bigger than the bed either way round, or taller than the printer builds | never | no |
 | `printer_material` | one of the check's hotend, bed, enclosure, hardened nozzle or direct drive rules fails at the material's coolest temperatures | one of them warns | no |
 | `floating_body` | a separate body starts more than one first layer above the bed | supports are on but Gantrel's estimate puts none there | yes |

@@ -271,8 +271,8 @@ def build() -> MCPServer:
             return dumps({"refused": True, "reason": err.message, "fix": err.hint, **err.result,
                           "next": "Tell the person this printer and filament do not go together, and why"})
         p["plan_id"] = safety.save_plan(plan_summary(p))
-        p["next"] = (f"Tell the person the orientation, supports, time and filament. Slice, then upload with "
-                     f"plan_id {p['plan_id']}")
+        p["next"] = m.repair_advice or ("Tell the person the orientation, supports, time and filament. "
+                                       f"Slice, then upload with plan_id {p['plan_id']}")
         return dumps(p)
 
     @tool(READ)
