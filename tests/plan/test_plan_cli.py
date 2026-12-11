@@ -230,3 +230,36 @@ def test_plan_text_says_when_the_thin_wall_check_was_skipped(capsys, stl, monkey
     monkeypatch.setattr(orient, "THIN_MAX_TRIANGLES", 10)
     rc, out, _ = run(capsys, "plan", stl(shapes.mushroom(), "m.stl"), "--printer", "creality-k2", "--material", "PLA")
     assert rc == 0 and "thin wall check skipped" in out
+
+
+@pytest.mark.parametrize("flipped", [1, 2, 10, 11])
+def test_plan_flags_mixed_winding_before_slicing(capsys, stl, flipped):
+    """A triangle has three border edges. A reversed quad has four, regardless of the total volume sign."""
+    cube = shapes.cube(30)
+    cube.tris[:flipped] = cube.tris[:flipped, [0, 2, 1]]
+    path = stl(cube, "mixed.stl")
+    args = ("plan", path, "--printer", "creality-k2", "--material", "PLA")
+    rc, out, _ = run(capsys, *args)
+    assert rc == 0 and "part warning: inconsistent winding" in out
+    assert "Repair" in out.split("NEXT:")[-1] and "gantrel-printer slice" not in out
+    _, out, _ = run(capsys, *args, "--json")
+    plan = json.loads(out)
+    assert "Repair" in plan["next"] and len(plan["part"]["warnings"]) == 1
+    rc, out, _ = run(capsys, "risk", path, "--json")
+    risk = json.loads(out)
+    assert rc == 3 and "closed" in risk["fails"]
+    closed = next(r for r in risk["rules"] if r["rule"] == "closed")
+    assert closed["values"] == {"open_edges": 0, "nonmanifold_edges": 0,
+                                "flipped_edges": 3 if flipped in (1, 11) else 4}
+
+
+@pytest.mark.parametrize("reversed_all", [False, True])
+def test_consistent_winding_still_plans(capsys, stl, reversed_all):
+    cube = shapes.cube(30)
+    if reversed_all:
+        cube = mesh.inside_out(cube)
+    path = stl(cube, "cube.stl")
+    rc, out, _ = run(capsys, "risk", path, "--json")
+    assert rc == 0 and json.loads(out)["verdict"] == "should_print"
+    rc, out, _ = run(capsys, "plan", path, "--printer", "creality-k2", "--material", "PLA")
+    assert rc == 0 and "inconsistent winding" not in out and "gantrel-printer slice" in out

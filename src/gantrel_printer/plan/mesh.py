@@ -1,7 +1,7 @@
 """Triangle meshes: read binary or ASCII STL and the first build object of a 3MF, check them, write binary STL.
 
 Every reader refuses oversized input before parsing it, drops degenerate facets, and reports (never
-fixes) a mesh that is not watertight. A watertight mesh whose total volume comes out negative is turned
+fixes) a mesh that is not watertight. A consistently wound, watertight mesh with negative total volume is turned
 right way out as a whole, with a warning, and a mirrored 3MF transform keeps its facets facing out. Units are millimeters
 throughout.
 """
@@ -138,6 +138,17 @@ class Mesh:
         np.cumsum(counts, out=start[1:])
         return order // 3, start
 
+    @cached_property
+    def flipped_edges(self) -> int:
+        """Two faces on the same edge must travel it in opposite directions."""
+        if self.topology is not None:
+            return self.topology.flipped_edges
+        _, counts, slots = self.edges
+        forward = self.faces < np.roll(self.faces, -1, axis=1)
+        # Reuse the welded edge ids. Open and nonmanifold edges have their own counts.
+        traversals = np.bincount(slots[forward], minlength=len(counts))
+        return int(np.count_nonzero((counts == 2) & (traversals != 1)))
+
     def watertight(self) -> dict:
         """Every edge shared by exactly two facets. Reported, not fixed."""
         _, counts, _ = self.edges
@@ -145,6 +156,13 @@ class Mesh:
         nonmanifold = int((counts > 2).sum())
         return {"watertight": open_edges == 0 and nonmanifold == 0, "open_edges": open_edges,
                 "nonmanifold_edges": nonmanifold, "edges": int(len(counts))}
+
+    @property
+    def repair_advice(self) -> str:
+        if self.flipped_edges or not self.watertight()["watertight"]:
+            return ("Repair the mesh in the CAD program, export it again and rerun plan before slicing. "
+                    "The settings check does not verify the mesh")
+        return ""
 
     def transformed(self, rot: np.ndarray, center_on: tuple[float, float] | None = None) -> Mesh:
         """Rotated by rot (3x3), dropped to z = 0, and centered on the (x, y) point if given."""
@@ -554,7 +572,11 @@ def _finish(tris: np.ndarray, kind: str) -> Mesh:
         m.warnings.append(f"the part is {biggest:.0f} mm across: it was probably drawn in microns or another unit. "
                           "Gantrel reads mesh files as millimeters; scale it before printing")
     wt = m.watertight()
-    if wt["watertight"] and m.volume < 0:
+    if m.flipped_edges:
+        m.warnings.append(f"inconsistent winding at {m.flipped_edges} shared edges. Adjacent faces disagree "
+                          "about which side is outside. Repair the mesh in the CAD program before relying on "
+                          "the volume, weight or supports")
+    elif wt["watertight"] and m.volume < 0:
         m = inside_out(m)
         m.warnings.append("the mesh's total volume came out negative (its facets face inward, or most of them do), "
                           "so Gantrel turned every facet around; if the part is several separate bodies, check in the "

@@ -84,11 +84,12 @@ def _cured(p: Part, rule: str, formula: str, values: dict, needed: bool, fail: b
 
 def closed(p: Part) -> dict:
     wt = p.mesh.watertight()
-    return _r("closed", "pass" if wt["watertight"] else "fail", "open edges + nonmanifold edges = 0",
-              {"open_edges": wt["open_edges"], "nonmanifold_edges": wt["nonmanifold_edges"]},
-              "" if wt["watertight"] else
-              "Repair the mesh in the CAD program or a mesh repair tool: with holes in it the slicer guesses "
-              "which side is inside")
+    errors = {"open_edges": wt["open_edges"], "nonmanifold_edges": wt["nonmanifold_edges"],
+              "flipped_edges": p.mesh.flipped_edges}
+    ok = not any(errors.values())
+    return _r("closed", "pass" if ok else "fail", "open edges + nonmanifold edges + flipped edges = 0",
+              errors, "" if ok else
+              "Repair the mesh in the CAD program so it is closed and neighboring faces agree on the outside")
 
 
 def fits(p: Part) -> dict:
