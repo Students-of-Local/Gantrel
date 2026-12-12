@@ -13,6 +13,8 @@ if not (Path(__file__).resolve().parents[1] / "vendor/BOSL2/std.scad").is_file()
         "test_bosl2_joinery.py",
         "test_bosl2_partitions.py",
         "test_bosl2_threads.py",
+        "test_bosl2_partition_chamfer.py",
+        "test_bosl2_partition_masks.py",
         "test_bosl2_joinery_contour.py",
         "test_bosl2_joinery_metaballs.py",
     ]
