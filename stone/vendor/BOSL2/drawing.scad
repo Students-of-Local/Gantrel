@@ -1082,7 +1082,7 @@ function arc(n, r, angle, d, cp, points, corner, width, thickness, start, wedge=
 
 module arc(n, r, angle, d, cp, points, corner, width, thickness, start, wedge=false, rounding, anchor=CENTER, spin=0, long=false, cw=false, ccw=false)
 {
-    path = arc(n=n, r=r, angle=angle, d=d, cp=cp, points=points, corner=corner, width=width, thickness=thickness, start=start, wedge=wedge, long=long, cw=cw, ccw=ccw, rounding=rounding, _minpts=3);
+    path = arc(n=n, r=r, angle=angle, d=d, cp=cp, points=points, corner=corner, width=width, thickness=thickness, start=start, wedge=wedge, long=long, cw=cw, ccw=ccw, rounding=rounding, _minpts=wedge?2:3);
     assert(len(path[0])==2 || sum(v_abs(column(path,2)))==0, "Module form of arc() only works with 2D inputs.");
     path2d = path2d(path);
     attachable(anchor,spin, two_d=true, path=path2d, extent=false) {
@@ -1604,17 +1604,12 @@ function _turtle_command(command, parm, parm2, state, index) =
             myangle = default(parm2,state[angle]),
             lrsign = command=="arcleft" ? 1 : -1,
             radius = parm*sign(myangle),
-            center = lastpt + lrsign*radius*line_normal([0,0],state[step]),
-            steps = state[arcsteps]==0 ? segs(abs(radius)) : state[arcsteps],
+            offset = lrsign*radius*line_normal([0,0],state[step]),
+            steps = state[arcsteps]==0 ? segs(abs(radius),max(360,abs(myangle))) : state[arcsteps],
+            // Three points lose the turn count and coincide on complete turns.
             arcpath = myangle == 0 || radius == 0 ? []
-                    : arc(
-                           steps+1,
-                           points = [
-                               lastpt,
-                               rot(cp=center, p=lastpt, a=sign(parm)*lrsign*myangle/2),
-                               rot(cp=center, p=lastpt, a=sign(parm)*lrsign*myangle)
-                           ]
-                         )
+                    : arc(steps+1, cp=lastpt+offset, r=abs(radius),
+                          start=atan2(-offset.y,-offset.x), angle=sign(parm)*lrsign*myangle)
         )
         list_set(
             state, [path,step], [

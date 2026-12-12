@@ -131,15 +131,18 @@ module sparse_wall2d(size=[50,100], maxang=30, strut=5, max_bridge=20, anchor=CE
     ang = atan(ystep/zstep);
     len = zstep / cos(ang);
     attachable(anchor,spin, two_d=true, size=size) {
-        union() {
-            difference() {
-                square([h, l], center=true);
-                square([h-2*strut, l-2*strut], center=true);
-            }
-            ycopies(ystep, n=yreps) {
-                xcopies(zstep, n=zreps) {
-                    skew(syx=tan(-ang)) square([(h-strut)/zreps, strut/cos(ang)], center=true);
-                    skew(syx=tan( ang)) square([(h-strut)/zreps, strut/cos(ang)], center=true);
+        intersection() {
+            square(size, center=true);
+            union() {
+                difference() {
+                    square([h, l], center=true);
+                    square([h-2*strut, l-2*strut], center=true);
+                }
+                ycopies(ystep, n=yreps) {
+                    xcopies(zstep, n=zreps) {
+                        skew(syx=tan(-ang)) square([(h-strut)/zreps, strut/cos(ang)], center=true);
+                        skew(syx=tan( ang)) square([(h-strut)/zreps, strut/cos(ang)], center=true);
+                    }
                 }
             }
         }
@@ -779,7 +782,7 @@ module thinning_triangle(h=50, l=100, thick=5, ang=30, strut=5, wall=3, diagonly
             }
             xrot(-dang) {
                 translate([0, 0, h/2]) {
-                    cube(size=[thick+0.1, l*2, h], center=true);
+                    cube(size=[thick+0.1, dlen+0.1, h], center=true);
                 }
             }
         }
