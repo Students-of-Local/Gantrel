@@ -269,7 +269,7 @@ module pco1881_neck(wall=2.225, anchor="support-ring", spin=0, orient=UP)
            "Base wall must be positive and fit below the support ring");
     support_h = 17.00;
     support_ang = 15;
-    tamper_ring_d = 33;
+    tamper_ring_d = 28;  // NEXPET PCO1881 drawing P2506044.0. The support flange is 33 mm.
     tamper_ring_width = 0.30;
     tamper_ring_ang = 45;
     tamper_base_d = 25.71;
@@ -687,7 +687,7 @@ module bottle_adapter_neck_to_cap(
 ) {
     cap_thread_od = cap_neck_od + 2*cap_thread_depth;
     cap_od = cap_thread_od - 1.6 + 2*tolerance;
-    neck_support_od = (neck_support_od == undef || (d == 0 && neck_support_od < cap_od)) ? cap_od+2*cap_wall
+    neck_support_od = (neck_support_od == undef || (d == 0 && neck_support_od > 0 && neck_support_od < cap_od)) ? cap_od+2*cap_wall
                     : neck_support_od;
     cap_neck_id = default(cap_neck_id,neck_id);
     wall = default(wall, neck_support_od + neck_d + cap_od + neck_id - 2*tolerance);

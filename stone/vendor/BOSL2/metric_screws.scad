@@ -517,7 +517,10 @@ module metric_bolt(
         (headtype == "oval")? ((D-size)/2 + D/2/3) :
         H
     );
-    base = l/2 - headlen/2;
+    flange_d = D+2*flange;
+    outer_d = flange>0 ? max(flange_d,headtype=="hex" ? tcirc : D) : size;
+    top = headlen + (headtype=="countersunk" && flange>0 ? H/4 : 0);
+    base = l/2 - top/2;
     sunklen = (
         (headtype == "oval")? (D-size)/2 :
         headlen-0.001
@@ -530,7 +533,7 @@ module metric_bolt(
     ];
 
     //color("silver")
-    attachable(anchor,spin,orient, d=size, l=headlen+l, anchors=anchors) {
+    attachable(anchor,spin,orient, d=outer_d, l=top+l, anchors=anchors) {
         up(base) {
             difference() {
                 union() {
@@ -577,8 +580,8 @@ module metric_bolt(
                     // Flange
                     if (flange>0) {
                         up(headtype == "countersunk" || headtype == "oval"? (D-size)/2 : 0) {
-                            cylinder(d=D+flange, h=H/8, center=false);
-                            up(H/8) cylinder(d1=D+flange, d2=D, h=H/8, center=false);
+                            cylinder(d=flange_d, h=H/8, center=false);
+                            up(H/8) cylinder(d1=flange_d, d2=D, h=H/8, center=false);
                         }
                     }
 
@@ -613,7 +616,6 @@ module metric_bolt(
 
                 // Phillips drive hole
                 if (headtype != "socket" && phillips != undef) {
-                    top = headlen + (headtype=="countersunk" && flange>0 ? H/4 : 0);
                     up(top+0.01) phillips_mask(size=phillips,anchor=TOP);
                 }
 
@@ -674,7 +676,8 @@ module metric_nut(
 
     //color("silver")
     anchor = get_anchor(anchor,center,BOT,CENTER);
-    attachable(anchor,spin,orient, d=dcirc+flange, l=H) {
+    flange_d = D+2*flange;
+    attachable(anchor,spin,orient, d=max(dcirc,flange_d), l=H) {
         difference() {
             union() {
                 difference() {
@@ -698,8 +701,8 @@ module metric_nut(
                 }
                 if (flange>0) {
                     down(H/2) {
-                        cylinder(d=D+flange, h=H/8, center=false);
-                        up(H/8) cylinder(d1=D+flange, d2=D, h=H/8, center=false);
+                        cylinder(d=flange_d, h=H/8, center=false);
+                        up(H/8) cylinder(d1=flange_d, d2=D, h=H/8, center=false);
                     }
                 }
             }

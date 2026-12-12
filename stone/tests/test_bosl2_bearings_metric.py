@@ -29,3 +29,20 @@ def test_phillips_recess_opens_at_top(tmp_path, openscad):
     for depth, loops in [(.05, 2), (5, 1)]:
         section = mesh.section([0, 0, 1], [0, 0, 6.58-depth])
         assert len(section.discrete) == loops
+
+
+@pytest.mark.parametrize("part,diameter", [
+    ("metric_bolt(size=10,l=15,flange=5,anchor=RIGHT)", 26),
+    ("metric_nut(size=10,flange=3,anchor=RIGHT)", 23),
+    ("metric_nut(size=10,flange=1,anchor=RIGHT)", 17/cos(pi/6)),
+])
+def test_flange_envelope(tmp_path, openscad, part, diameter):
+    mesh = solid(tmp_path, openscad, "metric_screws", f"$fn=48; {part};")
+    assert mesh.bounds[:, 0] == pytest.approx([-diameter, 0], abs=.001)
+
+
+def test_countersunk_flange_top(tmp_path, openscad):
+    mesh = solid(tmp_path, openscad, "metric_screws", """
+        metric_bolt(headtype="countersunk",size=10,l=15,flange=5,anchor=TOP);
+    """)
+    assert mesh.bounds[1, 2] == pytest.approx(0, abs=.001)
