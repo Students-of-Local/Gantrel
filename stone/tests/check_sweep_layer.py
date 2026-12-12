@@ -35,7 +35,7 @@ def check(donor, work):
     tests.mkdir()
     names = [*sorted(HERE.glob("test_bosl2_sweep*.py")), *sorted(HERE.glob("test_bosl2_joinery*.py"))]
     names.extend(sorted(HERE.glob("test_bosl2_partition*.py")))
-    names.append(HERE / "test_bosl2_threads.py")
+    names.extend(sorted(HERE.glob("test_bosl2_threads*.py")))
     for path in [HERE / "test_bosl2_data.py", *names]:
         shutil.copyfile(path, tests / path.name)
     (tests / "conftest.py").write_text(

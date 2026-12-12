@@ -46,3 +46,40 @@ def test_m6_hex_screw(tmp_path, openscad):
     radius = np.hypot(x, y)
     assert max(radius[z < 8]) == pytest.approx(3, abs=.001)
     assert min(z[radius > 3.01]) == pytest.approx(8, abs=.001)
+
+
+@pytest.mark.parametrize("spec,diameters", [
+    ("M1.2", [1.3, 1.4, 1.5]),
+    ("M1.4", [1.5, 1.6, 1.8]),
+    ("M1.6", [1.7, 1.8, 2.0]),
+    ("M1.8", [2.0, 2.1, 2.2]),
+    ("M2", [2.2, 2.4, 2.6]),
+    ("M2.5", [2.7, 2.9, 3.1]),
+    ("M7x1", [7.4, 7.6, 8.0]),
+])
+def test_iso_clearance(tmp_path, openscad, spec, diameters):
+    measured = []
+    for fit in ("close", "normal", "loose"):
+        mesh = export(tmp_path, openscad, f'screw_hole("{spec}",length=8,tolerance="{fit}");')
+        # The opening is limited by the flats of the polygon, not its vertices.
+        sides = np.abs(mesh.face_normals[:, 2]) < 1e-6
+        distance = np.sum(mesh.face_normals[sides] * mesh.triangles_center[sides], axis=1)
+        measured.append(2 * min(distance))
+    assert measured == pytest.approx(diameters, abs=.001)
+    assert measured[0] < measured[1] < measured[2]
+
+
+def test_m6_threaded_screw(tmp_path, openscad):
+    mesh = export(tmp_path, openscad, 'screw("M6x1",length=12,head="hex",anchor=BOTTOM);')
+    assert mesh.bounds[:, 2] == pytest.approx([0, 16], abs=.001)
+    x, y, z = mesh.vertices.T
+    assert np.ptp(x[z > 12]) == pytest.approx(10, abs=.001)
+    r = np.hypot(x, y)
+    shaft = (z > 2) & (z < 10)
+    assert 5.8 < 2 * max(r[shaft]) < 6
+    assert 4.5 < 2 * min(r[shaft]) < 4.9
+    crest = shaft & (r > max(r[shaft]) - .0001)
+    assert np.ptp(z[crest]) > 7.5
+    # A right-hand 1 mm thread has almost constant crest phase across eight turns.
+    phase = z[crest] - np.arctan2(y[crest], x[crest]) / (2*np.pi)
+    assert abs(np.mean(np.exp(2j*np.pi*phase))) > .85

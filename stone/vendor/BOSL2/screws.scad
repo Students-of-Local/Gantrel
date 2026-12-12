@@ -490,10 +490,12 @@ function _get_spec(spec, needtype, origin, thread,   // common parameters
                specname
              : undef,
         p = is_struct(spec) ? struct_val(spec,"pitch") : undef,
+        mating_pitch = is_struct(spec) ? struct_val(spec,"mating_pitch") : undef,
         recover_pitch = is_struct(spec) && spec_origin=="screw_hole" && origin!="screw_hole"
-                        && p==0 && is_string(specname)
+                        && p==0 && (is_def(mating_pitch) || is_string(specname))
                         && (is_undef(requested_thread) || requested_thread==true),
-        thread = recover_pitch ? struct_val(screw_info(specname,thread=requested_thread),"pitch")
+        thread = recover_pitch && is_def(mating_pitch) ? mating_pitch
+               : recover_pitch ? struct_val(screw_info(specname,thread=requested_thread),"pitch")
                : is_def(name) && is_struct(spec) && is_undef(requested_thread) ? p
                : is_def(name) && is_struct(spec) && requested_thread==true && is_def(p) && p>0 ? p
                : requested_thread
@@ -516,6 +518,9 @@ function _get_spec(spec, needtype, origin, thread,   // common parameters
                                      if (origin=="screw") ["counterbore",0],
                                      if (head=="none") ["head","none"],
                                      if (head=="none") ["drive","none"],
+                                     // A clearance mask is smooth even when its mating fastener is threaded.
+                                     if (origin=="screw_hole" && is_def(p) && p>0 && in_list(thread,[0,false,"none"]))
+                                         ["mating_pitch",p],
                                      if (thread==false || thread=="none") ["pitch",0]
                                      else if (thread!=true) ["pitch",thread],
                                      ["thickness", thickness],
@@ -881,7 +886,7 @@ module screw_hole(spec, head, thread, oversize, hole_oversize, head_oversize,
    head_oversize = first_defined([head_oversize, oversize[1],struct_val(screwspec,"head_oversize")]);
    if (threaded || is_def(hole_oversize) || tolerance==0 || tolerance=="none") {
      default_tag("remove")
-       screw(spec,head=head,thread=threaded ? requested_thread : false,shaft_undersize=u_mul(-1,hole_oversize), head_undersize=u_mul(-1,head_oversize),
+       screw(screwspec,thread=threaded,shaft_undersize=u_mul(-1,hole_oversize), head_undersize=u_mul(-1,head_oversize),
              blunt_start=blunt_start, blunt_start1=blunt_start1, blunt_start2=blunt_start2, 
              length=length,l=l,thread_len=thread_len, tolerance=tolerance, _counterbore=counterbore,
              bevel1=bevel1, bevel2=bevel2, 
@@ -929,7 +934,8 @@ module screw_hole(spec, head, thread, oversize, hole_oversize, head_oversize,
      // ISO clearances appear in ASME B18.2.8 and ISO 273
      ISO_clearance = [
        [ // Close, Fine, H12 
-         [2.5, 0.1],
+         [1.6, 0.1],
+         [1.8, 0.2],
          [3.5, 0.2],
          [4,   0.3],
          [5,   0.3],
@@ -950,6 +956,7 @@ module screw_hole(spec, head, thread, oversize, hole_oversize, head_oversize,
          [4,   0.5],
          [5,   0.5],
          [6,   0.6],
+         [7,   0.6],
          [8,   1],
          [10,  1],
          [12,  1.5],
@@ -964,13 +971,16 @@ module screw_hole(spec, head, thread, oversize, hole_oversize, head_oversize,
          [100, 7],
        ],
        [  // Loose, Coarse, H14
-         [1.6, 0.25],
-         [2,   0.3],
+         [1.2, 0.3],
+         [1.4, 0.4],
+         [1.8, 0.4],
+         [2,   0.6],
          [3,   0.6],
          [3.5, 0.7],
          [4,   0.8],
          [5,   0.8],
          [6,   1],
+         [7,   1],
          [8,   2],
          [10,  2],
          [12,  2.5],
@@ -1003,7 +1013,7 @@ module screw_hole(spec, head, thread, oversize, hole_oversize, head_oversize,
                    : tol_gap;
      head_oversize = default(head_oversize, tol_gap);
      default_tag("remove")     
-       screw(spec,head=head,thread=0,shaft_undersize=-hole_oversize, head_undersize=-head_oversize, 
+       screw(screwspec,thread=0,shaft_undersize=-hole_oversize, head_undersize=-head_oversize,
              length=length,l=l,thread_len=thread_len, _counterbore=counterbore,
              bevel1=bevel1, bevel2=bevel2, bevelsize=pitch>0?pitch:undef,
              atype=atype, anchor=anchor, spin=spin, orient=orient, _internal=true, _teardrop=teardrop)
@@ -1174,11 +1184,13 @@ module shoulder_screw(spec,d,length,head, thread_len, tolerance, head_size, driv
   head_dims = first_defined([head_size,
                             is_struct(spec) ? struct_val(info_temp,"head_size") : undef,
                             u_mul(entry[2],factor)]);
+  // The shoulder tables specify only hex recesses. Other drives use screw_info.
+  hex_recess = _downcase_if_str(drive_type)=="hex";
   recess_size = first_defined([drive_size,
                               is_struct(spec) ? struct_val(info_temp,"drive_size") : undef,
-                              u_mul(entry[3],factor)]);
+                              hex_recess ? u_mul(entry[3],factor) : undef]);
   recess_depth = first_defined([is_struct(spec) ? struct_val(info_temp,"drive_depth") : undef,
-                               u_mul(entry[4],factor)]);
+                               hex_recess ? u_mul(entry[4],factor) : undef]);
   head_height_table = iso ? first_defined([entry[5],d/2+1.5])
                     : d<3/4 ? (d/2+1/16)*INCH : (d/2+1/8)*INCH;
   // Commercial shoulder diameters are nominal minus 0.002 to 0.004 inch; use the midpoint.
@@ -1499,7 +1511,7 @@ module screw_head(screw_info,details=false, counterbore=0,flat_height,teardrop=f
            if (teardrop!=false)
              teardrop(d=d, l=counterbore, cap_h=is_num(teardrop) ? d/2*(1+teardrop):undef, orient=BACK, anchor=BACK);
            else                    
-             cyl(d=d, l=counterbore, anchor=BOTTOM);
+             cyl(d=d, l=counterbore, anchor=BOTTOM, circum=true, realign=false);
          }  
          if (head=="flat") {   // For flat head, counterbore is integrated
            dummy = assert(all_positive([flat_height]), "flat_height must be given for flat heads");
@@ -2066,6 +2078,7 @@ function _nut_info_english(diam, threadcount, thread, shape, thickness, width) =
             : thickness=="thin"  ? thin
             : [],
       entry = struct_val(table, diam),
+      standard = struct_val(normal, diam),
       thickness = is_num(thickness) ? thickness/INCH
                 : is_def(entry) ? entry[0]
                 : shape=="square" ? ( approx(diameter,1.125) ? 1
@@ -2077,7 +2090,7 @@ function _nut_info_english(diam, threadcount, thread, shape, thickness, width) =
                 : diameter < 1+3/16 ? 7/8*diameter - 1/64
                 : 7/8 * diameter - 1/32, 
       width = is_num(width) ? width/INCH
-            : is_def(entry[1]) ? entry[1]
+            : is_def(standard[1]) ? standard[1]
             : shape=="square" ? (diameter<5/8 ? quantup(1.5*diameter,1/16)+1/16 : 1.5*diameter)
             : quantup(1.5*diameter,1/16)
   )
