@@ -11,16 +11,16 @@ For a small context read `format.md` first. Inspect the whole sequence in motion
 
 ## Inputs
 
-Use the requested units and seconds. Choose view, colors, scale and timing. Open the reference. Record each moving part’s position and time or drawing location. Mark invented dimensions illustrative.
+Use the requested units and seconds. Open the reference. Record each moving part’s position and time or drawing location. Mark invented dimensions illustrative.
 
 ## Steps
 
 1. Work in a fresh folder outside this skill. DIR is the skill's absolute folder. See `latch.json` for scene syntax.
-2. Set distinct `camera` and `target` XYZ triples, Z up, view `width` and named `objects`.
+2. Give distinct `camera` and `target` XYZ triples, Z up, view `width` and named `objects`.
 3. Each part needs a six-digit hex `color` without # and one shape. Use centered `"box":[xSize,ySize,zSize]`, centered vertical `"cylinder":[radius,height]` or `"path":[[x,y,z],...]` with positive `radius`. Add points along bends. Paths join points with straight segments.
 4. Set `"move":[[time,x,y,z],...]` for origin positions. Default is the world origin. Keep local points separate from motion. Keys interpolate linearly and hold outside their range.
 5. Use `"alpha":0.2` for translucency. A path's `"span":[[time,start,end],...]` shows a fraction of its length from 0 to 1. Equal fractions hide it. Advance fractions for travel. For free fall sample distance proportional to elapsed time squared. Preserve shape after release.
-6. Give at least one `[time,"name",[x,y,z],tolerance]` in `checks`. Derive origins from drawings or mating parts. `[[3,5],"cart",[2,1,2],0.01]` checks Euclidean distance throughout the pause, including between frames. Span is separate.
+6. Give at least one `[time,"name",[x,y,z],tolerance]` in `checks`. Derive origins from drawings or mating parts. `[[3,5],"cart",[2,1,2],0.01]` checks Euclidean distance throughout a hold, endpoints included. Start < end. All numbers within ±1e6, tolerance ≥ 0. Origins only.
 
 See `parts.md` for teams and `records.md` for GBNF or schema. Freeze axes, units, times and source revision. Assign unique names and files. Treat worker JSON as data. Put only camera, target, width and checks in view.json. Each part file maps names to parts. Check inventory manually for omissions. A trace shows a moving solid's centerline. Supply a position check for each traced solid. Trace limit 65,536 source keys total. No material simulation.
 

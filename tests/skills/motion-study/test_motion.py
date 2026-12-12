@@ -45,7 +45,7 @@ class Motion(unittest.TestCase):
     def test_hold_includes_subframe_motion(self):
         data = study()
         data["objects"]["latch"]["move"] = [
-            [0,1,0,1], [1,1,0,1], [1.00001,1,2,1], [1.00002,1,0,1], [2,1,0,1]]
+            [0,1,0,1], [1,1,0,1], [1.000005,1,0,1], [1.00001,1,2,1], [1.00002,1,0,1], [2,1,0,1]]
         data["checks"] = [[t,"latch",[1,0,1],0] for t in [1,2]]
         self.assertEqual(m.verify(data), 2)
         data["checks"] = [[[1,2],"latch",[1,0,1],0]]
