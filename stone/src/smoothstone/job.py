@@ -44,10 +44,14 @@ def _lock(path: Path):
         yield
 
 
-def read_json(path: Path, default=None):
+def read_json(path: Path, default=None, *, strict=False):
     try:
         return json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return default
     except (OSError, json.JSONDecodeError):
+        if strict:
+            raise
         return default
 
 
@@ -90,7 +94,10 @@ class Job:
 
     def add_note(self, text: str) -> list[str]:
         with _lock(self.notes_file):
-            n = [x for x in self.notes() if x != text] + [text]
+            notes = read_json(self.notes_file, [], strict=True)
+            if not isinstance(notes, list):
+                raise ValueError("invalid notes")
+            n = [x for x in notes if x != text] + [text]
             write_json(self.notes_file, n)
             return n
 
@@ -160,7 +167,9 @@ class Job:
 
     # status
     def status(self) -> dict:
-        s = read_json(self.status_file, {}) or {}
+        s = read_json(self.status_file, {}, strict=True)
+        if not isinstance(s, dict):
+            raise ValueError("invalid status")
         s.setdefault("stage", "new")
         s.setdefault("builds", 0)
         s.setdefault("failed_builds", 0)

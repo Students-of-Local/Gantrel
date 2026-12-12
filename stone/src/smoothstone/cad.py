@@ -37,7 +37,8 @@ def find_cli() -> str | None:
 def parts(job) -> list[tuple[Path, str]]:
     """The job's built parts as (STL, name): a recipe build's part, or every part of a fitted model."""
     manifest = job.build_dir / "model" / "parts.json"
-    if manifest.exists():
+    plan = job.plan()
+    if not plan and manifest.exists():
         try:
             data = read_json(manifest)
         except UnicodeDecodeError:
@@ -59,13 +60,17 @@ def parts(job) -> list[tuple[Path, str]]:
                 raise Failed(f"duplicate CAD name {f.stem}, rebuild with distinct part names")
             names.add(f.stem.casefold())
             found.append((f, f.stem))
+        model = read_json(job.root / "model" / "model.json")
+        keys = ("name", "author", "license", "url", "source", "id")
+        if (not isinstance(model, dict) or not model.get("stl") or data.get("model") != {k: model.get(k) for k in keys}
+                or data.get("passed") is not True or job.status().get("passed") is not True):
+            raise Failed("no checked parts for the current model, rebuild the model")
         return found
     stl = job.build_dir / "part.stl"
     if not stl.is_file():
         return []
     from .scad import matches_plan
 
-    plan = job.plan()
     if not plan or not matches_plan(job, plan):
         raise Failed("no checked STL for the current plan, rebuild the part")
     return [(stl, plan["recipe"])]

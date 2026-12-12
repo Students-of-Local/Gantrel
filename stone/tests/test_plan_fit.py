@@ -1,6 +1,4 @@
-import sys
 from contextvars import copy_context
-from types import SimpleNamespace
 
 import pytest
 
@@ -36,22 +34,12 @@ def test_catalog_context(tmp_path):
     assert "mine" not in catalog.job_products()
 
 
-def test_checked_build_tracks_current_plan(tmp_path, monkeypatch):
+def test_checked_build_tracks_current_plan(tmp_path):
     job = Job(tmp_path)
     job.build_dir.mkdir()
     job.save_plan("_demo", {"w": 55})
     job.update(passed=True)
-    try:
-        from smoothstone.cli import build_stamp
-    except ModuleNotFoundError as exc:
-        if exc.name != "smoothstone.cli":
-            raise
-
-        def build_stamp(job, recipe, given):
-            return {"recipe": recipe.name, "params": recipe.merged(given)}
-
-        monkeypatch.setitem(sys.modules, "smoothstone.cli", SimpleNamespace(build_stamp=build_stamp))
-    write_json(job.build_dir / "stamp.json", build_stamp(job, recipes.load("_demo"), {"w": 55}))
+    write_json(job.build_dir / "stamp.json", scad.build_stamp(job, recipes.load("_demo"), {"w": 55}))
     write_json(job.build_dir / "check.json", {"passed": True})
     (job.build_dir / "part.stl").write_bytes(b"first")
     final = tmp_path / "_demo.stl"
@@ -62,3 +50,11 @@ def test_checked_build_tracks_current_plan(tmp_path, monkeypatch):
     job.save_plan("_demo", {"w": 55})
     final.write_bytes(b"other")
     assert not scad.matches_plan(job, job.plan())
+
+
+def test_suffix_matches_unit():
+    width = recipes.load("_demo").param("w")
+    assert recipes.coerce(width, "50mm") == recipes.coerce(width, "50") == 50
+    for text in ("50%", "50deg"):
+        with pytest.raises(recipes.ParamError):
+            recipes.coerce(width, text)

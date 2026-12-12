@@ -113,4 +113,13 @@ def test_fitted_parts_are_relative_to_manifest(job):
     write_json(manifest, {"parts": [{"file": "model.stl"}]})
     mesh = manifest.parent / "model.stl"
     trimesh.creation.box().export(mesh)
+    with pytest.raises(cad.Failed):
+        cad.parts(job)
+    model = dict.fromkeys(("name", "author", "license", "url", "source", "id"))
+    write_json(job.root / "model" / "model.json", dict(model, stl=str(mesh)))
+    write_json(manifest, {"model": model, "passed": True, "parts": [{"file": "model.stl"}]})
+    job.update(passed=True)
     assert cad.parts(job) == [(mesh, "model")]
+    job.save_plan("_demo", {"w": 65})
+    with pytest.raises(cad.Failed, match="rebuild"):
+        cad.parts(job)

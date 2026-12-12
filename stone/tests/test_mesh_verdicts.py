@@ -78,3 +78,36 @@ def test_unmeasured(layers, monkeypatch, missing):
     results = check.check_mesh(plate(2))
     assert not check.passed(results)
     assert [r.name for r in results if not r.ok] == ["tipping" if missing == "tipping" else "min_wall"]
+
+
+def test_production_stl(tmp_path):
+    path = tmp_path / "plate.stl"
+    plate(2).export(path)
+    results = check.check_stl(path)
+    if any(r.name == "dependencies" for r in results):
+        assert not check.passed(results) and not (Path(check.__file__).parent / "slicer.py").exists()
+    else:
+        assert check.passed(results) and any(r.name == "tipping" for r in results)
+
+
+def test_material_bodies(layers):
+    inner = trimesh.creation.box([8]*3)
+    inner.invert()
+    hollow = clean.for_slicer(plate(10) + inner.apply_translation([0, 0, 5]))
+    for mesh, expected in [(hollow, 1), (hollow + plate().apply_translation([15, 0, 0]), 2)]:
+        assert next(r.value for r in check.check_mesh(mesh) if r.name == "bodies") == expected
+
+
+def test_overhang_subdivision(layers):
+    mesh = plate(10)
+    mesh.vertices[mesh.vertices[:, 2] > 0, :2] *= 6
+    def fraction(m):
+        return next(r.value for r in check.check_mesh(m) if r.name == "overhang")
+    assert fraction(mesh) > .2
+    assert fraction(mesh) == pytest.approx(fraction(mesh.subdivide()))
+
+
+@pytest.mark.parametrize("log", [None, 'ECHO: stone_grille = [0, 0, -1, 1, "cell", 3, "up"]'])
+def test_guard_needs_measurement(layers, log):
+    results = check.check_mesh(plate(2), recipes.load("fan_guard"), log=log)
+    assert any(r.name == "finger_gap" and not r.ok for r in results)

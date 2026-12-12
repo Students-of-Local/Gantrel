@@ -81,3 +81,13 @@ def test_parallel_job_writers(tmp_path):
     expected = {f"worker-{w}-{i}" for w in range(4) for i in range(8)}
     assert set(job.notes()) == expected
     assert expected <= job.status().keys()
+
+
+@pytest.mark.parametrize("name", ["status", "notes"])
+def test_corrupt_state(tmp_path, name):
+    job = Job(tmp_path)
+    path = tmp_path / (name + ".json")
+    path.write_text("{")
+    with pytest.raises(ValueError):
+        job.update(passed=True) if name == "status" else job.add_note("later")
+    assert path.read_text() == "{"

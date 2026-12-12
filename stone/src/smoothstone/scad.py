@@ -176,9 +176,6 @@ def matches_plan(job, plan: dict) -> bool:
         stamp = read_json(job.build_dir / "stamp.json")
         if recipe is None or not isinstance(stamp, dict):
             return False
-        # Use the build command's own recipe, file and product fingerprints.
-        from .cli import build_stamp
-
         if stamp != build_stamp(job, recipe, plan["params"]):
             return False
         with (job.build_dir / "part.stl").open("rb") as part, (job.root / f"{recipe.name}.stl").open("rb") as final:
@@ -188,3 +185,41 @@ def matches_plan(job, plan: dict) -> bool:
             return part.tell() > 0 and not final.read(1)
     except (ImportError, OSError, KeyError, AttributeError, TypeError, ValueError):
         return False
+
+
+def build_stamp(job, r: Recipe, given: dict) -> dict:
+    """Fingerprint every input used to produce a recipe STL."""
+    import hashlib
+    from . import catalog, recipes
+
+    def sig(path):
+        p = Path(path)
+        return hashlib.sha256(p.read_bytes()).hexdigest()[:16] if p.is_file() else None
+
+    params = r.merged(given)
+    imgs = job.image_paths()
+    for p in r.params:
+        if p.type == "image" and p.name not in given and p.image_kind in imgs:
+            params[p.name] = str(imgs[p.image_kind].resolve())
+    if measured := job.measured():
+        from .measure import SIZE_PARAMS
+        name = SIZE_PARAMS.get(r.name)
+        p = r.param(name) if name else None
+        if p and name not in given:
+            size = round(float(measured["object"]["long_mm"]), 1)
+            if p.min is not None:
+                size = max(size, float(p.min))
+            params[name] = min(size, float(p.max)) if p.max is not None else size
+    try:
+        from .printable import VERSION
+    except ModuleNotFoundError as exc:
+        if exc.name != __package__ + ".printable":
+            raise
+        VERSION = 1  # Initial print rules for the staged catalog.
+    files = {k: sig(v) for k, v in params.items() if v and r.param(k) and r.param(k).type == "image"}
+    stamp = {"recipe": r.name, "params": params, "files": files, "source": sig(r.scad),
+             "photos": [sig(p) for p in job.photos()], "print": VERSION}
+    own = catalog.job_products(job.root)
+    if own and recipes.catalog_param(r) is not None:
+        stamp["products"] = {s: sig(job.root / "products" / f"{s}.json") for s in sorted(own)}
+    return stamp
