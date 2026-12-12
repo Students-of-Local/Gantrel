@@ -113,7 +113,7 @@ function _version_split_str(x, _i=0, _out=[], _num=0) =
 //   v4 = version_to_list([2,3,4,5]); // Returns: [2,3,4]
 function version_to_list(version) =
     is_list(version)? [default(version[0],0), default(version[1],0), default(version[2],0)] :
-    is_string(version)? _version_split_str(version) :
+    is_string(version)? version_to_list(_version_split_str(version)) :
     is_num(version)? let(packed=round(version*1000000))
         [floor(packed/1000000), floor(packed/10000)%100, packed%10000] :
     assert(is_num(version) || is_vector(version) || is_string(version)) 0;

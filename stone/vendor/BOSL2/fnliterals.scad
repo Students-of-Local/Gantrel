@@ -237,8 +237,9 @@ function while(init, cond, func) =
 //       function(i,x) x? [x[1], x[0]+x[1]] : [0,1]
 //   )[1];
 function for_n(n,init,func) =
-    assert(is_finite(n) || valid_range(n))
+    assert(is_finite(n) || (is_range(n) && n[1]!=0))
     assert(is_function(func))
+    !is_num(n) && !valid_range(n)? init :
     !is_num(n)? reduce(function(x,i) func(i,x), [each n], init) :
     let(a = function(x,i) i <= n-1? a(func(i,x), i+1) : x)
     a(init, 0);
@@ -338,6 +339,7 @@ function find_first(func, list, start=0) =
 //   items = [for (i=[32:126]) [chr(i), i]];
 //   idx = binsearch("G", items, idx=0);
 function binsearch(key, list, idx, cmp=function(a,b) compare_vals(a,b)) =
+    list==[]? undef :
     let(
         a = function(s,e)
             let(
@@ -377,6 +379,16 @@ function simple_hash(x) =
     ) floor(a(0,0)*4096);
 
 
+// Process a bucket newest first, just as repeated single-key updates would.
+function _hashmap_merge(bucket, additions) =
+    additions==[]? bucket :
+    let(updates=reverse(additions), keys=column(updates,0))
+    [
+        for (i=idx(updates)) if (_set_search(keys[i],keys)==i) updates[i],
+        for (entry=bucket) if (_set_search(entry[0],keys)==[]) entry
+    ];
+
+
 // Function: hashmap()
 // Synopsis: Creates a hashmap manipulation function.
 // Topics: Function Literals, Data Structures, Hashing
@@ -399,6 +411,7 @@ function simple_hash(x) =
 //   This is a factory function for creating hashmap data structure functions.  You can use a hashmap
 //   to store large amounts of [key,value] data.  At around 4000 items, this becomes faster than using
 //   `search()` through the list.
+//   For repeated keys in items or additems, the last value replaces earlier values.
 // Arguments:
 //   ---
 //   hashsize = The number of hashtable buckets to form.
@@ -430,7 +443,7 @@ function hashmap(hashsize=127,items,table) =
         additems!=undef? let(
             hashes = [for (item = additems) posmod(simple_hash(item[0]),hashsize)],
             grouped = list_pad(group_data(hashes, additems), hashsize, []),
-            table = [for (i=idx(table)) concat(table[i],grouped[i])]
+            table = [for (i=idx(table)) _hashmap_merge(table[i],grouped[i])]
         ) hashmap(hashsize=hashsize, table=table) :
         del!=undef? let(
             bnum = posmod(simple_hash(del),hashsize),

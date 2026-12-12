@@ -59,14 +59,50 @@ import pytest
     """
     values = sort([1,"a","b"]);
     assert(binsearch(1,values)==0 && binsearch("b",values)==2 && is_undef(binsearch(2,values)));
+    """,
     """
-], ids=["collision", "negative", "empty", "ranges", "version", "support", "struct", "pair", "mixed"])
+    a = hashmap(hashsize=1, items=[["a",1],["b",2],["a",3]]);
+    assert(a("a")==3 && a("b")==2 && len(a())==2);
+    gone = a(del="a");
+    assert(is_undef(gone("a")) && gone()==[["b",2]]);
+    """,
+    """
+    a = hashmap(hashsize=1, items=[[1,2],[[1,2],"keep"],[-1,"old"]]);
+    b = a(additems=[[1,3],[-1,"new"],[1,4]]);
+    assert(a(1)==2 && b(1)==4 && b(-1)=="new" && b([1,2])=="keep" && len(b())==3);
+    gone = b(del=1);
+    assert(is_undef(gone(1)) && gone([1,2])=="keep" && len(gone())==2);
+    for (n=[1,2,17,127]) {
+        origin = hashmap(hashsize=n, items=[["other",3]]);
+        pairs = [for (i=[0:119]) [i%15-7,i]];
+        linear = reduce(function(h,p) h(p[0],p[1]),pairs,origin);
+        batched = origin(additems=pairs);
+        assert(linear()==batched() && len(batched())==16);
+    }
+    """,
+    """
+    assert(version_to_list("2")==[2,0,0] && version_to_str("2.1")=="2.1.0");
+    assert(version_cmp("2.1",[2,1,0])==0 && version_to_list("2.1.3.4")==[2,1,3]);
+    bosl_required("2.0");
+    """,
+    """
+    assert(is_undef(binsearch(undef,[])));
+    assert(is_undef(binsearch(1,[],cmp=function(a,b) assert(false) 0)));
+    """,
+    """
+    for (r=[idx([]), idx([1,2],step=-1)])
+        assert(for_n(r,42,function(i,x) assert(false) x)==42);
+    """
+], ids=["collision", "negative", "empty", "ranges", "version", "support", "struct", "pair", "mixed",
+        "constructor-duplicates", "batch-duplicates", "short-version", "empty-search", "empty-range"])
 def test_bosl2_data(tmp_path, openscad, case):
     result, mesh = render(tmp_path, openscad, case)
     assert result.returncode == 0 and mesh.is_file() and mesh.stat().st_size > 0, result.stderr
 
 
 @pytest.mark.parametrize(("case", "reason"), [
+    ('bosl_required("2.1");', "BOSL 2.1.0 or better is required"),
+    ("echo(for_n([1:0:3],42,function(i,x) x+1));", "Assertion"),
     ("bosl_required(2.01);", "BOSL 2.1.0 or better is required"),
     ("echo(hashmap(hashsize=0)());", "hashsize > 0"),
     ("echo(struct_set([], [[1,2],3,[1,2],4]));", "Duplicate key"),
