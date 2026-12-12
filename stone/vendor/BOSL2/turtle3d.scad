@@ -618,7 +618,7 @@ function _turtle3d_command(command, parm, parm2, state, index) =
             center = sign(myangle)*[0,
                       command=="arcleft"?radius:command=="arcright"?-radius:0,
                       command=="arcdown"?-radius:command=="arcup"?radius:0],
-            steps = state[arcsteps]==0 ? segs(abs(radius)) : state[arcsteps]
+            steps = state[arcsteps]==0 ? segs(abs(radius),max(360,abs(myangle))) : state[arcsteps]
         )    
         _tupdate(state,
                  [for(n=[1:1:steps]) lastT*_turtle3d_rotation(command,myangle*n/steps,center)],
@@ -632,7 +632,7 @@ function _turtle3d_command(command, parm, parm2, state, index) =
         assert(myangle!=0, str("\"",command,"\" command requires a nonzero angle at index ",index))
         let(
             length = 2*PI*radius * abs(myangle)/360, 
-            steps = state[arcsteps]==0 ? segs(abs(radius)) : state[arcsteps],
+            steps = state[arcsteps]==0 ? segs(abs(radius),max(360,abs(myangle))) : state[arcsteps],
             Trot = _rotpart(lastT),
             shift = _transpart(lastT),
             v = apply(Trot,RIGHT),
@@ -842,7 +842,7 @@ function _turtle3d_list_command(command,arcsteps,movescale, lastT,lastPre,index)
         steps = usersteps==0 && command[0]=="move" && roll==0 && twist==0 ? 1
               : usersteps != 0 ? usersteps
               : arcsteps != 0 ? arcsteps
-              : radius>0 && effective_angle!=0 ? segs(radius,effective_angle)
+              : radius!=0 && effective_angle!=0 ? segs(abs(radius),effective_angle)
               : max($fn,5),
         // The next line computes a list of pairs [trans,pretrans] for the segment or arc
         result =  is_undef(absangle)

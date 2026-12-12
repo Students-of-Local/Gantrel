@@ -46,3 +46,40 @@ def test_triangular_wedge(tmp_path, openscad):
 def test_two_points_need_wedge(tmp_path, openscad):
     result, _ = render(tmp_path, openscad, "linear_extrude(2) arc(n=2,r=10,angle=90);")
     assert result.returncode != 0 and "n parameter must be at least 3" in result.stderr
+
+
+@pytest.mark.parametrize("small_first", ["true", "false"])
+def test_keyhole_slot(tmp_path, openscad, small_first):
+    result, _ = render(tmp_path, openscad, f"front={small_first};" + """
+    for (s=[0,1], fn=[8,31]) {
+        p = keyhole(l=15,r1=front?2.5:5,r2=front?5:2.5,shoulder_r=s,$fn=fn);
+        y = front ? 0 : -15;
+        z = front ? -15 : 0;
+        d = sqrt((5+s)^2-(2.5+s)^2)*(front?1:-1);
+        for (x=[-2.5,2.5]) {
+            assert(len([for(i=idx(p)) if(approx(p[i],[x,y]) &&
+                (approx(select(p,i+1),[x,z+d]) || approx(select(p,i-1),[x,z+d]))) i])==1);
+            tangent = [0,z]+5/(5+s)*[sign(x)*(2.5+s),d];
+            assert(len([for(v=p) if(approx(v,tangent)) v])==1);
+        }
+        assert(len(deduplicate(p,closed=true))==len(p));
+    }
+    """)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("args", ["step=3", "step=1.5", "ir=4,step=2"])
+def test_star_arguments(tmp_path, openscad, args):
+    for call in ["echo(star(n=5,r=10,%s));", "linear_extrude(1) star(n=5,r=10,%s);"]:
+        result, _ = render(tmp_path, openscad, call % args)
+        assert result.returncode != 0 and "step" in result.stderr and "Assertion" in result.stderr
+
+
+def test_equal_ends_and_valid_stars(tmp_path, openscad):
+    result, _ = render(tmp_path, openscad, """
+        path=keyhole(r1=3,r2=3,shoulder_r=1,$fn=8);
+        assert(len(path)==10 && path==deduplicate(path,closed=true));
+        assert(approx(star(n=5,r=10,step=2),star(n=5,r=10,ir=10*cos(72)/cos(36))));
+        translate([20,0,0]) linear_extrude(1) star(n=5,r=10,step=2);
+    """)
+    assert result.returncode == 0, result.stderr

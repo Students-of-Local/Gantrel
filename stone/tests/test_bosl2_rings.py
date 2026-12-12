@@ -48,11 +48,45 @@ from test_bosl2_data import render
     }
     """,
     """
+    for (a=[360,-360,[20,380],[20,-340]])
+        assert(ring(n=8,r1=5,r2=7,angle=a)==ring(n=8,r1=5,r2=7));
+    for (a=[179,180,270,-270]) {
+        n = a==179 ? 2 : 3;
+        p = ring(n=n,r1=5,r2=7,angle=a);
+        assert(len(p)==2*n && is_polygon_clockwise(p));
+        assert(approx(p[1],7*[cos(max(a,0)-abs(a)/(n-1)),sin(max(a,0)-abs(a)/(n-1))]));
+    }
+    """,
+    """
+    $fn=0; $fa=12; $fs=2;
+    for (a=[180,-270],w=[0.02,-0.02]) {
+        p = ring(angle=a,r=w>0 ? 5.08 : 5.10,ring_width=w);
+        assert(len(p)%2==0 && len(p)>=20);
+        for(i=[0:len(p)/2-1]) assert(approx(p[i]/5.10,p[len(p)-1-i]/5.08));
+    }
+    for (s=[ring(r1=5.08,r2=5.1),ring(cp=[0,0],points=[[5.08,0]],r=5.1),
+            ring(points=[[5.1,0],[0,5.1],[-5.1,0]],r=5.08),
+            ring(corner=[[0,10],[0,0],[10,0]],r=5.08,ring_width=0.02)]) {
+        assert(len(s[0])==17 && len(s[1])==17);
+        for (p=s[1]) assert(point_in_polygon(p,s[0])==1);
+    }
+    """,
+    """
     assert(approx(keyhole(),keyhole(l=15,r1=2.5,r2=5)));
     assert(approx(keyhole(d2=14),keyhole(r1=2.5,r2=7)));
     assert(approx(keyhole(d1=6),keyhole(r1=3,r2=5)));
     """
-], ids=["facets", "automatic", "long-arc", "corner-width", "corner-radii", "keyhole"])
+], ids=["facets", "automatic", "long-arc", "corner-width", "corner-radii", "sweeps", "thin", "keyhole"])
 def test_bosl2_rings(tmp_path, openscad, case):
     result, mesh = render(tmp_path, openscad, case)
     assert result.returncode == 0 and mesh.is_file() and mesh.stat().st_size > 0, result.stderr
+
+
+@pytest.mark.parametrize("args", [
+    "n=2,r=7,angle=180", "n=2,r=7,angle=-270", "n=2,r=7,angle=[20,290]",
+    "n=9,r=7,angle=361", "n=9,r=7,angle=[0,-361]", "n=2,r=7,angle=360",
+    "n=2,cp=[0,0],points=[[5,0],[0,5]],long=true,full=false",
+])
+def test_bad_ring(tmp_path, openscad, args):
+    result, _ = render(tmp_path, openscad, f"echo(ring(ring_width=-1,{args}));")
+    assert result.returncode != 0 and "degrees" in result.stderr, result.stderr
