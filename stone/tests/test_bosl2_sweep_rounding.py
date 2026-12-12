@@ -45,3 +45,23 @@ def test_join_on_plane(tmp_path, openscad):
         assert(vnf_boundary(v)==[] && vnf_volume(v)>0);
     """)
     assert result.returncode == 0 and "ERROR:" not in result.stderr, result.stderr
+
+
+def test_inside_prism_clears_entrance(tmp_path, openscad):
+    import trimesh
+
+    lib = Path(__file__).resolve().parents[1] / "vendor/BOSL2/std.scad"
+    src = tmp_path / "slot.scad"
+    out = tmp_path / "slot.stl"
+    src.write_text(f"include <{lib}>\n" + """
+        diff()
+            linear_sweep(rect([20,10]), h=12)
+                attach_prism(rect([4,2]), FWD, inside=true, l=12,
+                             fillet=0, overlap=1, smooth_normals=false);
+    """)
+    result = subprocess.run([openscad, "--hardwarnings", "-o", out, src],
+                            capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0 and "ERROR:" not in result.stderr, result.stderr
+    mesh = trimesh.load(out)
+    assert mesh.volume == pytest.approx(20*10*12 - 4*2*10)
+    assert mesh.is_volume and mesh.body_count == 1 and mesh.euler_number == 0

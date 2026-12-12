@@ -1785,7 +1785,8 @@ function _os_merge_spec(defaults, spec) =
         type=struct_val(local,"type",struct_val(defaults,"type")),
         cut=struct_val(local,"cut"),
         dims=num_defined([struct_val(local,"chamfer_height"),struct_val(local,"chamfer_width")]),
-        clean=in_list(type,["circle","teardrop"]) && is_def(struct_val(local,"r"))
+        clean=type=="smooth" && is_def(cut) ? struct_set(defaults,["joint",undef])
+            : in_list(type,["circle","teardrop"]) && is_def(struct_val(local,"r"))
               ? struct_set(defaults,["cut",undef])
             : type!="chamfer" ? defaults
             : is_def(cut) ? struct_set(defaults,["chamfer_height",undef,"chamfer_width",undef])

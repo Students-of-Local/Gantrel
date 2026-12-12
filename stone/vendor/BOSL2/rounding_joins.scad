@@ -1180,7 +1180,7 @@ function _prism_fillet_prism(name, basepoly, bot, top, d, k, N, overlap, uniform
                     if (overlap!=0) 
                          [for(i=idx(isect))
                              let(normal = point3d(_getnormal(basepoly,index[i],uval[i],smooth_normals)))
-                             isect[i]-unit(point3d(normal))*overlap
+                             isect[i]-unit(point3d(normal))*overlap*inside
                          ]
                    ])
    : let(
