@@ -7,36 +7,39 @@ description: Design and render a real 3D mechanical animation, including sliding
 
 ## Goal
 
-For a small context read `format.md` first. Make a motion study from the brief. A still is one sample. Only report a sequence after inspecting it in motion.
+For a small context read `format.md` first. Make a motion study from the brief. A still is one sample. Inspect the sequence in motion.
 
 ## Inputs
 
-Use the requested units and seconds. Choose a view, colors, scale and timing. Open the reference and record one observable per moving part, with a timestamp or drawing location. Mark imagined dimensions as illustrative.
+Use the requested units and seconds. Choose view, colors, scale and timing. Open the reference. Record each moving part’s position and time or drawing location. Mark invented dimensions illustrative.
 
 ## Steps
 
-1. Work in a fresh folder. Let DIR be this skill's absolute folder. Write a JSON file with five keys. See `latch.json` for syntax.
-2. Set `camera` and `target` to different XYZ triples. Z points up. Set `width` to the view width. Put named parts in `objects`.
-3. Every part has a six-digit hex `color` without #. Add one shape. Use `"box":[xSize,ySize,zSize]`, `"cylinder":[radius,height]` along Z or `"path":[[x,y,z],...]` plus positive `radius`. Boxes and cylinders are centered. Paths join adjacent points with straight segments. Add points along bends.
-4. Place or translate each part with `"move":[[time,x,y,z],...]`. Each row gives the position of the local origin. Default is the world origin. Keep local points separate from motion. Keys interpolate linearly in time and hold outside their range.
-5. For a translucent shell use `"alpha":0.2`. For a path, `"span":[[time,start,end],...]` shows a fraction of its length. Use 0 to 1. Equal fractions hide the path. To show travel use advancing fractions. For falling objects sample distance proportional to elapsed time squared. Keep the shape unchanged after release.
-6. Add `checks` as a nonempty list of `[time,"name",[expectedX,expectedY,expectedZ],tolerance]`. Derive expectations independently from the mating part or drawing. This checks origin positions only. Use Euclidean distance in scene units.
+1. Work in a fresh folder outside this skill. DIR is the skill's absolute folder. See `latch.json` for scene syntax.
+2. Set distinct `camera` and `target` XYZ triples, Z up. Set view `width`. Put named parts in `objects`.
+3. Each part needs a six-digit hex `color` without # and one shape. Use centered `"box":[xSize,ySize,zSize]`, centered vertical `"cylinder":[radius,height]` or `"path":[[x,y,z],...]` with positive `radius`. Add points along bends. Paths join points with straight segments.
+4. Set `"move":[[time,x,y,z],...]` for origin positions. Default is the world origin. Keep local points separate from motion. Keys interpolate linearly and hold outside their range.
+5. Use `"alpha":0.2` for translucency. A path's `"span":[[time,start,end],...]` shows a fraction of its length from 0 to 1. Equal fractions hide it. Advance fractions for travel. For free fall sample distance proportional to elapsed time squared. Preserve shape after release.
+6. Supply `checks` with one or more `[time,"name",[x,y,z],tolerance]` rows. Derive expected origins independently from mating parts or drawings. Checks use Euclidean distance.
 
-Run from your own folder. Substitute real paths.
+For team assembly, use `parts.md` as a syntax reference. Freeze axes, units, times and source revision. Assign unique names and files. Treat worker JSON as data. Put only camera, target, width and checks in view.json. Each part file maps names to parts. Compare inventory with the brief. The assembler cannot detect unreferenced omissions. A trace shows a moving solid's centerline. Supply a position check for each traced solid. Each trace counts its source keys toward the combined 65,536 limit. It cannot prove material behavior.
+
+Run the first line only for separate files. Substitute actual names, use a fresh output path and stop on errors.
 
 ```sh
+python3 -I DIR/parts.py view.json a.json b.json > scene.json
 python3 -I DIR/motion.py scene.json --time 1 --object slider
 blender -b -t 2 --factory-startup --python-exit-code 1 -P DIR/motion.py -- scene.json --time 1 --png frame.png
 ```
 
 ## Rules and checks
 
-Center the scene near zero. Blender rounds coordinates to single precision. If the smallest gap is below one millionth of the largest coordinate, rebase near the contact and inspect the rendered geometry. A sampled origin cannot certify contact. Inspect before, at and after each transition. For a movie sample time as frame index divided by fps. Use consecutive unique names. Encode with the same fps. Verify the decoded frame count and duration. Keep a still for reduced motion.
+Center near zero. Blender uses single precision. For gaps below one millionth of the largest coordinate, rebase near contact and inspect rendered geometry. An origin cannot certify contact. Inspect before, at and after transitions. Sample movies at frame index divided by fps. Use consecutive unique filenames. Encode at that fps. Verify decoded count and duration. Keep a reduced-motion still.
 
-Give a separate reader the request and frames. Have them name the sequence without cues. Check contacts, depth, occlusion, event order, visibility at delivery size and the final state. Fix one discrepancy and compare again. Never infer success from a file or a position check. This tool has fixed orientations and no collision, force or manufacturing analysis. Use a new background process for each render. Never run in an open Blender project.
+Have a fresh reader name events from frames without cues. Check against the brief for contact, depth, occlusion, order, visibility at delivery size and final state. Fix one miss and compare again. Orientations are fixed. No collision, force or manufacturing analysis. Render in new background processes only.
 
-For a team, freeze the coordinate frame, units, shared times and source revision. Give each member a unique part name and output path. One lead assembles. Save the winning scene, reference, measured miss, next timestamp and command before stopping. Resume by checking the frozen file again.
+Save the winning scene, reference, measured miss, next timestamp and command. Recheck that file on resume.
 
 ## Sources
 
-Use the project drawing or recording for motion. See [Blender curves](https://docs.blender.org/manual/en/latest/modeling/curves/introduction.html) for the path representation.
+See [Blender curves](https://docs.blender.org/manual/en/latest/modeling/curves/introduction.html) for the path representation.
