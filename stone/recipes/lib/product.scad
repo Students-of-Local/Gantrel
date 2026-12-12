@@ -48,4 +48,5 @@ module csk_through(bore, head_d, t) {
 
 // ISO 273 medium clearance holes (https://mechcodex.com/reference/metric-clearance-hole-sizes,
 // a chart of the sold standard), mm.
-function iso273_medium(m) = m == 2 ? 2.4 : m == 2.5 ? 2.9 : m == 3 ? 3.4 : m == 4 ? 4.5 : m == 5 ? 5.5 : 6.6;
+function iso273_medium(m) = m == 2 ? 2.4 : m == 2.5 ? 2.9 : m == 3 ? 3.4 : m == 4 ? 4.5 : m == 5 ? 5.5 : m == 6 ? 6.6 :
+    assert(false, str("unsupported screw size M", m)) undef;

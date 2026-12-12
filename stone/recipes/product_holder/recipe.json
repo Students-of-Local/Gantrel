@@ -16,7 +16,7 @@
   {"name": "wall", "type": "number", "default": 3.2, "min": 1.6, "max": 6, "unit": "mm", "help": "side wall thickness"},
   {"name": "load", "type": "number", "default": 20, "min": 1, "max": 200, "unit": "N",
    "help": "the force the wall holder is designed to carry, in newtons"},
-  {"name": "screw", "type": "number", "default": 4, "min": 3, "max": 5, "unit": "",
+  {"name": "screw", "type": "int", "default": 4, "min": 3, "max": 5, "unit": "",
    "help": "wall screw size, M (4 = M4), countersunk"},
   {"name": "quality", "type": "int", "default": 64, "min": 24, "max": 128, "help": "circle smoothness"}
  ],

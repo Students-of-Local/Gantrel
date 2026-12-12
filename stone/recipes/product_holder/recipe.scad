@@ -47,7 +47,6 @@ BORE = iso273_medium(screw);
 HEAD = 2 * screw + 1;                     // ISO 7046 flat head (8.4 for M4) plus room
 SINK = (HEAD - BORE) / 2;                 // the countersink's depth
 TA = max(wall, SINK + 1.75);              // a wall that takes screws keeps 1.75 mm of straight bore
-function t(f) = open_face(f) ? STOP_T : f == ATTACH ? TA : wall;
 // how high each side rises above the product's bottom
 function rise(f) = open_face(f) ? STOP :
     !upright ? H : f == "+y" ? clamp(H / 3, 20, 80) : clamp(0.12 * H, 10, 30);
@@ -61,13 +60,16 @@ SHELF_T = 4;                              // the raised shelf at its front, and 
 BASE_T = 4;                               // the foot under a raised shelf
 Z0 = RISER > 0 ? RISER : C + FLOOR;       // the product's bottom above the bed
 
+function t(f) = f == "+y" && RISER > 0 ? BACK_T :
+    open_face(f) ? STOP_T : f == ATTACH ? TA : wall;
+BACK_T = ATTACH == "+y" ? max(SHELF_T, TA) : SHELF_T;
 XL = -C - t("-x");
 XR = W + C + t("+x");
 YF = -C - t("-y");
-YB = D + C + (RISER > 0 ? SHELF_T : t("+y"));
+YB = D + C + t("+y");
 FOOT_D = max(D + 2 * C + 2 * wall + 20, 0.47 * H);
 FOOT_Y0 = min(D / 2 - FOOT_D / 2, YF);
-FOOT_Y1 = max(D / 2 + FOOT_D / 2, YB);
+FOOT_Y1 = ATTACH == "+y" ? YB : max(D / 2 + FOOT_D / 2, YB);
 
 // the cable slot under each port: its plug plus 0.5 mm a side, open to the front
 SLOTS = [for (f = PORTS) [W - f[3] - max(f[5], f[7]) / 2 - 0.5, W - f[3] + max(f[5], f[7]) / 2 + 0.5,
@@ -91,7 +93,7 @@ module walls_raised() {
     translate([XL - 3.5, FOOT_Y0, -Z0]) linear_extrude(BASE_T)
         offset(r = 4) offset(delta = -4) square([XR - XL + 7, FOOT_Y1 - FOOT_Y0]);
     // backrest, from the foot up
-    translate([XL, D + C, -Z0 + BASE_T - 0.01]) cube([XR - XL, SHELF_T, Z0 - BASE_T + rise("+y") + 0.01]);
+    translate([XL, D + C, -Z0 + BASE_T - 0.01]) cube([XR - XL, t("+y"), Z0 - BASE_T + rise("+y") + 0.01]);
     // the shelf, clipped above the foot
     intersection() {
         multmatrix([[0, 0, 1, XL], [1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 0, 1]]) linear_extrude(XR - XL)

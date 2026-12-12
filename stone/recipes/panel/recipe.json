@@ -327,7 +327,7 @@
   },
   "the cutouts do not fit along the plate height": {
    "param": "d",
-   "value": "(cut_w if cut_shape == 'round' else cut_h) + 12"
+   "value": "2 * abs(cut_y) + (cut_w if cut_shape == 'round' else cut_h) + 12"
   }
  }
 }

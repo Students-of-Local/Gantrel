@@ -24,11 +24,14 @@ quality = 96;        // circle smoothness
 
 $fn = quality;
 pitch = cut_pitch > 0 ? cut_pitch : cut_w + 8;
-ly = label_y > -99 ? label_y : (cut_y - cut_h / 2 - d / 2) / 2;
+row_h = cut_shape == "round" ? cut_w : cut_h;
+rim = min(0.5, thickness / 4);
+ly = label_y > -99 ? label_y : (cutouts == 0 ? 0 : (cut_y - row_h / 2 - d / 2) / 2);
 depth = 0.6;
 
 assert(cutouts == 0 || (cutouts - 1) * pitch + cut_w < w - 2, "the cutouts do not fit across the plate");
-assert((cut_shape == "round" ? cut_w : cut_h) < d - 2, "the cutouts do not fit along the plate height");
+assert(cutouts < 2 || pitch >= cut_w + 2 * rim + 1, "cutout pitch must leave 1 mm between top openings");
+assert(cutouts == 0 || 2 * abs(cut_y) + row_h < d - 2, "the cutouts do not fit along the plate height");
 
 module cut2d() {
     if (cut_shape == "round") circle(d = cut_w);
@@ -54,8 +57,7 @@ bed_chamfer() difference() {
     for (i = [0:max(cutouts, 1) - 1]) if (cutouts > 0)
         translate([(i - (cutouts - 1) / 2) * pitch, cut_y, 0]) {
             through(thickness) cut2d();
-            c = min(0.5, thickness / 4);
-            translate([0, 0, thickness - c]) linear_extrude(c + 0.01, scale = 1) offset(delta = c) cut2d();
+            translate([0, 0, thickness - rim]) linear_extrude(rim + 0.01) offset(delta = rim) cut2d();
         }
     for (p = hole_pos) translate(p)
         if (countersink) csk_hole(hole_d, hole_d * 2, thickness); else hole(hole_d, thickness, 0.5);

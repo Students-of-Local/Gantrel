@@ -30,11 +30,9 @@ assert(H > FLOOR + 3, "units must be at least 2");
 // one base foot: 0.8 mm 45 deg chamfer, 1.8 mm straight, 2.15 mm 45 deg chamfer
 module foot() {
     s0 = 41.5 - 2 * (0.8 + 2.15);
-    hull() {
-        linear_extrude(0.01) rrect(s0, s0, 0.8);
-        translate([0, 0, 0.8]) linear_extrude(1.8) rrect(s0 + 1.6, s0 + 1.6, 1.6);
-        translate([0, 0, B - 0.01]) linear_extrude(0.01) rrect(41.5, 41.5, R);
-    }
+    prof = [[0, s0, 0.8], [0.8, s0 + 1.6, 1.6], [2.6, s0 + 1.6, 1.6], [B - 0.001, 41.5, R]];
+    for (i = [0:len(prof) - 2]) hull() for (p = [prof[i], prof[i + 1]])
+        translate([0, 0, p[0]]) linear_extrude(0.001) rrect(p[1], p[1], p[2]);
 }
 
 // the hollow inside, with the stacking lip profile cut from the top of the walls
@@ -45,9 +43,12 @@ module cavity() {
     z_lip = H - sup;
     translate([0, 0, FLOOR]) linear_extrude(z_lip - FLOOR + 0.01) rrect(W - 2 * wall, D - 2 * wall, inr);
     if (lip) {
-        // inset from the outer edge at each height, read from the bottom of the lip support up
-        prof = [[z_lip, wall], [H, 3.2], [H + 1.9, 1.3], [H + 1.9 + 1.8, 1.3], [TOP, 0.6], [TOP + 1, 0.6]];
-        for (i = [0:len(prof) - 2]) hull() for (p = [prof[i], prof[i + 1]])
+        // A horizontal shoulder at H seats the foot. The last chamfer has
+        // 0.35 mm left to run at the rim (4.75 mm foot minus 4.4 mm lip).
+        rim = B - LIP - 0.05;  // clearance per side at the narrowest fit
+        support = [[z_lip, wall], [H, 3.2]];
+        flare = [[H, 2.7], [H + 1.9, 0.8], [H + 3.7, 0.8], [TOP - 0.01, rim], [TOP + 1, rim]];
+        for (path = [support, flare]) for (i = [0:len(path) - 2]) hull() for (p = [path[i], path[i + 1]])
             translate([0, 0, p[0]]) linear_extrude(0.01) rrect(W - 2 * p[1], D - 2 * p[1], max(R - p[1], 0.5));
     } else translate([0, 0, H - 0.01]) linear_extrude(1) rrect(W - 2 * wall, D - 2 * wall, inr);
 }

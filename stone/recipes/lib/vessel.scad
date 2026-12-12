@@ -45,11 +45,13 @@ module v_surface(h, z0, z1, inset, rb, rm, rt, at, sides, ribs, rib_depth, twist
 
 module vessel(h, base_d, mid_d, top_d, belly_at, sides, ribs, rib_depth, twist, wave, waves,
               wall, floor, solid, drain_d, na, nz) {
+    // Sample every crest and valley, with at least four points per rib.
+    samples = ribs > 0 ? 2 * ribs * max(2, ceil(na / (2 * ribs))) : na;
     args = [base_d / 2, mid_d / 2, top_d / 2, belly_at, sides, ribs, rib_depth, twist, wave, waves];
     difference() {
-        v_surface(h, 0, h, 0, args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8], args[9], na, nz, 0.5);
+        v_surface(h, 0, h, 0, args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8], args[9], samples, nz, 0.5);
         if (!solid)
-            v_surface(h, floor, h + 1, wall, args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8], args[9], na, nz, 0);
+            v_surface(h, floor, h + 1, wall, args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8], args[9], samples, nz, 0);
         if (!solid && drain_d > 0)
             translate([0, 0, -1]) cylinder(d = drain_d, h = floor + 2, $fn = 48);
     }

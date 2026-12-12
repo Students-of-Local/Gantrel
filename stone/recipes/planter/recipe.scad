@@ -43,6 +43,6 @@ module saucer() {
 if (part == "pot") pot();
 if (part == "saucer") saucer();
 if (part == "both") {
-    translate([-(top_d / 2 + gap / 2), 0, 0]) pot();
+    translate([-(max(base_d, top_d) / 2 + gap / 2), 0, 0]) pot();
     translate([base_d / 2 + 10 + gap / 2, 0, 0]) saucer();
 }

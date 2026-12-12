@@ -20,6 +20,7 @@ $fn = quality;
 gap = 6;
 
 assert(corner_r > wall, "corner_r must be bigger than wall");
+assert(part != "both" || lip_h <= h - floor, "lip_h must fit between the rim and the box floor");
 
 module box_body() difference() {
     soft_slab(h, top = 0.6, bottom = 0.4) rrect(w, d, corner_r);
