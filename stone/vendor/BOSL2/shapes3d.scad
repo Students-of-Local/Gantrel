@@ -4671,6 +4671,8 @@ function teardrop(h, r, ang=45, cap_h, r1, r2, d, d1, d2, cap_h1, cap_h2,  chamf
           assert(bot_corner2==0 || bot_corner2>=chamfer2, "\nchamfer2 doesn't work with bottom corner: must have chamfer2 <= bot_corner2")
           assert(bot_corner1==0 || bot_corner1>chamfer1 || sides%2==(realign?1:0), 
                  str("\nWith chamfer1==bot_corner1 and realign=",realign," must have ",realign?"odd":"even"," number of sides, but sides=",sides))
+          assert(bot_corner2==0 || bot_corner2>chamfer2 || sides%2==(realign?1:0),
+                 str("\nWith chamfer2==bot_corner2 and realign=",realign," must have ",realign?"odd":"even"," number of sides, but sides=",sides))
           assert(is_undef(cap_h1) || cap_h1-chamfer1 > r1*sin(ang)-_EPSILON, "chamfer1 is too big to work with the specified cap_h1")
           assert(is_undef(cap_h2) || cap_h2-chamfer2 > r2*sin(ang)-_EPSILON, "chamfer2 is too big to work with the specified cap_h2"),
         cprof1 = r1==chamfer1 ? repeat([0,0],len(profile1))
@@ -4684,13 +4686,16 @@ function teardrop(h, r, ang=45, cap_h, r1, r2, d, d1, d2, cap_h1, cap_h2,  chamf
             named_anchor("cap_fwd",  [0,-length/2,_cap_h1],         unit((capvec+FWD)/2)),
             named_anchor("cap_back", [0,+length/2,_cap_h2],         unit((capvec+BACK)/2), 180),
         ],
+        // Match a single bottom corner with the midpoint of the opposite flat edge.
+        samples = max(len(profile1), len(profile2)),
         vnf = vnf_vertex_array(
-            points = [
+            points = [for (p=[
                 if (chamfer1!=0) fwd(length/2, xrot(90, path3d(cprof1))),
                 fwd(length/2-abs(chamfer1), xrot(90, path3d(profile1))),
                 back(length/2-abs(chamfer2), xrot(90, path3d(profile2))),
                 if (chamfer2!=0) back(length/2, xrot(90, path3d(cprof2))),
-            ],
+            ]) len(p)+1==samples && len(p)%2==0 ?
+                let(i=len(p)/2) list_insert(p,i,(p[i-1]+p[i])/2) : p],
             caps=true, col_wrap=true, reverse=true
         )
     ) reorient(anchor,spin,orient, r1=r1, r2=r2, l=length, axis=BACK, anchors=anchors, p=vnf);
@@ -5729,12 +5734,14 @@ function cylindrical_heightfield(
     assert(is_finite(base) && base>0, "\nMust supply base= as a finite positive number.")
     assert(is_matrix(data)||is_function(data), "\ndata= must be a function literal, or contain a 2D array of numbers.")
     let(
-        xvals = is_list(data)? [for (x = idx(data[0])) x] :
+        cols = is_list(data)? [for (x = idx(data[0])) x] :
             is_range(xrange)? [for (x = xrange) x] :
             assert(false, "\nxrange= must be given as a range if data= is a function literal."),
-        yvals = is_list(data)? [for (y = idx(data)) y] :
+        rows = is_list(data)? [for (y = idx(data)) y] :
             is_range(yrange)? [for (y = yrange) y] :
             assert(false, "\nyrange= must be given as a range if data= is a function literal."),
+        xvals = transpose ? rows : cols,
+        yvals = transpose ? cols : rows,
         xlen = len(xvals),
         ylen = len(yvals),
         stepy = l / (ylen-1),
