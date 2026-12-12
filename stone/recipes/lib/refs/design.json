@@ -306,7 +306,7 @@
    "topic": "edges",
    "value": "nozzle diameter",
    "unit": "mm",
-   "note": "FDM vertical corners can never be sharper than the nozzle radius.",
+   "note": "Use one nozzle diameter as a design estimate for the corner radius.",
    "quote": "Because FDM printing nozzles are circular, corners and edges have a radius equal to the nozzle size. This means that these features are never perfectly square.",
    "source": "How to design parts for FDM 3D printing | Protolabs Network (Hubs)",
    "cite": "Protolabs Network (Hubs) FDM design guide",
