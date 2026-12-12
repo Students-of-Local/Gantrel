@@ -15,14 +15,19 @@ def read(path, motion):
     return motion.parse(data.decode("utf-8"))
 
 
-def labels(times, motion):
-    motion.require(isinstance(times, list) and 1 <= len(times) <= 128, "expected 1 to 128 times")
-    for t in times:
-        motion.num(t)
+def timeline(entries, motion):
+    motion.require(isinstance(entries, list) and 1 <= len(entries) <= 128, "expected 1 to 128 times")
+    times, holds = [], set()
+    for i, entry in enumerate(entries):
+        if isinstance(entry, dict):
+            motion.require(i > 0 and entry.keys() == {"hold"}, "expected a hold after a position")
+            holds.add(i)
+            entry = entry["hold"]
+        times.append(motion.num(entry))
     motion.require(all(a < b for a, b in zip(times, times[1:])), "times must increase")
     keys = [format(Decimal(str(t)).normalize(), "f") if t else "0" for t in times]
     motion.require(len(set(keys)) == len(keys), "timestamps collide")
-    return keys
+    return times, [None if i in holds else key for i, key in enumerate(keys)]
 
 
 def schema(keys):
@@ -30,13 +35,16 @@ def schema(keys):
         return dict(type="object", properties=fields, required=list(fields), additionalProperties=False)
 
     number = dict(type="number")
-    return closed(dict.fromkeys(keys, closed(dict.fromkeys("xyz", number))))
+    return closed(dict.fromkeys((k for k in keys if k is not None), closed(dict.fromkeys("xyz", number))))
 
 
 def convert(times, keys, reply, motion):
-    motion.require(isinstance(reply, dict) and reply.keys() == set(keys), "expected exact time keys")
+    motion.require(isinstance(reply, dict) and reply.keys() == set(keys) - {None}, "expected exact time keys")
     rows = []
     for t, key in zip(times, keys):
+        if key is None:
+            rows.append([t, *rows[-1][1:]])
+            continue
         point = reply[key]
         motion.require(isinstance(point, dict) and point.keys() == set("xyz"), f"expected xyz at {key}")
         rows.append([t, *motion.vec([point[k] for k in "xyz"])])
@@ -56,8 +64,7 @@ def main():
     motion = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(motion)
     try:
-        times = read(args.times, motion)
-        keys = labels(times, motion)
+        times, keys = timeline(read(args.times, motion), motion)
         data = schema(keys) if args.action == "schema" else convert(times, keys, read(args.reply, motion), motion)
         print(json.dumps(data, allow_nan=False, separators=(",", ":")))
     except (ValueError, OSError, RecursionError) as exc:
