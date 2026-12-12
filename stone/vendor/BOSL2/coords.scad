@@ -238,6 +238,7 @@ function xy_to_polar(x, y) =
 //   The parameter p can be a point, path, region, bezier patch or VNF.
 //   A VNF is returned as a VNF-like structure with 2D vertices.  This projected
 //   representation can be passed to {{lift_plane()}}, but is not a standard 3D VNF. An empty VNF is returned unchanged.
+//   If a two-row patch also describes a VNF with valid face indices, project each row separately.
 //   Projection discards distance from the plane; lifting the result restores points on the plane, not their original depth.
 //   The plane can be specified as
 //   - A list of three points.  The planar coordinate system should have [0,0] at plane[0], with plane[1] lying on the Y+ axis.
@@ -290,7 +291,7 @@ function project_plane(plane,p) =
           assert(is_def(plane), "\nPoint list is not coplanar.")
           project_plane(plane)
     : assert(is_def(p), str("Invalid plane specification: ",plane))
-      is_vnf(p) ? (p[0]==[] ? p : [project_plane(plane,p[0]), p[1]])
+      is_vnf(p) && _plane_faces(p) ? (p[0]==[] ? p : [project_plane(plane,p[0]), p[1]])
     : is_list(p) && is_list(p[0]) && is_vector(p[0][0],3) ?  // bezier patch or region
            [for(plist=p) project_plane(plane,plist)]
     : assert(is_vector(p,3) || is_path(p,3), str("\nData must be a 3D point, path, region, vnf, or bezier patch."))
@@ -368,7 +369,13 @@ function lift_plane(plane, p) =
 function _is_projected_vnf(x) =
     is_list(x) && len(x)==2 && is_list(x[0]) && is_list(x[1])
     && (x[0]==[] ? x[1]==[] : is_matrix(x[0],undef,2))
-    && (x[1]==[] || (is_vector(x[1][0]) && len(x[1][0])>=3));
+    && _plane_faces(x);
+
+// A two-row patch can pass is_vnf(). Only preserve a row of valid face indices.
+function _plane_faces(x) =
+    all(x[1], function(face) is_list(face) && len(face)>=3 &&
+        (len(face)!=3 || (face[0]!=face[1] && face[1]!=face[2] && face[0]!=face[2])) &&
+        all(face, function(i) is_int(i) && i>=0 && i<len(x[0])));
 
 
 // Function: cylindrical_to_xyz()
