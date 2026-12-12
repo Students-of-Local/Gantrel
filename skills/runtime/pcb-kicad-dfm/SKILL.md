@@ -15,6 +15,9 @@ Catch fabrication, thermal, signal-integrity, EMC, and BOM errors before generat
 
 ## Steps
 
+For a physical candidate with source measurements, follow [Recheck](../../../docs/RECHECK.md).
+After a context reset, run `gantrel-check /absolute/review` with the saved job path before editing.
+
 1. Choose one check per calculation. Copy only the request or measured values in the named units. Ask for missing inputs. Use `gantrel-pcb` or `python3 src/gantrel_printer/plan/pcb_verify.py` from Gantrel. Append the check name and a separate `name=value` for each field.
 
    | Check | Required fields |

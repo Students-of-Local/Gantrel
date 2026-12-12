@@ -16,6 +16,9 @@ Produce concise, deterministic, watertight 2-manifold OpenSCAD code that compile
 
 ## Steps
 
+For a physical candidate with source measurements, follow [Recheck](../../../docs/RECHECK.md).
+After a context reset, run `gantrel-check /absolute/review` with the saved job path before editing.
+
 1. Output ONLY one closed `openscad` code fence (under 25 lines). Write **ZERO comments** (NO `//`, NO `#`, NO prose outside the fence) so output never truncates.
 2. Start with `$fn = 64; eps = 0.1;` then define ONLY the numeric variables needed for this part (untyped: `sx = 40;`; NEVER `real`, `float`, `int`, `let`, `const`).
 3. Follow strict OpenSCAD syntax:
