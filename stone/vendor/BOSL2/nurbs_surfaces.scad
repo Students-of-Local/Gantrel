@@ -920,6 +920,25 @@ module nurbs_vnf(patch, degree, splinesteps=16, weights, type="clamped", mult, k
 
 
 
+// A clamped solve repeats both seam controls. Keep one and restore a periodic
+// knot vector with degree-fold multiplicity at the crease. The preceding knot
+// sets the period so the first active knot remains at zero.
+function _crease_knots(k, degree) =
+    [k[len(k)-2]-last(k), each repeat(k[0],degree), each slice(k,1,-2)];
+
+// Derive flat tangents on the original ring, before the seam point is repeated.
+function _crease_derivs(grid, rot, deriv, flat, end) =
+    let(edge=end ? last(grid) : grid[0], ring=end ? select(grid,-2) : grid[1],
+        values=is_undef(flat) ? deriv :
+            assert(is_undef(deriv) || !any_defined(deriv), "flat end conflicts with boundary derivative")
+            assert(is_num(flat) || len(flat)==len(edge), "wrong number of flat end scales")
+            assert(_is_coplanar_pts(edge) && is_def(_pts_plane_normal(edge)),
+                   "flat end requires a coplanar non-collinear boundary")
+            (end ? 1 : -1)*_coplanar_inward_tangents(flat,edge,ring,periodic=true))
+    is_undef(values) || is_vector(values) ? values :
+    assert(len(values)==len(edge), "wrong number of boundary derivatives")
+    [each list_rotate(values,rot),values[rot]];
+
 function nurbs_interp_surface(points, degree, method="centripetal",
                               row_wrap=false, col_wrap=false,
                               first_row_deriv=undef, last_row_deriv=undef,
@@ -942,6 +961,12 @@ function nurbs_interp_surface(points, degree, method="centripetal",
     // becomes the v=0/v=1 boundary, append a copy at the end for the C0 seam,
     // then recurse with col_wrap=false.  Remaining crease indices are shifted
     // into the rotated coordinate system.
+    assert(!row_wrap || !col_wrap || !any_defined([flat_end1,flat_end2]),
+           "flat ends require exactly one wrapped direction")
+    assert(!col_wrap || !has_ve_pre || !any_defined(concat(default(first_col_deriv,[]),default(last_col_deriv,[]))),
+           "column derivatives require col_wrap=false")
+    assert(!row_wrap || !has_ue_pre || !any_defined(concat(default(first_row_deriv,[]),default(last_row_deriv,[]))),
+           "row derivatives require row_wrap=false")
     has_ve_pre && col_wrap ?
         let(
             ve_sorted  = sort(ve_norm_pre),
@@ -957,13 +982,15 @@ function nurbs_interp_surface(points, degree, method="centripetal",
         )
         let(inner = nurbs_interp_surface(new_pts, degree, method=method,
                 row_wrap=row_wrap, col_wrap=false,
-                first_row_deriv=first_row_deriv, last_row_deriv=last_row_deriv,
+                first_row_deriv=_crease_derivs(points,rot,first_row_deriv,flat_end1,false),
+                last_row_deriv=_crease_derivs(points,rot,last_row_deriv,flat_end2,true),
                 first_col_deriv=first_col_deriv, last_col_deriv=last_col_deriv,
                 normal1=normal1, normal2=normal2,
-                flat_end1=flat_end1, flat_end2=flat_end2, flat_edges=flat_edges,
+                flat_edges=flat_edges,
                 row_edges=row_edges, col_edges=adj_ve,
                 extra_pts=extra_pts, smooth=smooth))
-        [inner[0], inner[1], inner[2], inner[3], inner[4], inner[5],
+        [[inner[0][0],"closed"], inner[1], [for(row=inner[2]) list_head(row)],
+         [inner[3][0],_crease_knots(inner[3][1],inner[1][1])], inner[4], inner[5],
          [inner[6][0],
           list_rotate(select(inner[6][1], 0, n_cols-1), -rot)]]
     // row_edges on a closed u-direction: rotate rows so the first crease row
@@ -983,12 +1010,14 @@ function nurbs_interp_surface(points, degree, method="centripetal",
         let(inner = nurbs_interp_surface(new_pts, degree, method=method,
                 row_wrap=false, col_wrap=col_wrap,
                 first_row_deriv=first_row_deriv, last_row_deriv=last_row_deriv,
-                first_col_deriv=first_col_deriv, last_col_deriv=last_col_deriv,
+                first_col_deriv=_crease_derivs(transpose(points),rot,first_col_deriv,flat_end1,false),
+                last_col_deriv=_crease_derivs(transpose(points),rot,last_col_deriv,flat_end2,true),
                 normal1=normal1, normal2=normal2,
-                flat_end1=flat_end1, flat_end2=flat_end2, flat_edges=flat_edges,
+                flat_edges=flat_edges,
                 row_edges=adj_ue, col_edges=col_edges,
                 extra_pts=extra_pts, smooth=smooth))
-        [inner[0], inner[1], inner[2], inner[3], inner[4], inner[5],
+        [["closed",inner[0][1]], inner[1], list_head(inner[2]),
+         [_crease_knots(inner[3][0],inner[1][0]),inner[3][1]], inner[4], inner[5],
          [list_rotate(select(inner[6][0], 0, n_rows-1), -rot),
           inner[6][1]]]
     // Normal path: both directions already clamped, or no conflicting edge constraints.
@@ -1552,7 +1581,7 @@ module nurbs_interp_surface(points, degree, splinesteps=16,
                  extra_pts=extra_pts, smooth=smooth);
     nurbs_vnf(result, splinesteps=splinesteps, style=style,
                              reverse=reverse, triangulate=triangulate,
-                             caps=caps, cap1=cap1, cap2=cap2, convexity=convexity, atype=atype, anchor=anchor, spin=spin, orient=orient) children();
+                             caps=caps, cap1=cap1, cap2=cap2, convexity=convexity, cp=cp, atype=atype, anchor=anchor, spin=spin, orient=orient) children();
     if (data_size > 0)
         color(data_color)
             for (row = points)
@@ -2000,36 +2029,20 @@ function _avg_knots_periodic(params, p) =
     [bar_knots, shifted];
 
 
-// Repair degenerate periodic bar knots: if any span is smaller than
-// eps × period, merge it into its neighbor and bisect the resulting
-// larger span.  Preserves the knot count (n+1 entries, n spans) and
-// the endpoint values bar[0]=0, bar[n]=period.  Recurses until no
-// tiny spans remain.
-
+// Blend toward uniform spacing just enough to lift the shortest span to
+// the threshold. This preserves both endpoints and terminates even when
+// several consecutive knots coincide. Allow for roundoff in differences.
 function _fix_tiny_spans(bar_knots, n, eps=1e-6) =
     let(
-        T        = bar_knots[n],
-        spans    = [for (k = [0:1:n-1]) bar_knots[k+1] - bar_knots[k]],
-        min_span = min(spans)
+        T = bar_knots[n],
+        shortest = min(deltas(bar_knots)),
+        target = eps*T,
+        spacing = T/n
     )
-    min_span >= eps * T ? bar_knots
-    : let(
-        k          = min_index(spans),
-        // Remove an interior knot bounding the tiny span.
-        // For span 0 (first span), remove knot 1 and absorb into span 1.
-        // For span n-1 (last span), remove knot n-1 and absorb into span n-2.
-        // Otherwise, remove knot k+1 and absorb into the merged span at k.
-        remove_idx = k == 0     ? 1
-                   : k == n - 1 ? n - 1
-                   :              k + 1,
-        merged     = [for (i = [0:1:n]) if (i != remove_idx) bar_knots[i]],
-        absorb_k   = k == 0 ? 0 : k - 1,
-        // Bisect the absorbing span to restore the knot count.
-        mid        = (merged[absorb_k] + merged[absorb_k + 1]) / 2,
-        fixed      = [for (i = [0:1:n-1])   // n entries in merged
-                         each (i == absorb_k ? [merged[i], mid] : [merged[i]])]
-    )
-    _fix_tiny_spans(fixed, n, eps);
+    shortest >= target ? bar_knots
+  : assert(target <= spacing, "Minimum knot span exceeds average spacing")
+    let(blend = min(1,(target + 1e-14*T - shortest)/(spacing - shortest)))
+    [bar_knots[0], for(i=[1:1:n-1]) lerp(bar_knots[i],i*spacing,blend), T];
 
 
 // Insert extra knots into a base bar_knots vector, one per
@@ -2267,10 +2280,27 @@ function _nullspace_solve(R, A, rhs, eps=1e-6) =
 
 
 // Gauss-Legendre quadrature nodes and weights on [-1,1].
-// Returns [[nodes], [weights]] for n-point rule (n = 2..5).
+// Returns [[nodes], [weights]] for the n-point rule.
 // Exact for polynomials up to degree 2n-1.
 
+// Evaluate [P_n(x), P_(n-1)(x)] by the Legendre recurrence.
+function _nurbs_legendre_pair(n,x,k=1,a=1,b=undef) =
+    let(p = is_undef(b) ? x : b)
+    k==n ? [p,a] : _nurbs_legendre_pair(n,x,k+1,p,((2*k+1)*x*p-k*a)/(k+1));
+
+// Refine the cosine estimate for each root. The derivative also gives its weight.
+function _nurbs_gauss_node(n,x,steps=12) =
+    let(
+        pair = _nurbs_legendre_pair(n,x),
+        slope = n*(pair[1]-x*pair[0])/(1-x*x),
+        step = pair[0]/slope
+    )
+    abs(step)<1e-15 ? [x,2/((1-x*x)*slope*slope)]
+  : assert(steps>0,"Gauss-Legendre root did not converge")
+    _nurbs_gauss_node(n,x-step,steps-1);
+
 function _gauss_legendre(n) =
+    assert(is_int(n) && n>=2,"Expected at least two quadrature points")
     n == 2 ? [[-0.5773502691896258, 0.5773502691896258],
               [1.0, 1.0]]
   : n == 3 ? [[-0.7745966692414834, 0.0, 0.7745966692414834],
@@ -2279,18 +2309,19 @@ function _gauss_legendre(n) =
                 0.3399810435848563,  0.8611363115940526],
               [0.3478548451374538, 0.6521451548625461,
                0.6521451548625461, 0.3478548451374538]]
-  : // n >= 5
+  : n == 5 ?
     [[-0.9061798459386640, -0.5384693101056831, 0.0,
        0.5384693101056831,  0.9061798459386640],
      [0.2369268850561891, 0.4786286704993665, 0.5688888888888889,
-      0.4786286704993665, 0.2369268850561891]];
+      0.4786286704993665, 0.2369268850561891]]
+  : transpose([for(i=[1:n]) _nurbs_gauss_node(n,-cos(180*(i-0.25)/(n+0.5)))]);
 
 
 // Gauss-Legendre quadrature integration over intervals within a knot vector.
 // Integrates a function func(t, span_data) over all non-zero knot spans.
 // span_data is a closure-captured value passed to func for each span.
 // Returns sum of integrated values over all spans.
-// n_gauss: number of quadrature points (2-5); higher n is more accurate.
+// n_gauss: number of quadrature points (at least 2); higher n is more accurate.
 
 function _gauss_integrate_spans(func, intervals, n_gauss) =
     let(
@@ -2385,7 +2416,7 @@ function _d2nip_span(s, p, t, U) =
 // For closed/periodic: B_j = N_j + (j<p ? N_{j+M} : 0), integrated over
 // one period [U[p], U[M+p]].
 // Uses Gauss-Legendre quadrature with max(2, p-1) points per knot span (exact
-// for p <= 6).  Assembly is banded (|j-k| > p → 0 for clamped; circular
+// for products of degree p-2 derivatives).  Assembly is banded (|j-k| > p → 0 for clamped; circular
 // distance > p → 0 for periodic) with per-span second derivatives supplied by
 // _d2nip_span: O(p²) per quadrature point instead of O(M·p²) with individual
 // _d2nip() calls.
@@ -3101,13 +3132,17 @@ function _nurbs_interp_closed_corners(points, p, method, deriv, curvature,
 // per span); values > 1 indicate span collisions that may (but do not
 // always) cause a singular collocation matrix.
 
+function _periodic_samples(averaged,knots,p) =
+    [for (t=averaged[1]) let(v=t-knots[p]) v-floor(v)];
+
 function _closed_rotation_collision_count(points, n, p, method, r) =
     let(
         pts = select(points, r, r + n - 1),
         rp  = _interp_params(pts, method, closed=true),
-        bk  = _fix_tiny_spans(_avg_knots_periodic(rp, p)[0], n),
+        avg = _avg_knots_periodic(rp,p),
+        bk  = _fix_tiny_spans(avg[0], n),
         U   = _full_closed_knots(bk, n, p),
-        ps  = add_scalar(rp, bk[p])
+        ps  = add_scalar(_periodic_samples(avg,bk,p), bk[p])
     )
     max([for (k = [0:1:n-1])
             len([for (t = ps) if (t >= U[p+k] && t < U[p+k+1]) t])
@@ -3145,20 +3180,22 @@ function _closed_basic_solve(points, n, p, method, rot, smooth=3) =
         dim        = len(points[0]),
         pts        = select(points, rot, rot + n - 1),
         raw_params = _interp_params(pts, method, closed=true),
-        bar_knots  = _fix_tiny_spans(_avg_knots_periodic(raw_params, p)[0], n),
+        avg        = _avg_knots_periodic(raw_params,p),
+        bar_knots  = _fix_tiny_spans(avg[0], n),
+        public_u   = _periodic_samples(avg,bar_knots,p),
         U_full     = _full_closed_knots(bar_knots, n, p),
-        params     = add_scalar(raw_params, bar_knots[p]),
+        params     = add_scalar(public_u, bar_knots[p]),
         N_mat      = _collocation_matrix_periodic(params, n, p, U_full),
         control    = linear_solve(N_mat, pts)
     )
-    control != [] ? [control, bar_knots, rot]
+    control != [] ? [control, bar_knots, rot, public_u]
     : // Singular — fall back to constrained optimization.
       let(
         M    = n,
         R    = _regularization_matrix(M, smooth, p, U_full, periodic=true),
         ctrl = _nullspace_solve(R, N_mat, pts)
       )
-      is_undef(ctrl) ? undef : [ctrl, bar_knots, rot];
+      is_undef(ctrl) ? undef : [ctrl, bar_knots, rot, public_u];
 
 
 // Basic closed interpolation — start-point independent.
@@ -3362,54 +3399,20 @@ function _build_clamped_system(params, p, extra_pts=0) =
 
 function _build_closed_system(params, p, extra_pts=0) =
     let(
-        n          = len(params),
-        base_bar   = _fix_tiny_spans(_avg_knots_periodic(params, p)[0], n)
+        n = len(params),
+        avg = _avg_knots_periodic(params,p),
+        base = _fix_tiny_spans(avg[0], n),
+        extra = _widest_span_params(base,extra_pts),
+        augmented = _insert_constraint_knots(base,extra),
+        splits = extra_pts==0 ? [] : _span_split_params(augmented,avg[1]),
+        m = n+len(extra)+len(splits),
+        knots = _fix_tiny_spans(sort(concat(augmented,splits)),m),
+        full = _full_closed_knots(knots,m,p),
+        // Map the same periodic samples into the active knot window and the public domain.
+        uv = _periodic_samples(avg,knots,p),
+        matrix = [for(t=uv) _basis_row_periodic(knots[p]+t,p,full,m)]
     )
-    extra_pts == 0
-    ? let(
-        U_full     = _full_closed_knots(base_bar, n, p),
-        col_params = add_scalar(params, base_bar[p]),
-        T          = base_bar[n],
-        eps_knot   = T / n * (p == 2 ? 0.01 : 1e-6),
-        col_safe   = [for (k = [0:1:n-1])
-            let(
-                u     = col_params[k],
-                d_min = min([for (j = [0:1:n + 2*p]) abs(u - U_full[j])])
-            )
-            d_min < eps_knot ? u + eps_knot : u
-        ],
-        N_mat      = _collocation_matrix_periodic(col_safe, n, p, U_full)
-      )
-      // Report the parameter values actually used in the solve, including
-      // the displacement away from knots, in the public 0..1 domain.
-      [N_mat, base_bar, (col_safe-repeat(base_bar[p],n))/T]
-    : let(
-        extra_ts    = _widest_span_params(base_bar, extra_pts),
-        aug_bar_raw = _insert_constraint_knots(base_bar, extra_ts),
-        occ_splits  = _span_split_params(aug_bar_raw, params),
-        n_occ       = len(occ_splits),
-        // Use len(extra_ts), not extra_pts: _widest_span_params silently caps
-        // the request at the number of available spans.
-        M           = n + len(extra_ts) + n_occ,
-        aug_bar_merged = n_occ == 0 ? aug_bar_raw
-                       : sort([each aug_bar_raw, each occ_splits]),
-        aug_bar     = _fix_tiny_spans(aug_bar_merged, len(aug_bar_merged) - 1),
-        T           = aug_bar[M],
-        U_full      = _full_closed_knots(aug_bar, M, p),
-        raw_shifted = add_scalar(params, aug_bar[p]),
-        eps_knot    = T / M * (p == 2 ? 0.01 : 1e-6),
-        col_safe    = [for (k = [0:1:n-1])
-            let(
-                u     = raw_shifted[k],
-                d_min = min([for (j = [0:1:M + 2*p]) abs(u - U_full[j])])
-            )
-            d_min < eps_knot ? u + eps_knot : u
-        ],
-        // Rectangular n × M matrix: n data rows, M control columns.
-        // Periodic wrapping folds basis j < p by adding N_{j+M}.
-        N_mat       = [for (k = [0:1:n-1]) _basis_row_periodic(col_safe[k], p, U_full, M)]
-      )
-      [N_mat, aug_bar, (col_safe-repeat(aug_bar[p],n))/T];
+    [matrix,knots,uv];
 
 
 // Build a clamped interpolation system with optional start/end first-derivative rows.
@@ -3562,9 +3565,11 @@ function _solve_with_edges(systems, data, params, edge_idxs, p,
                 seg_sd   = sys[5],
                 seg_ed   = sys[6],
                 seg_data = [for (k = [i0:1:i1]) data[k]],
+                // dS/dlocal = dS/dglobal times the segment's parameter width.
+                width    = params[i1]-params[i0],
                 rhs      = concat(seg_data,
-                                  seg_sd ? [start_deriv] : [],
-                                  seg_ed ? [end_deriv]   : []),
+                                  seg_sd ? [width*start_deriv] : [],
+                                  seg_ed ? [width*end_deriv]   : []),
                 M        = len(N_mat[0]),
                 N_rows   = len(rhs),
                 // When M > N_rows the segment system is underdetermined (extra_pts).

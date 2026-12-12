@@ -1182,7 +1182,8 @@ function nurbs_interp(points, degree, method="centripetal", closed=false,
         n        = len(points),
         u        = type == "closed" && !is_string(raw[3])
                    ? list_rotate(
-                         _interp_params(list_rotate(points, rot), method, closed=true),
+                         is_list(raw[3]) ? raw[3] :
+                             _interp_params(list_rotate(points, rot), method, closed=true),
                          -rot)
                    : type == "closed"
                      ? let(
