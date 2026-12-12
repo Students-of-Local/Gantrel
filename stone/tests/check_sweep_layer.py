@@ -25,11 +25,11 @@ def check(donor, work):
         digest.update(name.encode() + b"\0" + hashlib.sha256(data).digest())
     if digest.hexdigest() != PIN:
         raise SystemExit("missing or changed BOSL2 donor files")
-    # The first gear layer ends just before worm_gear. Complete it only
+    # The second gear layer ends just before wolfrom_planetary. Complete it only
     # in the isolated test directory, using the pinned donor suffix.
     gears = extras.pop("gears.scad")
-    boundary = 243824
-    if not gears[boundary:].startswith(b"// Function&Module: worm_gear()"):
+    boundary = 475779
+    if not gears[boundary:].startswith(b"// Function: wolfrom_planetary()"):
         raise SystemExit("unexpected gear boundary")
     lib = work / "vendor/BOSL2"
     lib.mkdir(parents=True)

@@ -16,6 +16,8 @@ if not (Path(__file__).resolve().parents[1] / "vendor/BOSL2/std.scad").is_file()
         "test_bosl2_bearings.py",
         "test_bosl2_gears.py",
         "test_bosl2_gears_backing.py",
+        "test_bosl2_gears_planets.py",
+        "test_bosl2_gears_worm.py",
         "test_bosl2_bearings_pco.py",
         "test_bosl2_bearings_caps.py",
         "test_bosl2_bearings_metric.py",
