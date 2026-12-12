@@ -109,24 +109,29 @@ def verify(data):
         when, name, target, tol = row
         require(isinstance(name, str) and name in data["objects"] and num(tol) >= 0,
                 "unknown name or bad tolerance")
-        target = vec(target)
         keys = data["objects"][name].get("move", [[0,0,0,0]])
 
-        def check(t, position):
-            gap = math.dist(position, target)
+        def check(t, position, expected):
+            gap = math.dist(position, expected)
             require(gap <= tol, f"{name} at {t} missed by {gap} (limit {tol})")
 
         if isinstance(when, list):
             start, end = vec(when, 2)
             require(start < end, "hold needs increasing start and end times")
-            check(start, track(keys, start, 3))
-            # Each straight segment stays inside the tolerance ball if both ends do.
+            if isinstance(target, list) and len(target) == 2:
+                first, last = map(vec, target)
+            else:
+                first = last = vec(target)
+            check(start, track(keys, start, 3), first)
+            # The position error is linear between breakpoints. Its norm
+            # cannot exceed the larger of the two endpoint errors.
             for key in keys:
                 if start < key[0] < end:
-                    check(key[0], key[1:])
-            check(end, track(keys, end, 3))
+                    expected = mix(first, last, (key[0]-start)/(end-start))
+                    check(key[0], key[1:], expected)
+            check(end, track(keys, end, 3), last)
         else:
-            check(when, track(keys, num(when), 3))
+            check(when, track(keys, num(when), 3), vec(target))
     return len(checks)
 
 
