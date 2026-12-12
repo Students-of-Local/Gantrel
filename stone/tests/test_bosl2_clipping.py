@@ -106,3 +106,18 @@ def test_open_section_does_not_fill_a_triangle(tmp_path, openscad):
         assert(approx(region_area(projection(vnf_join([sheet,box]),cut=true)),4));
     """)
     assert result.returncode == 0 and "ERROR:" not in result.stderr, result.stderr
+
+
+def test_section_loop_touching_open_sheet(tmp_path, openscad):
+    result, _ = render(tmp_path, openscad, """
+        // The open sheet meets the triangular prism along its first vertical edge.
+        base=[[0,0],[4,0],[0,3],[-2,0]];
+        verts=[for(z=[-1,1],p=base) [p.x,p.y,z]];
+        sides=[[3,7,4,0],[0,4,5,1],[1,5,6,2],[2,6,4,0]];
+        for(order=permutations([0,1,2,3],4),rev=[false,true]) {
+            faces=[for(i=order) rev ? reverse(sides[i]) : sides[i]];
+            section=projection([verts,faces],cut=true);
+            assert(len(section)==1 && approx(region_area(section),6),[order,rev,section]);
+        }
+    """)
+    assert result.returncode == 0 and "ERROR:" not in result.stderr, result.stderr

@@ -2028,13 +2028,28 @@ function _vnf_detached_sheets(vertices,faces,contact) =
     next==[] ? faces :
     _vnf_detached_sheets(vertices,[for(j=idx(faces)) if(!joined[j]) faces[j]],next);
 
+// A sheet touching a solid can leave a closed section inside an open walk.
+// Peel the first cycle and continue from its shared endpoint.
+function _vnf_section_cycles(vertices,path) =
+    len(path)<4 ? [] :
+    let(
+        pts = select(vertices,path),
+        near = vector_search(pts,sqrt(3)*_EPSILON,pts),
+        repeats = [for(i=idx(path),j=near[i]) if(j<i && approx(pts[i],pts[j])) [j,i]]
+    )
+    repeats==[] ? [] :
+    let(a=repeats[0][0], b=repeats[0][1])
+    [select(path,a,b-1), each _vnf_section_cycles(vertices,list_remove(path,[for(k=[a:b-1]) k]))];
+
 // Projection needs closed loops only. An open path can also have three or more vertices.
 function _assemble_paths(vertices, edges, paths=[],i=0,loops_only=false,loops=[]) =
-     i==len(edges) ? (loops_only ? loops : paths) :
+     i==len(edges) ? (loops_only ? [each loops,for(p=paths) each _vnf_section_cycles(vertices,p)] : paths) :
      norm(vertices[edges[i][0]]-vertices[edges[i][1]])<_EPSILON ? _assemble_paths(vertices,edges,paths,i+1,loops_only,loops) :
      let(    // Find paths that connects on left side and right side of the edges (if one exists)
-         left = [for(j=idx(paths)) if (approx(vertices[last(paths[j])],vertices[edges[i][0]])) j],
-         right = [for(j=idx(paths)) if (approx(vertices[edges[i][1]],vertices[paths[j][0]])) j]
+         ends = [for(j=idx(paths)) if (approx(vertices[last(paths[j])],vertices[edges[i][0]])) j],
+         starts = [for(j=idx(paths)) if (approx(vertices[edges[i][1]],vertices[paths[j][0]])) j],
+         left = loops_only && len(ends)>1 ? [ends[0]] : ends,
+         right = loops_only && len(starts)>1 ? [starts[0]] : starts
      )
      assert(len(left)<=1 && len(right)<=1)
      let(
