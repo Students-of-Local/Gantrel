@@ -279,7 +279,8 @@ module _half_piece(n, c, seam, s, planar, cut_angle, flip, amount, convexity)
 {
     module mask2d(side) {
         if(amount==0) polygon(_half_mask(seam,s,side));
-        else offset(r=amount) polygon(_half_mask(seam,s,side));
+        // An inward offset also consumes the artificial edges of the mask.
+        else offset(r=amount) polygon(_half_mask(seam,s+2*max(0,-amount),side));
     }
     module mask(side) {
         multmatrix(_half_matrix(n,c,planar,cut_angle)) {
@@ -1462,8 +1463,10 @@ module half_mask(size=100, planar=false, pattern, pattern_size, pattern_width,
 
     // Compensate artificial outer faces, extending further when the seam needs room.
     margin = abs(r) + 1e-6*max([1,each dims]);
-    left_x = min(-dims.x/2+r, seam[0].x-margin);
-    right_x = max(dims.x/2-r, last(seam).x+margin);
+    // Keep the centers of rounded outer corners outside the requested coverage.
+    half_width = dims.x/2 + max(0,-r);
+    left_x = min(-half_width, seam[0].x-margin);
+    right_x = max(half_width, last(seam).x+margin);
     lower_y = min(-normal_size/2+r, min(ys)-margin);
     upper_y = max(normal_size/2-r, max(ys)+margin);
 
@@ -2084,10 +2087,13 @@ module partition_mask(
     echo("Module partition_mask() is deprecated and will be removed; use half_mask() instead");
     cutsize = is_vector(cutsize)? point2d(cutsize) : [cutsize*2, cutsize];
     path = _partition_cutpath(l, h, cutsize, cutpath, gap, cutpath_centered);
-    midpath = select(path,1,-2);
-    sizepath = concat([path[0]+[-get_slop(),0]], midpath, [last(path)+[get_slop(),0]], [[+(l/2+get_slop()), (w+get_slop())*(inverse?-1:1)], [-(l/2+get_slop()), (w+get_slop())*(inverse?-1:1)]]);
-    bnds = pointlist_bounds(sizepath);
-    fullpath = concat(path, [[last(path).x, w*(inverse?-1:1)], [path[0].x, w*(inverse?-1:1)]]);
+    // Pad the artificial boundary without stretching the end teeth of the seam.
+    pad = max(0,get_slop());
+    left = path[0]+[-pad,0];
+    right = last(path)+[pad,0];
+    far = (w+pad)*(inverse?-1:1);
+    fullpath = deduplicate([left, each path, right, [right.x,far], [left.x,far]]);
+    bnds = pointlist_bounds(fullpath);
     attachable(anchor,spin,orient, size=point3d(bnds[1]-bnds[0],h)) {
         linear_extrude(height=h, center=true, convexity=convexity) {
             intersection() {
@@ -2199,7 +2205,10 @@ module partition(size=100, spread=10, cutsize=10, cutpath="jigsaw", gap=0, cutpa
     req_children($children);
     size = is_vector(size)? size : [size,size,size];
     cutsize = is_vector(cutsize)? cutsize : [cutsize*2, cutsize];
-    rsize = v_abs(rot(spin,p=size));
+    // Project both footprint axes onto the cut frame before summing their spans.
+    c = abs(cos(spin));
+    s = abs(sin(spin));
+    rsize = [c*size.x+s*size.y, s*size.x+c*size.y, size.z];
     vec = rot(spin,p=BACK)*spread/2;
     move(vec) {
         $idx = 0;
@@ -2248,10 +2257,12 @@ function _partition_cutpath(l, h, cutsize, cutpath, gap, cutpath_centered) =
         _reps = reps_raw%2==0 && cutpath_centered ? reps_raw-1 : reps_raw,
         reps = max(1, _reps),
         cplen = reps*cutsize.x + max(0, reps-1)*gap,
+        // Extend both ends through any unused span after fitting whole repeats.
+        edge = max(l,cplen)/2,
         path = deduplicate(concat(
-            [[-l/2, cutpath[0].y*cutsize.y]],
+            [[-edge, cutpath[0].y*cutsize.y]],
             [for (i=[0:1:reps-1], pt=cutpath) v_mul(pt,cutsize)+[i*(cutsize.x+gap) - cplen/2, 0]],
-            [[ cplen/2, cutpath[len(cutpath)-1].y*cutsize.y]]
+            [[ edge, cutpath[len(cutpath)-1].y*cutsize.y]]
         ))
     ) path;
 

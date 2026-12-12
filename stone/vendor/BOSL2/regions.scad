@@ -554,14 +554,10 @@ function _region_region_intersections(region1, region2, closed1=true,closed2=tru
                                         let( // exclude non-crossing and collinear segments
                                             b1 = poly[j],
                                             b2 = poly[j+1],
-                                            isect = _general_line_intersection([a1,a2],[b1,b2],eps=eps) 
+                                            isect = _segment_crossing(a1,a2,b1,b2,eps)
                                         )
-                                        if (isect 
-                                            && isect[1]>= -eps 
-                                            && isect[1]<= 1+eps 
-                                            && isect[2]>= -eps
-                                            && isect[2]<= 1+eps)       
-                                         [[p1,i,isect[1]], [p2,j,isect[2]]]
+                                        if (isect)
+                                            [[p1,i,isect[1]], [p2,j,isect[2]]]
          ],
          regions=[region1,region2],
          // Create a flattened index list corresponding to the points in region1 and region2
@@ -637,7 +633,7 @@ function split_region_at_region_crossings(region1, region2, closed1=true, closed
                                      [p,0,0],
                                      each xings[i][p],
                                      [p,len(regions[i][p])-(closed[i]?1:2), 1],
-                                    ],eps=eps),
+                                    ],eps=0),  // Deduplicate in path units below.
             subpaths = [
                 for (frag = pair(crossings)) 
                     deduplicate(
@@ -658,7 +654,7 @@ function split_region_at_region_crossings(region1, region2, closed1=true, closed
 // Topics: Regions, List Handling
 // See Also: split_region_at_region_crossings()
 // Usage:
-//   rgns = region_parts(region);
+//   rgns = region_parts(region, [eps=]);
 // Description:
 //   Divides a {{region}} into a list of connected regions.  Each connected region has exactly one clockwise outside boundary
 //   and zero or more counter-clockwise outlines defining internal holes. Behavior is undefined on invalid regions whose
@@ -675,7 +671,7 @@ function split_region_at_region_crossings(region1, region2, closed1=true, closed
 //          right(5,square(i,center=true))];
 //   region_list = region_parts(R);
 //   rainbow(region_list) region($item);
-function region_parts(region) =
+function region_parts(region, eps=_EPSILON) =
    let(
        region = force_region(region)
    )
@@ -684,7 +680,7 @@ function region_parts(region) =
        inside = [for(i=idx(region))
                     let(pt = mean([region[i][0], region[i][1]]))
                     [for(j=idx(region))  i==j ? 0
-                                       : point_in_polygon(pt,region[j]) >=0 ? 1 : 0]
+                                       : point_in_polygon(pt,region[j],eps=eps) >=0 ? 1 : 0]
                 ],
        level = inside*repeat(1,len(region))
    )
@@ -1203,10 +1199,11 @@ function _filter_region_parts(region1, region2, keep, eps=_EPSILON) =
                             : rel>0 ? keepinside
                             : !(keepS || keepU) ? false
                             : let(
-                                  sidept = midpt + _boundary_probe_distance(midpt,select(subpath,0,1),probe_data,eps)
-                                                     * line_normal(subpath[0],subpath[1]),
-                                  rel1 = point_in_region(sidept,regions[0],eps=eps)>0,
-                                  rel2 = point_in_region(sidept,regions[1],eps=eps)>0
+                                  dist = _boundary_probe_distance(midpt,select(subpath,0,1),probe_data,eps),
+                                  sidept = midpt + dist * line_normal(subpath[0],subpath[1]),
+                                  side_eps = min(eps,dist/2),
+                                  rel1 = point_in_region(sidept,regions[0],eps=side_eps)>0,
+                                  rel2 = point_in_region(sidept,regions[1],eps=side_eps)>0
                               )
                               rel1==rel2 ? keepS : keepU
                )
