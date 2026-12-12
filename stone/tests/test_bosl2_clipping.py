@@ -93,3 +93,31 @@ from test_bosl2_data import render
 def test_halfspace_geometry(tmp_path, openscad, case):
     result, _ = render(tmp_path, openscad, case)
     assert result.returncode == 0 and "ERROR:" not in result.stderr, result.stderr
+
+
+def test_open_section_does_not_fill_a_triangle(tmp_path, openscad):
+    result, _ = render(tmp_path, openscad, """
+        sheet=[[[0,0,-1],[1,0,-1],[1,1,-1],[0,0,1],[1,0,1],[1,1,1]],
+               [[0,1,4,3],[1,2,5,4]]];
+        paths=vnf_halfspace([0,0,1,0],sheet,boundary=true)[1];
+        assert(len(paths)==1 && len(paths[0])==3);
+        assert(projection(sheet,cut=true)==[]);
+        box=right(5,cube(2,center=true));
+        assert(approx(region_area(projection(vnf_join([sheet,box]),cut=true)),4));
+    """)
+    assert result.returncode == 0 and "ERROR:" not in result.stderr, result.stderr
+
+
+def test_section_loop_touching_open_sheet(tmp_path, openscad):
+    result, _ = render(tmp_path, openscad, """
+        // The open sheet meets the triangular prism along its first vertical edge.
+        base=[[0,0],[4,0],[0,3],[-2,0]];
+        verts=[for(z=[-1,1],p=base) [p.x,p.y,z]];
+        sides=[[3,7,4,0],[0,4,5,1],[1,5,6,2],[2,6,4,0]];
+        for(order=permutations([0,1,2,3],4),rev=[false,true]) {
+            faces=[for(i=order) rev ? reverse(sides[i]) : sides[i]];
+            section=projection([verts,faces],cut=true);
+            assert(len(section)==1 && approx(region_area(section),6),[order,rev,section]);
+        }
+    """)
+    assert result.returncode == 0 and "ERROR:" not in result.stderr, result.stderr
