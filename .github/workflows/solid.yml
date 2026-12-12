@@ -18,9 +18,16 @@ jobs:
           uv run --python 3.12 gantrel-solid doctor --json | tee doctor.json
           grep -q '"pinned": true' doctor.json
       # stone check reads recipes/lib/refs from the checkout, outside the Python wheel.
-      - name: Use the bundled recipe engine and reference library
+      - name: Check out the plugin's pinned Smoothstone with its reference library
+        shell: bash
         run: |
-          uv tool install --python 3.12 -e ./stone
+          sha="$(sed -n 2p skills/plugin/smoothstone/UPSTREAM)"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]]
+          src="$RUNNER_TEMP/smoothstone"
+          git init -q "$src"
+          git -C "$src" fetch --depth=1 https://github.com/Students-of-Local/smoothstone.git "$sha"
+          git -C "$src" checkout -q --detach "$sha"
+          uv tool install --python 3.12 -e "$src"
           "$HOME/.local/bin/stone" --help
       - run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: curl -fsSL -o "$RUNNER_TEMP/solidcraft.tar.gz" "$(uv run --python 3.12 python -c 'from gantrel_solid import pin; print(pin.RELEASE + "/" + pin.FILES["linux", "x86_64"][0])')"

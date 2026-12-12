@@ -44,7 +44,18 @@ print(f"ok   plugin.toml: id gantrel, skills {sorted(names)}, commands {sorted('
       f"capabilities {m['capabilities']}, mcp {mcp['command']}")
 PY
 
-scripts/sync-smoothstone.sh --check
-test -s stone/recipes/lib/refs/standards.json
-test -s stone/src/smoothstone/cli.py
-echo "ok   bundled stone skill matches its source"
+if [ -n "$(git status --porcelain -- skills/plugin README.md 2>/dev/null)" ]; then
+  echo "FAIL skills/plugin or README.md has uncommitted changes; commit or stash them first (this check resyncs over them)"
+  exit 1
+fi
+sha="$(sed -n 2p skills/plugin/smoothstone/UPSTREAM)"
+digest() { find skills/plugin README.md -type f -print0 | sort -z | xargs -0 sha256sum; }
+before="$(digest)"
+scripts/sync-smoothstone.sh "$sha" >/dev/null
+after="$(digest)"
+if [ "$before" != "$after" ]; then
+  diff <(echo "$before") <(echo "$after") || true
+  echo "FAIL sync at $sha changed files"
+  exit 1
+fi
+echo "ok   sync-smoothstone.sh $sha changes nothing"

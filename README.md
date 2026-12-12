@@ -12,7 +12,7 @@ The parts and licenses are in [docs/STACK.md](docs/STACK.md), and the printer pl
 
 This repo is a Local Studio plugin package: `plugin.toml` at the root, with its skills in `skills/plugin/`. It adds these commands to the Local Studio palette:
 
-- `/gantrel <what you want>` asks the model for a printable part. It loads the [bundled recipe skill](skills/plugin/smoothstone/SKILL.md) skill, so the model drives the `stone` CLI: it picks a tested parametric recipe, sets its sizes, builds the STL with OpenSCAD and checks that it prints (watertight, one piece, flat base, walls, overhangs, size). The part lands in `stone-job/` in your project. On the local fleet, LFM3-1.7B has made a 40 mm fan guard this way that passes every stone check; the LFM2.5 8B and 24B have not. See [SUPPORTED.md](SUPPORTED.md) for what is proven.
+- `/gantrel <what you want>` asks the model for a printable part. It loads the [smoothstone](https://github.com/Students-of-Local/smoothstone) skill, so the model drives the `stone` CLI: it picks a tested parametric recipe, sets its sizes, builds the STL with OpenSCAD and checks that it prints (watertight, one piece, flat base, walls, overhangs, size). The part lands in `stone-job/` in your project. On the local fleet, LFM3-1.7B has made a 40 mm fan guard this way that passes every stone check; the LFM2.5 8B and 24B have not. See [SUPPORTED.md](SUPPORTED.md) for what is proven.
 - `/studio` opens Gantrel Studio on the part: a 3D view with soft studio light and a 220 mm build plate, every recipe size as a slider and a typed value, a rebuild in a few seconds, the print checks with what to fix, an overhang overlay, and STL or 3MF export. It follows the job folder, so a change the model makes from chat shows up without a reload. After stone builds a part, `/gantrel` also starts the studio and gives you its link. See [docs/STUDIO.md](docs/STUDIO.md).
 - `/solid <what you want>` designs a part with exact sizes in [SolidCraft](https://github.com/tangency-labs/solidcraft), an open-source parametric CAD program. The model writes the design as a list of modeling commands, and `gantrel-solid build` turns it into `part.step`, `part.stl` and `part.3mf` in `solid-job/build/` and runs the print checks; the model then measures the part against the asked sizes. Install SolidCraft's CLI with `gantrel-solid fetch --yes` (Linux), or the steps `gantrel-solid doctor` prints. On LFM3-1.7B it made two of three held-out parts that pass every check, within 0.1 mm. See [docs/SOLIDCRAFT.md](docs/SOLIDCRAFT.md).
 - `/parts <component or .kicad_pcb>` searches the pinned [codepawl/kicad-3d-glb](https://huggingface.co/datasets/codepawl/kicad-3d-glb) library (1,449 real KiCad electronic components, CC-BY-SA-4.0, fetched on demand with `gantrel-parts fetch --yes`), computes FDM/SLA/CNC panel cutouts and Z-up CAD keepouts with citations, matches `.kicad_pcb` boards to 3D parts, and stages real PBR GLB overlays inside Gantrel Studio. See [docs/PARTS.md](docs/PARTS.md).
@@ -20,26 +20,39 @@ This repo is a Local Studio plugin package: `plugin.toml` at the root, with its 
 
 Install:
 
-1. Clone Gantrel once. Local Studio expects the directory name `gantrel`. Keep the checkout in place so `stone` can find its recipes and reference library.
+1. Install `stone` (it needs uv and OpenSCAD 2026 or newer). Install it from a clone: stone reads its recipes from the source folder, so a plain `uv tool install git+...` finds no recipes ([smoothstone#12](https://github.com/Students-of-Local/smoothstone/issues/12)):
+
+   ```
+   git clone https://github.com/Students-of-Local/smoothstone ~/.local/share/smoothstone
+   git -C ~/.local/share/smoothstone checkout 132a9d49e9304db1360981da7543e1ec21e5c7a6
+   uv tool install -e ~/.local/share/smoothstone
+   ```
+
+   Run `stone recipes` and look for `fan_guard` in the list.
+
+2. Install Gantrel's own tools, which include `gantrel-studio`:
+
+   ```
+   uv tool install git+https://github.com/Students-of-Local/Gantrel
+   ```
+
+3. Put this repo in Local Studio's plugins folder. The folder must be named `gantrel`, the plugin id, so clone or copy it there; a symlink to a folder with another name fails the id check:
 
    ```
    git clone https://github.com/Students-of-Local/Gantrel ~/.local-studio/plugins/gantrel
-   cd ~/.local-studio/plugins/gantrel
    ```
 
-2. With uv and OpenSCAD 2026 or newer available, install the two tools from that checkout. The [recipe guide](stone/README.md) covers optional tools for pictures and CAD export.
+4. Check it: `local-studio plugin validate ~/.local-studio/plugins/gantrel` prints `OK gantrel 0.6.0 (7 skills, 0 prompts, 7 commands)`.
 
-   ```
-   uv tool install -e ./stone
-   uv tool install -e .
-   stone recipes
-   ```
+The skill's first action is `stone status`; if that prints `stone: command not found`, the model is told to point you to these install steps and stop without installing anything. That step is not tested yet on a machine without `stone`.
 
-   Check that the list includes `fan_guard`. For a new part, work in an empty directory and run `STONE_OPEN=0 stone go 'A 92 mm honeycomb fan guard'`. Answer a measurement question with `stone note` and resume with `stone go`.
+The skill is a copy of smoothstone's `skill/` folder, pinned to one commit. Pinned smoothstone: `132a9d49e9304db1360981da7543e1ec21e5c7a6` ([skill at that commit](https://github.com/Students-of-Local/smoothstone/tree/132a9d49e9304db1360981da7543e1ec21e5c7a6/skill)). Gantrel adds two steps to it: first run `stone status` and follow its NEXT line, and once the part is ready, start Gantrel Studio and give the person its link. To move to another smoothstone commit:
 
-3. Run `local-studio plugin validate ~/.local-studio/plugins/gantrel`. Check the plugin id and available commands.
+```
+scripts/sync-smoothstone.sh <sha or ref>
+```
 
-The [recipe engine](stone/) and its MIT license came from Students-of-Local/smoothstone at `132a9d49e9304db1360981da7543e1ec21e5c7a6` (Git tree `65aea8624dd8ec7aa8760e4bcbe68e5617d104c2`). Gantrel now maintains both the CLI and the [skill sources](stone/skill/). Run `scripts/sync-smoothstone.sh` after editing the cards, then `tests/plugin/check.sh` to verify the plugin offline.
+It re-imports the skill, adds the same step again, and writes the commit to `skills/plugin/smoothstone/UPSTREAM` and this README. `tests/plugin/check.sh` checks the manifest and that a sync at the pinned commit changes nothing.
 
 ## What it will do (planned)
 

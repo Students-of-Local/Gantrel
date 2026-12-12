@@ -30,7 +30,8 @@ For other tiers, follow the card and each complete NEXT command in the foregroun
 Stop at questions. Never run a command with an unfilled placeholder.
 After a successful build and its checks, run `gantrel-studio --job ./stone-job --detach` once
 from the same absolute directory if available. Return its Open Gantrel Studio link as printed.
-If stone is missing, point to https://github.com/Students-of-Local/Gantrel#local-studio-plugin. Never install it yourself.
+If stone is missing, point to https://github.com/Students-of-Local/Gantrel#local-studio-plugin
+(Smoothstone commit `132a9d49e9304db1360981da7543e1ec21e5c7a6`). Never install it yourself.
 
 stone turns a request into a print-ready STL. The model picks a recipe and sets its numbers;
 stone builds the part with OpenSCAD, checks that it prints (watertight, clean for a slicer, one piece,
