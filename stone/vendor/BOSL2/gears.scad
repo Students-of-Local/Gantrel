@@ -10220,11 +10220,11 @@ function get_profile_shift(
        teeth2 = internal1? -teeth2 : teeth2,
        mod = module_value(mod=mod, circ_pitch=circ_pitch, diam_pitch=diam_pitch),
        teethsum = teeth1+teeth2,
-       pressure_angle_trans = atan(tan(pressure_angle)/cos(helical)),
-       y = desired/mod - teethsum/2/cos(helical),
-       thing=teethsum*cos(pressure_angle_trans) / (teethsum+2*y*cos(helical)),
-       pa_eff = acos(teethsum*cos(pressure_angle_trans) / (teethsum+2*y*cos(helical)))
+       y = desired/mod - teethsum/2/cos(helical)
   )
+  teeth1==0 || teeth2==0 ? y :
+  let(pressure_angle_trans = atan(tan(pressure_angle)/cos(helical)),
+      pa_eff = acos(teethsum*cos(pressure_angle_trans) / (teethsum+2*y*cos(helical))))
   teethsum * (_invol(a=pa_eff)-_invol(a=pressure_angle_trans))/2/tan(pressure_angle);
 
 
