@@ -1162,7 +1162,7 @@ function spur_gear(
     assert(is_finite(shaft_diam) && shaft_diam>=0, "\nshaft_diam must be nonnegative and finite")
     assert(is_integer(hide) && hide>=0 && hide<teeth, str("\nhide must be an integer from 0 to ",teeth-1,"; got ",hide))
     assert(is_finite(PA) && PA>=0 && PA<90, str("\npressure_angle must be finite and in [0,90) degrees; got ",PA))
-    assert(clearance==undef || (is_finite(clearance) && clearance>=0), "\nclearance must be nonnegative and finite")
+    assert(clearance==undef || is_finite(clearance), "\nclearance must be finite")
     assert(is_finite(backlash) && backlash>=0, "\nbacklash must be nonnegative and finite")
     assert(is_finite(helical) && abs(helical)<90, str("\nhelical must be finite and strictly between -90 and 90 degrees; got ",helical))
     assert(is_bool(herringbone), "\nherringbone must be boolean")
@@ -1198,7 +1198,7 @@ function spur_gear(
         rvnf = herringbone
           ? let(
                 wall_vnf = linear_sweep(rgn, height=thickness/2, twist=twist/2, slices=ceil(slices/2), center=false, caps=false),
-                cap_vnf = vnf_from_region(rgn, transform=up(thickness/2)*zrot(twist/2))
+                cap_vnf = vnf_from_region(rgn, transform=up(thickness/2)*zrot(-twist/2))
             )
             vnf_join([
                 wall_vnf, zflip(p=wall_vnf),
@@ -1249,7 +1249,7 @@ module spur_gear(
         assert(is_finite(shaft_diam) && shaft_diam>=0, "\nshaft_diam must be nonnegative and finite")
         assert(is_integer(hide) && hide>=0 && hide<teeth, str("\nhide must be an integer from 0 to ",teeth-1,"; got ",hide))
         assert(is_finite(PA) && PA>=0 && PA<90, str("\npressure_angle must be finite and in [0,90) degrees; got ",PA))
-        assert(clearance==undef || (is_finite(clearance) && clearance>=0), "\nclearance must be nonnegative and finite")
+        assert(clearance==undef || is_finite(clearance), "\nclearance must be finite")
         assert(is_finite(backlash) && backlash>=0, "\nbacklash must be nonnegative and finite")
         assert(is_finite(helical) && abs(helical)<90, str("\nhelical must be finite and strictly between -90 and 90 degrees; got ",helical))
         assert(is_bool(herringbone), "\nherringbone must be boolean")
@@ -1490,7 +1490,7 @@ function spur_gear2d(
     assert(is_finite(shaft_diam) && shaft_diam>=0, "\nshaft_diam must be nonnegative and finite")
     assert(is_integer(hide) && hide>=0 && hide<teeth, str("\nhide must be an integer from 0 to ",teeth-1,"; got ",hide))
     assert(is_finite(PA) && PA>=0 && PA<90, str("\npressure_angle must be finite and in [0,90) degrees; got ",PA))
-    assert(clearance==undef || is_finite(clearance), "\nclearance must be nonnegative and finite")
+    assert(clearance==undef || is_finite(clearance), "\nclearance must be finite")
     assert(is_finite(backlash) && backlash>=0, "\nbacklash must be nonnegative and finite")
     assert(is_finite(helical) && abs(helical)<90, str("\nhelical must be finite and strictly between -90 and 90 degrees; got ",helical))
     assert(is_finite(gear_spin), "\ngear_spin must be finite")
@@ -1521,11 +1521,14 @@ function spur_gear2d(
                 each zrot(-i*360/teeth+gear_spin, p=tooth),
             if (hide>0) [0,0],
         ],
-        rgn = [
-            list_unwrap(deduplicate(perim)),
-            if (shaft_diam>0 && !hide)
-                reverse(circle(d=shaft_diam, $fn=max(16,segs(shaft_diam/2)))),
-        ]
+        outline = list_unwrap(deduplicate(perim)),
+        valid_bore = assert(shaft_diam==0 || hide>0 ||
+                            shaft_diam/2 < norm(path_closest_point(outline,[0,0],closed=true)[1]),
+                            "The shaft reaches the tooth valleys."),
+        bore = shaft_diam>0 ? circle(d=shaft_diam, $fn=max(16,segs(shaft_diam/2))) : [],
+        rgn = shaft_diam==0 ? [outline]
+            : hide>0 ? difference(outline, bore)
+            : [outline, reverse(bore)]
     ) reorient(anchor,spin, two_d=true, r=anchor_rad, p=rgn);
 module spur_gear2d(
     // BEGIN GEAR_API_COMPAT
@@ -1562,7 +1565,7 @@ module spur_gear2d(
         assert(is_finite(shaft_diam) && shaft_diam>=0, "\nshaft_diam must be nonnegative and finite")
         assert(is_integer(hide) && hide>=0 && hide<teeth, str("\nhide must be an integer from 0 to ",teeth-1,"; got ",hide))
         assert(is_finite(PA) && PA>=0 && PA<90, str("\npressure_angle must be finite and in [0,90) degrees; got ",PA))
-        assert(clearance==undef || is_finite(clearance), "\nclearance must be nonnegative and finite")
+        assert(clearance==undef || is_finite(clearance), "\nclearance must be finite")
         assert(is_finite(backlash) && backlash>=0, "\nbacklash must be nonnegative and finite")
         assert(is_finite(helical) && abs(helical)<90, str("\nhelical must be finite and strictly between -90 and 90 degrees; got ",helical))
         assert(is_finite(gear_spin), "\ngear_spin must be finite");
@@ -1593,6 +1596,7 @@ module spur_gear2d(
                            internal=internal,herringbone=false,two_d=true,shift_auto=_profile_auto);
     _geom = attach_geom(two_d=true, r=anchor_rad);
     _pose = _gear_pose(_spec, gear_spin, anchor, spin, UP,geom=_geom);
+    default_tag("remove", internal)
     _gear_place(_pose)
     attachable(anchor,spin,geom=_geom) {
         zrot(_pose[1]) region(rgn);
@@ -1927,6 +1931,12 @@ function _ring_gear_outer_radius(ar,rr,backing,or,od,width) =
             ar+backing
        : 2*ar - rr;
 
+// Stop where adjacent flanks meet. Profile shift moves the pitch line.
+function _rack_depth(pitch,clearance,shift,pa,helix,backlash) =
+    let(m=pitch/PI, c=default(clearance,m/4))
+    _worm_thread_dedendum(m,helix,pa,c,backlash) - m*shift;
+
+
 // Function&Module: rack()
 // Synopsis: Creates a straight or helical gear rack.
 // SynTags: Geom, VNF
@@ -2082,7 +2092,7 @@ module rack(
         assert(is_finite(gear_travel), "\ngear_travel must be finite");
     trans_pitch = pitch / cos(helical);
     a = _adendum(circ_pitch=pitch, profile_shift=profile_shift);
-    d = _dedendum(circ_pitch=pitch, clearance=clearance, profile_shift=profile_shift);
+    d = _rack_depth(pitch,clearance,profile_shift,PA,helical,backlash);
     bottom = is_def(bottom) ?
                  assert(is_finite(bottom) && bottom>d, str("\nbottom must be greater than ",d,"; got ",bottom))
                  bottom
@@ -2101,11 +2111,7 @@ module rack(
         named_anchor("root-front",  [0,-thickness/2,-d], FWD),
         named_anchor("root-back",   [0, thickness/2,-d], BACK),
     ];
-    endfix = sin(helical)*thickness/2;
-    override = function(anchor)
-        anchor.z==1 ? [ [anchor.x*l/2-endfix*anchor.y,anchor.y*thickness/2,a], undef, undef]
-      : anchor.x!=0 ? [ [anchor.x*l/2-endfix*anchor.y,anchor.y*thickness/2,anchor.z*bottom], undef,undef]
-      :               undef;
+    override = _rack_override(l,thickness,a,bottom,helical,herringbone);
     size = [l, thickness, 2*bottom];
     _spec = _gear_spec("rack",pitch/PI,teeth,PA,helical,thickness=thickness,
                            shift=profile_shift,clearance=default(clearance,pitch/PI/4),
@@ -2150,6 +2156,15 @@ module rack(
         _gear_publish(_spec,_pose) children();
     }
 }
+// The mirrored rack shears both faces in the same direction.
+function _rack_override(l,thickness,a,bottom,helical,herringbone) =
+    function(anchor)
+        let(y=anchor.y*thickness/2,
+            x=anchor.x*l/2-tan(helical)*(herringbone ? abs(y) : y))
+        anchor.z==1 || anchor.x!=0
+            ? [[x,y,anchor.z==1 ? a : anchor.z*bottom],undef,undef]
+            : undef;
+
 function rack(
     // BEGIN GEAR_API_COMPAT
     _p0="__gear_legacy_omitted__", _p1="__gear_legacy_omitted__", _p2="__gear_legacy_omitted__",
@@ -2193,7 +2208,7 @@ function rack(
     let(
         trans_pitch = pitch / cos(helical),
         a = _adendum(circ_pitch=pitch, profile_shift=profile_shift),
-        d = _dedendum(circ_pitch=pitch, clearance=clearance, profile_shift=profile_shift),
+        d = _rack_depth(pitch,clearance,profile_shift,PA,helical,backlash),
         bottom = is_def(bottom) ?
                      assert(is_finite(bottom) && bottom>d, str("\nbottom must be greater than ",d,"; got ",bottom))
                      bottom
@@ -2238,7 +2253,8 @@ function rack(
             named_anchor("root-front",  [0,-thickness/2,-d], DOWN),
             named_anchor("root-back",   [0, thickness/2,-d], UP),
         ]
-    ) reorient(anchor,spin,orient, size=size, anchors=anchors, p=out);
+    ) reorient(anchor,spin,orient, size=size, anchors=anchors,
+               override=_rack_override(l,thickness,a,bottom,helical,herringbone), p=out);
 
 
 // Function&Module: rack2d()
@@ -2348,7 +2364,7 @@ function rack2d(
     assert(num_defined([width,backing,bottom])<=1, "\nCan define only one of width, backing and bottom")
     let(
         adendum = _adendum(circ_pitch=pitch, profile_shift=profile_shift),
-        dedendum = _dedendum(circ_pitch=pitch, clearance=clearance, profile_shift=profile_shift),
+        dedendum = _rack_depth(pitch,clearance,profile_shift,PA,helical,backlash),
         clear = default(clearance, 0.25 * mod),
         bottom = is_def(bottom) ?
                      assert(is_finite(bottom) && bottom>dedendum, str("\nbottom must be greater than ",dedendum,"; got ",bottom))
@@ -2367,26 +2383,32 @@ function rack2d(
         tthick = trans_pitch/PI * (PI/2 + 2*profile_shift * tan(PA)) - backlash,
         l = teeth * trans_pitch,
         ax = ang_adj_to_opp(trans_pa, adendum),
-        dx = dedendum*tan(trans_pa),
         poff = tthick/2,
+        dx = min(dedendum*tan(trans_pa), trans_pitch/2-poff),
+        tip = poff-ax,
+        land = max(0,trans_pitch/2-poff-dx),
+        tangent = tan((90-trans_pa)/2),
+        root_r = rounding && land>_EPSILON ? min(clear,land/tangent) : 0,
+        tip_r = assert(tip>0,"Rack tooth has no tip. Reduce pressure angle or backlash.")
+                rounding ? min(trans_pitch/16,tip/tangent) : 0,
         tooth = [
             [-trans_pitch/2, -dedendum],
-            if (rounding) each arc(n=4, r=clear, corner=[
+            if (root_r>0) each arc(n=4, r=root_r, corner=[
                 [-trans_pitch/2, -dedendum],
                 [-poff-dx, -dedendum],
                 [-poff+ax, +adendum],
             ]) else [-poff-dx, -dedendum],
-            if (rounding) each arc(n=4, r=trans_pitch/16, corner=[
+            if (tip_r>0) each arc(n=4, r=tip_r, corner=[
                 [-poff-dx, -dedendum],
                 [-poff+ax, +adendum],
                 [+poff-ax, +adendum],
             ]) else [-poff+ax, +adendum],
-            if (rounding) each arc(n=4, r=trans_pitch/16, corner=[
+            if (tip_r>0) each arc(n=4, r=tip_r, corner=[
                 [-poff+ax, +adendum],
                 [+poff-ax, +adendum],
                 [+poff+dx, -dedendum],
             ]) else [+poff-ax, +adendum],
-            if (rounding) each arc(n=4, r=clear, corner=[
+            if (root_r>0) each arc(n=4, r=root_r, corner=[
                 [+poff-ax, +adendum],
                 [+poff+dx, -dedendum],
                 [+trans_pitch/2, -dedendum],
@@ -2451,7 +2473,7 @@ module rack2d(
         assert(num_defined([width,backing,bottom])<=1, "\nCan define only one of width, backing and bottom");
     trans_pitch = pitch / cos(helical);
     a = _adendum(circ_pitch=pitch, profile_shift=profile_shift);
-    d = _dedendum(circ_pitch=pitch, clearance=clearance, profile_shift=profile_shift);
+    d = _rack_depth(pitch,clearance,profile_shift,PA,helical,backlash);
     bottom = is_def(bottom) ?
                  assert(is_finite(bottom) && bottom>d, str("\nbottom must be greater than ",d,"; got ",bottom))
                  bottom
@@ -3265,6 +3287,7 @@ function bevel_gear(
         _return_anchors=default(_return_anchors,false))
     let(pressure_angle=_inherit_gear_pa(pressure_angle))
  assert(all_integer([teeth,mate_teeth]) && teeth>=3 && mate_teeth>=3, "\nMust give teeth and mate_teeth, integers greater than or equal to 3")
+    assert(num_defined([backing,bottom,thickness])<=1, "Set only one of backing, bottom or thickness.")
     assert(all_nonnegative([spiral]), "\nspiral must be nonnegative")
     assert(is_undef(cutter_radius) || all_nonnegative([cutter_radius]), "\ncutter_radius must be nonnegative")
     assert(is_finite(shaft_angle) && shaft_angle>0 && shaft_angle<180,"\nshaft_angle must be strictly between 0 and 180")  
@@ -3373,6 +3396,8 @@ function bevel_gear(
                        [for(i=[0:1:teeth-1]) let(
                            A = bot_verts[i*face_pts],
                            B = bot_verts[(i+1)*face_pts-1],
+                           check = assert(min(norm(point2d(A)),norm(point2d(B)))+factor>_EPSILON,
+                                          "Conical backing reaches or crosses the shaft axis. Reduce backing or set cone_backing=false."),
                            adjA = point3d(factor*unit(point2d(A)),-backing),
                            adjB = point3d(factor*unit(point2d(B)),-backing)
                        )
@@ -3942,6 +3967,10 @@ module worm_gear(
         chamfer=chamfer,
         anchor=CENTER, spin=0, orient=UP
     );
+    // Test the side triangles, including the chords between sampled root points.
+    // Flat end caps span the axis and do not constrain the bore.
+    assert(shaft_diam==0 || shaft_diam < 2*_wormgear_min_radius(vnf),
+           "\nshaft_diam must keep the bore below the tooth roots");
     // Uniform-height sections are ordered top to bottom.
     h = 2*vnf[0][0].z;
     pr = _wormgear_reference(m=cp/PI,teeth=teeth,d=worm_diam,starts=worm_starts,pa=pa,ps=ps)[0];
@@ -4943,6 +4972,8 @@ module globoid_worm_gear(teeth,thickness,_named,worm_diam,
     bore=default(shaft_diam,0);
     assert(is_finite(bore) && bore>=0, str("\n", "shaft_diam must be nonnegative and finite; got ",bore));
     assert(bore<2*(P[3]-P[0]-P[9]), str("\n", "For current parameters, shaft_diam must be less than ",2*(P[3]-P[0]-P[9])," to stay below the tooth roots; got ",bore));
+    assert(bore==0 || bore<2*_wormgear_min_radius(vnf),
+           "\nshaft_diam must stay below the sampled tooth roots");
     _gear_place(_pose)
     attachable(default(anchor,CENTER),default(spin,0),default(orient,UP),geom=_geom) {
         difference() {
@@ -5209,6 +5240,14 @@ function _wormgear_cap(nf,nt,nr) =
     [for(i=[0:nf-2]) each [[i,i+1,rr-i-1],[i,rr-i-1,rr-i]],
      if(nt>1)for(i=[1:nt-1]) [nf-1,nf-1+i,nf+i],
      [-1,0,rr],for(i=[rr:nc-1])[-1,i,i+1]];
+function _wormgear_min_radius(vnf) =
+    let(xy=[for(v=vnf[0]) point2d(v)])
+    min([for(f=vnf[1])
+        if(vnf[0][f[0]].z!=vnf[0][f[1]].z || vnf[0][f[0]].z!=vnf[0][f[2]].z)
+        for(i=[0:2])
+        let(a=xy[f[i]], d=xy[f[(i+1)%3]]-a, dd=d*d)
+        norm(dd==0 ? a : a-d*min(1,max(0,(a*d)/dd)))]);
+
 function _wormgear_mesh(rows,teeth,nprofile,narc) =
     let(nr=len(rows),nc=len(rows[0]),per=nc/teeth,
         v=[for(row=rows)each row],nv=len(v),
@@ -6139,8 +6178,12 @@ function _gww_frame(z,P,ba,goal,ns,rounding=0,width=undef,crowning=0,chamfer=0) 
 /// sampled crest polylines; the geometric tolerance is deliberately approximate.
 function _gws_frames(P,width,ba,land,ns,nz,goal,n=0,rounding=0,crowning=0,chamfer=0) =
     let(target=is_undef(goal)?land+max(1e-5*P[0],1e-7*P[4]):goal,
-        rows=[for(j=[0:nz])_gww_frame(width*(.5-j/nz),P,ba,target,ns,
-                                       rounding,width,crowning,chamfer)],
+        // Sample each bevel boundary even when it falls between regular rows.
+        zs=[for(j=[0:nz]) width*(.5-j/nz)],
+        edge=width/2-chamfer,
+        levels=chamfer==0 || any([for(z=zs) approx(z,edge)]) ? zs
+             : reverse(sort([each zs,edge,-edge])),
+        rows=[for(z=levels) _gww_frame(z,P,ba,target,ns,rounding,width,crowning,chamfer)],
         // The minimum-width specification applies to the unrounded tooth.
         nominal=[for(f=rows)[[],f[13],f[14],undef,undef,f[5]]],
         bad=_dew_badlands(nominal,land+1e-6*P[0]))
@@ -6236,7 +6279,7 @@ function _gws_build(P,width,ba,land,tol,ns,rounding=0,crowning=0,chamfer=0) =
                                  (2*acos(max(-1,1-tol/f[6]))))])),
         rows=[for(f=frames)_gws_row(f,P,ba,ns,nf,nt,nr,rounding,max(2,ceil(sqrt(max([for(g=frames)max(g[9],g[11])])/tol))))])
     [_gws_mesh(rows,P,nt,nr,len([for(f=frames)if(norm(f[1]-f[2])<1e-9*P[0])1])>0),
-     [nz,nf,nt,nr]];
+     [len(rows)-1,nf,nt,nr]];
 function _dew_wheel(P,width,backlash,min_tip,tol,search_steps,rounding=0,crowning=0,chamfer=0)=
     assert(is_finite(rounding) && rounding>=0, str("\nrounding must be nonnegative and finite; got ",rounding))
     assert(is_finite(crowning) && crowning>=0, str("\ncrowning must be nonnegative and finite; got ",crowning))
@@ -7040,8 +7083,23 @@ function _stepped_planetary_product_counts(cfg,A,B) = [
         for(p=ps,s=ss) if(_stepped_planetary_pair_ok(cfg,s,p))
             let(c=_stepped_planetary_count(cfg,s,p,V/s,U/p)) if(!is_undef(c)) c
 ];
+// Equal transverse modules require r=s+p+q. Solving rp/sq=A/B
+// for q leaves one possible integer per pair. Bound p using r<=N.
+function _stepped_planetary_equal(cfg,A,B) = [
+    let(N=cfg[1],m=cfg[10])
+    for(s=[m:1:N-2*m])
+        let(x=A*s,limit=floor(x*(N-s)/(B*N+x)))
+        for(p=[m:1:limit])
+            let(y=B*p,u=y*(s+p),v=x-y)
+            if(u%v==0)
+            let(q=u/v,c=_stepped_planetary_count(cfg,s,p,q,s+p+q))
+            if(!is_undef(c)) c
+];
+
 function _stepped_planetary_exact(cfg,A,B) =
     A<=0 || B<=0 || max(A,B)>cfg[1]*cfg[1] ? undef :
+    cfg[2]==cfg[3] && cfg[13]==cfg[14] && max(A,B)<cfg[1] ?
+        _stepped_planetary_pick_counts(cfg,_stepped_planetary_sort(_stepped_planetary_equal(cfg,A,B))) :
     cfg[1]*cfg[1]/max(A,B)>cfg[1] ?
         _stepped_planetary_pick_groups(cfg,_stepped_planetary_sort(_stepped_planetary_sp_groups(cfg,A,B))) :
         _stepped_planetary_pick_counts(cfg,_stepped_planetary_sort(_stepped_planetary_product_counts(cfg,A,B)));
@@ -7123,9 +7181,8 @@ function _stepped_planetary_near(cfg,e=undef) =
         workload=(kh-kl)*bmax*(bmax+1)/2)
     workload>1200 || (low==min(range) && high==max(range)) ? _stepped_planetary_fallback(cfg) :
     let(fs=_stepped_planetary_sort([
-        for(b=[1:bmax])
-            let(lo=max(1,_stepped_planetary_ceil(kl*b)),hi=min(Q,_stepped_planetary_floor(kh*b)))
-            if(lo<=hi) for(a=[lo:hi]) if(_stepped_planetary_gcd(a,b)==1)
+        for(f=_stepped_planetary_window(kl-1e-14*max(1,kl),kh+1e-14*max(1,kh),Q))
+            let(a=f[0],b=f[1])
                 let(error=_stepped_planetary_error(cfg,a,b))
                 if(error<=err+_stepped_planetary_error_tol(cfg)) [error,a,b]
         ]),
@@ -7201,6 +7258,21 @@ function _stepped_planetary_interval(cfg) =
                     (is_undef(cfg[12])?cap:min(cap,cfg[12])):cfg[i]])
     _stepped_planetary_interval_search(bounded,seed);
 
+// Adjacent Stern-Brocot bounds generate each reduced fraction once.
+// Skip whole runs outside the window. Round outward here and check the
+// original ratio in the caller, including when the endpoints coincide.
+function _stepped_planetary_window(lo,hi,Q,l=[0,1],r=[1,0]) =
+    let(m=l+r)
+    max(m)>Q ? [] :
+    m[0]<lo*m[1] ? r[0]<=lo*r[1] ? [] :
+        let(n=max(1,floor((lo*l[1]-l[0])/(r[0]-lo*r[1]))-1))
+        _stepped_planetary_window(lo,hi,Q,l+n*r,r) :
+    m[0]>hi*m[1] ? l[0]>=hi*l[1] ? [] :
+        let(n=max(1,floor((r[0]-hi*r[1])/(hi*l[1]-l[0]))-1))
+        _stepped_planetary_window(lo,hi,Q,l,r+n*l) :
+    concat(_stepped_planetary_window(lo,hi,Q,l,m),[m],
+           _stepped_planetary_window(lo,hi,Q,m,r));
+
 // The small-count pass only supplies an incumbent. The full bounded search
 // still considers every family that could improve it; there is no early
 // heuristic answer. The incumbent diameter is a valid cap for the full search.
@@ -7215,9 +7287,8 @@ function _stepped_planetary_interval_search(cfg,best=undef) =
     // Narrow intervals have few bounded rational values. Enumerating all of
     // them proves success or failure without visiting every count family.
     workload<=200 ? _stepped_planetary_interval_fractions(cfg,[
-        for(b=[1:bmax])
-            let(lo=max(1,_stepped_planetary_ceil(kl*b)),hi=min(Q,_stepped_planetary_floor(kh*b)))
-            if(lo<=hi) for(a=[lo:hi]) if(_stepped_planetary_gcd(a,b)==1)
+        for(f=_stepped_planetary_window(kl-1e-14*max(1,kl),kh+1e-14*max(1,kh),Q))
+            let(a=f[0],b=f[1])
                 let(r=_stepped_planetary_ratio(cfg[6],b,1,1,a))
                 if(r>=cfg[19][0] && r<=cfg[19][1]) [a,b]
     ],best=best) :
@@ -7274,7 +7345,8 @@ function _stepped_planetary_interval_counts(cfg,g,v,best) = [
     let(vl=g[7],vh=g[8],
         qlo=max(g[5],_stepped_planetary_ceil(g[3]/vh)),
         qhi=min(g[6],_stepped_planetary_floor(g[4]/vl)))
-    if(vl<=vh && qlo<=qhi)
+    // Groups already passed the tolerant interval check. Test exact ratios below.
+    if(qlo<=qhi)
     for(q=[qlo:qhi])
         let(b=_stepped_planetary_ring_bounds(cfg,v,q))
         if(!is_undef(b))
@@ -7353,7 +7425,7 @@ function _stepped_planetary_result(d,n,mode,drive=0) =
 //   Equal-diameter ties prefer fewer fixed-ring teeth, then output-ring teeth, sun teeth, first-planet teeth, and second-planet teeth.
 //   .
 //   Positions are as evenly spaced as tooth alignment permits. Set uniform=true to require exact equal spacing.
-//   When `gear_spin=0` the first planet is on the X+ axis. All of the planets are identical to each other.  
+//   When `gear_spin=0` the first planet is on the X+ axis. All of the planets are identical to each other.
 //   .
 //   The return is a list of entries describing the assembly:
 //   - ["sun", teeth, profile_shift, spin]
@@ -7363,7 +7435,7 @@ function _stepped_planetary_result(d,n,mode,drive=0) =
 //   - ["mod", [mod1, mod2]]
 //   - ["carrier", sun_carrier_ratio, carrier_spin]
 //   .
-//   Use the returned spins and positions for manual assembly or {{attach_gear()}} and {{gear_carrier_frame()}} for driven assembly. 
+//   Use the returned spins and positions for manual assembly or {{attach_gear()}} and {{gear_carrier_frame()}} for driven assembly.
 // Arguments:
 //   n = Number of identical compound planets; a positive integer.
 //   max_teeth = Maximum tooth count on every gear, including both rings; integer from 12 through 4096.
@@ -7390,7 +7462,7 @@ function _stepped_planetary_result(d,n,mode,drive=0) =
 //   helical1 = Sun and fixed-ring helix angle, strictly between -90 and 90 degrees. Default: helical
 //   helical2 = Output-ring helix angle, strictly between -90 and 90 degrees. Default: helical
 //   gear_spin = Rotation of the selected driving member (sun, output ring, or carrier), in degrees. Default: 0
-// Example(3D,Med,NoAxes,Anim,Frames=72,FrameMS=30,VPR=[49.70,0.00,7.70],VPD=213.38,VPT=[0.85,-1.91,7.73]): Construct a reversing Wolfrom gear assembly with a sun/ring ratio of 60.  Watch the purple ring carefully.  
+// Example(3D,Med,NoAxes,Anim,Frames=72,FrameMS=30,VPR=[49.70,0.00,7.70],VPD=213.38,VPT=[0.85,-1.91,7.73]): Construct a reversing Wolfrom gear assembly with a sun/ring ratio of 60.  Watch the purple ring carefully.
 //   $fn=90;  $gear_steps=16;  $backlash=0.1;
 //   h=10;
 //   data=wolfrom_planetary(3,90,mod1=1.5,min_teeth=18,
@@ -7429,7 +7501,7 @@ function _stepped_planetary_result(d,n,mode,drive=0) =
 //                       ring_gear(teeth=rings[1][1],profile_shift=rings[2][1]);
 //           }
 //       }
-// Example(3D,Med,NoAxes,VPR=[50.40,0.00,87.50],VPD=217,VPT=[0.03,1.25,5.76]): Non-reversing output selected from an interval, with separate helix angles and ring backing on the layers.  The calculated ratio is 60.  
+// Example(3D,Med,NoAxes,VPR=[50.40,0.00,87.50],VPD=217,VPT=[0.03,1.25,5.76]): Non-reversing output selected from an interval, with separate helix angles and ring backing on the layers.  The calculated ratio is 60.
 //   $fn=64; $gear_steps=16;  $backlash=0.1;
 //   h=15;
 //   data=wolfrom_planetary(3,90,mod1=1.5,min_teeth=18,sun_ring=[59.5,60.5],uniform=true,
@@ -7771,12 +7843,12 @@ function _wolfrom_planetary_result(d,n,drive=0,mode=0) =
 
 
 // Section: Gear Attachment
-//   Gear modules propagate construction parameters such as gear type, tooth size and tooth number, 
+//   Gear modules propagate construction parameters such as gear type, tooth size and tooth number,
 //   which enables child gear modules to inherit those parameters and construct a compatible
-//   gear that will mate with the parent. 
+//   gear that will mate with the parent.
 //   Child gears inherit tooth size and applicable matching gear dimensions and parameters unless you explicitly provide them.
 //   For spur gears helical angles are chosen to be equal and opposite in sign, and the herringbone
-//   form inherits.  Bevel gears propagate their teeth counts and numerous parameters.  
+//   form inherits.  Bevel gears propagate their teeth counts and numerous parameters.
 //   Crown face width maps to pinion thickness and vice versa. Worm-pair dimensions also
 //   propagate in the obvious fashion. For bevel gears profile shift inherits the negative of the parent value.
 //   A spur gear child of a crown gear inherits the profile shift from its parent. Other gear types
@@ -7784,16 +7856,16 @@ function _wolfrom_planetary_result(d,n,drive=0,mode=0) =
 //   .
 //   You can use {{attach_gear()}} to attach a child gear to a parent gear in a designated location
 //   so that the teeth mesh properly.  You can drive a chain of gears built using nested {{attach_gear()}}
-//   calls by using {{gear_spin()}} before the first gear in the chain (or {{gear_travel()}} if the first gear is a rack).  
-//   The specified driving motion propagates to the gear chain, making gear animations a simple matter.  
+//   calls by using {{gear_spin()}} before the first gear in the chain (or {{gear_travel()}} if the first gear is a rack).
+//   The specified driving motion propagates to the gear chain, making gear animations a simple matter.
 //   Each gear in the chain carries its ordinary children with its rotation or travel,
 //   so it can have a child gear that shares a shaft, with the two rotating together.
 //   To create children like that use the usual {{attach()}} or {{align()}} modules, or simply
-//   make the gear a child of its parent.  
+//   make the gear a child of its parent.
 //   .
 //   The gear assembly necessarily proceeds pairwise in a tree-like fashion, with each
 //   gear constructed to mate properly with its parent.  If a gear meets an earlier gear
-//   in the chain then it is your responsibility to ensure that the mesh is compatible. 
+//   in the chain then it is your responsibility to ensure that the mesh is compatible.
 
 
 // Module: attach_gear()
@@ -7826,20 +7898,20 @@ function _wolfrom_planetary_result(d,n,drive=0,mode=0) =
 //   You specify the location of a child gear on the parent in one of two ways, using the
 //   `angle` parameter or the `dir` parameter.  For planar arrangements of parallel axis gears attachment
 //   angles and directions use the common reference frame defined by the first gear.  Angle is measured counterclockwise from X+
-//   in that reference frame.  
+//   in that reference frame.
 //   A gear_carrier_frame() establishes a new reference for its planetary branch. Those placement directions
 //   rotate with the carrier; a coaxial carrier-output gear instead starts a stationary-axis output branch.
 //   If you provide a list of angles then a copy of the child gear will be placed
 //   at each angle.  Alternatively `dir=` is a direction vector lying in the XY plane or a list
 //   of direction vectors.  The children will appear in the directions of the listed vectors.
-//   The vector magnitude is ignored.  
+//   The vector magnitude is ignored.
 //   .
 //   Rack coordinates have the X axis along the length of the rack and the Y axis pointing toward the teeth.
 //   The position `pos=` selects a mounting location along the rack's X axis, with zero at its center.
 //   An ordinary rack does not affect the coordinate system for the rotary gears, which all reference the first gear.
 //   A chain starting with a rack uses the rack to establish that reference.
 //   A rack attached in a skew mesh establishes a new coordinate frame and subsequent rotary gears use this new rotated frame.
-// Figure(Big,2D,NoScales,VPD=356.40,VPT=[68.98,16.04,0.00]): A planar gear assembly.  Gear A is the root gear that defines the coordinate system, here aligned with the global coordinates.  The other rotary gears share the same coordinate system, and the diagrams show how their angles are interpreted to define the placement of the next gear.  The rack center is placed **approximately** at the specified point because it has to match the teeth of the parent gear.  The Rack's coordinate system is defined by its length and is **not** the same as the coordinate frame of the rotary gears.  But gear D, which is attached to the rack, again has the coordinate system of the root rotary gear.  
+// Figure(Big,2D,NoScales,VPD=356.40,VPT=[68.98,16.04,0.00]): A planar gear assembly.  Gear A is the root gear that defines the coordinate system, here aligned with the global coordinates.  The other rotary gears share the same coordinate system, and the diagrams show how their angles are interpreted to define the placement of the next gear.  The rack center is placed **approximately** at the specified point because it has to match the teeth of the parent gear.  The Rack's coordinate system is defined by its length and is **not** the same as the coordinate frame of the rotary gears.  But gear D, which is attached to the rack, again has the coordinate system of the root rotary gear.
 //   $fn = 64;
 //   m = 2;
 //   teeth_a = 24;  teeth_b = 29;  teeth_c = 28;  teeth_d = 17;
@@ -7903,7 +7975,7 @@ function _wolfrom_planetary_result(d,n,drive=0,mode=0) =
 //           }
 //       }
 //   }
-// Continues: 
+// Continues:
 //   A worm, bevel, crown, or skew mesh establishes a new local frame for its child. Subsequent
 //   placements use that child's X and Y axes, with Z along its shaft.
 //   When meshing spur gears if you do not give `helical` then the helical angle is chosen to create a parallel
@@ -7911,7 +7983,7 @@ function _wolfrom_planetary_result(d,n,drive=0,mode=0) =
 //   the appropriate skew angle.   If you place the gear in the original planar coordinate system
 //   and then rotate it around the line that connects the gear centers the result is the new skewed
 //   coordinate system.
-// Figure(Med,3D,NoScales,VPR=[55.00,0.00,86.60],VPD=488.89,VPT=[100.73,54.07,0.60]): The blue parent gear lies in the XY plane and the black line shows the rotational axis, the line between the two gear centers.  The yellow gear starts with the same coordinate system as the blue one but then rotates around the black axis, resulting in the coordinate system shown below with X in red and Y in green. 
+// Figure(Med,3D,NoScales,VPR=[55.00,0.00,86.60],VPD=488.89,VPT=[100.73,54.07,0.60]): The blue parent gear lies in the XY plane and the black line shows the rotational axis, the line between the two gear centers.  The yellow gear starts with the same coordinate system as the blue one but then rotates around the black axis, resulting in the coordinate system shown below with X in red and Y in green.
 //   w=5;
 //   $fn=32;
 //   ang=45;
@@ -7975,7 +8047,7 @@ function _wolfrom_planetary_result(d,n,drive=0,mode=0) =
 //       stroke(130*[[0,0,0],[1,0,0]], endcap2="arrow2",color="red",width=w);
 //       stroke(130*[[0,0,0],[0,1,0]], endcap2="arrow2",color="green",width=w);
 //   }
-// Figure(3D,Med,NoAxes,VPR=[55.00,0.00,309.40]): With a crown gear child the Y+ axis (green) points toward the parent spur gear and the X+ axis (red) is on its right side as seen from above the crown gear.  
+// Figure(3D,Med,NoAxes,VPR=[55.00,0.00,309.40]): With a crown gear child the Y+ axis (green) points toward the parent spur gear and the X+ axis (red) is on its right side as seen from above the crown gear.
 //    w=3;  color_this("lightblue")
 //        spur_gear(teeth=9,mod=4)
 //           attach_gear(0,crown_pos=DOWN)
@@ -7988,7 +8060,7 @@ function _wolfrom_planetary_result(d,n,drive=0,mode=0) =
 //   For bevel gears, the child's Y+ is the projection of the parent's Z+ direction
 //   onto the plane of the bevel gear. With perpendicular shafts,
 //   its Y+ follows the parent's Z+.   The parent engagement is on Y-.
-// Figure(3D,Med,NoScales,VPR=[63.00,0.00,341.60],VPD=670.63,VPT=[85.59,73.22,48.73]): The bevel gear child has its Y+ axis (in green) defined by the projection of the parent Z+ onto the face of the child gear.   The Z+ axis points up towards the teeth, and the X+ axis is determined by the other two.  
+// Figure(3D,Med,NoScales,VPR=[63.00,0.00,341.60],VPD=670.63,VPT=[85.59,73.22,48.73]): The bevel gear child has its Y+ axis (in green) defined by the projection of the parent Z+ onto the face of the child gear.   The Z+ axis points up towards the teeth, and the X+ axis is determined by the other two.
 //     w=3;
 //     bevel_gear(mod=4,teeth=20,mate_teeth=31,face_width=6,shaft_angle=70)
 //       attach_gear(37) bevel_gear()    {
@@ -7997,13 +8069,13 @@ function _wolfrom_planetary_result(d,n,drive=0,mode=0) =
 //      }
 // Continues:
 //   For attaching a spur gear to a rack give `pos=`, which gives the position of the child
-//   on the rack, with zero at the rack center.  
+//   on the rack, with zero at the rack center.
 //   When the rack is the child the usual `angle` or `dir` parameters identify the engagement point
-//   on the parent.  By default the rack engages 
-//   as near as possible to its midpoint while forming a correct mesh. 
+//   on the parent.  By default the rack engages
+//   as near as possible to its midpoint while forming a correct mesh.
 //   Adding LEFT or RIGHT to the rack's anchor selects engagement near the specified end,
 //   and in this case, `rack_inset=` controls the number of teeth inward to shift
-//   from the very end.  
+//   from the very end.
 //   .
 //   The thickness of gears inherits but if you create gears with differing thickness they
 //   will align on their centers by default.  You can give `anchor=TOP` or `anchor=BOT` to
@@ -8020,36 +8092,36 @@ function _wolfrom_planetary_result(d,n,drive=0,mode=0) =
 //   the child is automatically rotated 90° to create the proper mesh.  The child
 //   cannot have any anchor but CENTER.  The engagement point is determined by `angle` or `dir=`.
 //   You can shift the child in a a cylindrical worm drive using the `shift=` parameter, which
-//   moves the child in the direction of the worm's shaft.  
+//   moves the child in the direction of the worm's shaft.
 //   .
 //   For worm face drive in either order inheritance propagates the necessary parameters.
-//   The engagement point on the parent is determined by `angle` or `dir=`.  
+//   The engagement point on the parent is determined by `angle` or `dir=`.
 //   You can use `shift=` to shift the child in the direction of the worm's shaft.
 //   A worm face gear can engage with the worm in four positions, given that the shaft offset is fixed. To flip the worm to the lower position change
-//   to `left_handed=true`.  To control sideways position of the worm use `worm_face_pos=LEFT` or `worm_face_pos=RIGHT` (the default).  
+//   to `left_handed=true`.  To control sideways position of the worm use `worm_face_pos=LEFT` or `worm_face_pos=RIGHT` (the default).
 //   .
 //   A crown gear parent uses `angle` to choose the spur gear location around its toothed ring.
 //   The spur gear is positioned with its top face pointed radially outward.  With a spur gear parent
 //   and a crown child, `crown_pos=DOWN` or `UP` selects whether the crown center extends
 //   down toward the spur gear's Z- axis or UP towards Z+.  Crown gears require mating spur
 //   gears with zero helical angle.  A spur gear child inherits its thickness from
-//   the crown face; a child crown inherits its face width from the spur gear's thickness.  
+//   the crown face; a child crown inherits its face width from the spur gear's thickness.
 //   The spur gear is centered on the face width of the crown gear by default.  You can
-//   give `shift=` to move the child gear radially outwoard relative to the parent gear.  
+//   give `shift=` to move the child gear radially outwoard relative to the parent gear.
 //   .
 //   Bevel gears inherit tooth counts, `shaft_angle`, `face_width`, `spiral`, and `cutter_radius`,
 //   and take opposite handedness and opposite profile shift. Backing, bore, and body thickness are not inherited.
 //   The `angle` parameter to `attach_gear()` selects the position where the gears mate;
 //   the `drive_angle` and `shaft_angle` parameters specify the angle between the shafts of
-//   the two bevel gears.  A bevel child accepts only the default "pitchbase" anchor. 
+//   the two bevel gears.  A bevel child accepts only the default "pitchbase" anchor.
 //   .
 //   Motion of the top level parent provided by {{gear_spin()}} (or for racks, {{gear_travel()}}) propagates
 //   through the entire gear chain automatically.  You can animate the entire assembly by simply
 //   changing the top level parameter.  Each gear and its regular attachments will move
 //   in accordance with the driven gear motion.  If a gear in the chain meets a previous gear, it is your
-//   responsibility to ensure that it meshes correctly.  
+//   responsibility to ensure that it meshes correctly.
 //   If you apply `gear_spin` to any child the spin applies on top of the above positioning,
-//   which will lead to an incorrect mesh if your spin is not an even multiple of a tooth angle. 
+//   which will lead to an incorrect mesh if your spin is not an even multiple of a tooth angle.
 //   .
 //   When you provide multiple angles or directions the `$idx` variable indexes them in the
 //   order you give them, and `$ang` also provides the angle, or for racks, `$pos` provides
@@ -8057,7 +8129,7 @@ function _wolfrom_planetary_result(d,n,drive=0,mode=0) =
 //   .
 //   Several variables starting with `$gear` are provided inside the child gear that you
 //   create using `attach_gear()`.  The `$gear_contact_dir` and `$gear_contact_angle`
-//   variables give the direction and angle to the nominal engagement point 
+//   variables give the direction and angle to the nominal engagement point
 //   to the parent in the current child reference frame (which will change as the child rotates).
 //   For external spur pairs it points toward the parent shaft.  For a pinion inside a parent ring
 //   it points outward toward the ring teeth.  Actual tooth contact moves as the gears turn, so
@@ -8070,8 +8142,8 @@ function _wolfrom_planetary_result(d,n,drive=0,mode=0) =
 //   For a travel input, `$gear_ratio` is (output angle)/(input distance) and
 //   `$gear_travel_ratio` is (output distance)/(input distance).  The angles are measured
 //   in degrees and the distances in model units.  A rack has zero angular gain and a rotating
-//   gear has zero travel distance.  When the direction reverses the ratio will be negative.  
-//   
+//   gear has zero travel distance.  When the direction reverses the ratio will be negative.
+//
 //   For placing gear shafts or shaft holes with automatically generated gears, you can use
 //   `$gear_chain_locs` and `$gear_chain_axes`.  The first one contains the locations of
 //   the gear centers in the gear chain, starting at the root gear and working up to the current gear.
@@ -8089,7 +8161,7 @@ function _wolfrom_planetary_result(d,n,drive=0,mode=0) =
 //   An ordinary coaxial gear child inherits the selected frame, but not the parent's local tooth offset.
 //   For a compound planet, use its zero-drive installation phase; keep animation in the driving module rather than in this phase.
 //   The `$gear_rotation` parameter reports the driven rotation of the current gear around its shaft.
-//   The `$gear_angle_offset` parameter reports the tooth-alignment offset  
+//   The `$gear_angle_offset` parameter reports the tooth-alignment offset
 //   plus any user specified local `gear_spin=` passed to the gear as a parameter.
 //   Within the rotating child frame, this is
 //   the extra angle needed to align a feature with the constructor's reference tooth geometry.
@@ -8101,7 +8173,7 @@ function _wolfrom_planetary_result(d,n,drive=0,mode=0) =
 //   angle = Placement angle in degrees, or a list of angles. Default: 0 for a non-rack parent when `dir` is omitted.
 //   ---
 //   phase = Zero-drive angular orientation, in degrees, of the attached rotary gear's ordinary-child frame in the stationary assembly reference.  Scalar or one value per placement. Does not rotate the teeth or affect meshing. Default: preserve the existing child frame.
-//   dir = One 2D/3D direction vector, or a list of direction vectors, in the parent's stationary XY plane. Magnitude is ignored.   
+//   dir = One 2D/3D direction vector, or a list of direction vectors, in the parent's stationary XY plane. Magnitude is ignored.
 //   pos = Child gear mounting position along a parent rack's X axis (scalar or list). Default: 0
 //   shift = Signed distance to shift child gear or worm along the parent shaft for parallel 3D spur and ring gear pairs, along the pinion shaft for a 3D rack and pinion pair or for cylindrical worms or worm face gears. Default: 0
 //   rack_inset = Nonnegative integer pitch count added inward from the most extreme mesh-compatible position at a child rack placed with LEFT or RIGHT. Default: 1
@@ -8118,7 +8190,7 @@ function _wolfrom_planetary_result(d,n,drive=0,mode=0) =
 //   `$gear_ratio` is set inside the child gear to the signed angular gain: (output degrees)/(input degrees) for rotational input, or (output degrees)/(input travel) for travel input in model units.
 //   `$gear_travel` is set inside the child rack to the displacement in model units of the rack resulting from {{gear_spin()}} or {{gear_travel()}} applied to the gear chain root.
 //   `$gear_travel_offset` is set inside the child rack to the local `gear_travel`, in model units.
-//   `$gear_travel_ratio` is set inside the child rack to signed linear gain: (out travel)/(input rotation) for rotational input, or (output travel)/(input travel) for travel input. 
+//   `$gear_travel_ratio` is set inside the child rack to signed linear gain: (out travel)/(input rotation) for rotational input, or (output travel)/(input travel) for travel input.
 //   `$gear_input` is set inside the child gear to "rotation" (degrees), "travel" (model units), or undef for an undriven chain.
 //   `$gear_contact_dir` is set inside the child gear to the nominal engagement direction with the parent in the current child frame.
 //   `$gear_contact_angle` is set inside the child gear to the corresponding engagement angle in degrees in the current child frame.
@@ -8152,7 +8224,7 @@ function _wolfrom_planetary_result(d,n,drive=0,mode=0) =
 // Example(3D,NoScales): A crown child extending toward the spur's positive shaft end.
 //   gear_spin(360*$t)
 //   spur_gear(mod=2,teeth=20,thickness=6)
-//       recolor("lightblue")   
+//       recolor("lightblue")
 //       attach_gear(90,crown_pos=UP) crown_gear(teeth=40);
 // Example(3D,NoScales): Place a helical child 4 units below the top of its parent
 //   $fn=64;
@@ -8197,13 +8269,13 @@ function _wolfrom_planetary_result(d,n,drive=0,mode=0) =
 //                                            helical=20,profile_shift=0,backlash=.1,slices=20)
 //                       attach_gear(-25,shift=3)
 //                           recolor("gold") spur_gear(teeth=36,helical=-20,profile_shift=0,backlash=.1,slices=24);
-// Example(3D,NoAxes,Med,VPR=[90.00,0.00,0.00],VPD=1150,VPT=[-15.51,37.07,1.21]): The left hand image shows a worm face gear attached with `worm_face_pos=LEFT` and the right hand image shows `worm_face_pos=RIGHT` (the default). 
-//   xcopies(n=2,spacing=330)   
+// Example(3D,NoAxes,Med,VPR=[90.00,0.00,0.00],VPD=1150,VPT=[-15.51,37.07,1.21]): The left hand image shows a worm face gear attached with `worm_face_pos=LEFT` and the right hand image shows `worm_face_pos=RIGHT` (the default).
+//   xcopies(n=2,spacing=330)
 //      worm(mod=3,worm_diam=45,worm_length=85)
 //          attach_gear(dir=BACK,worm_face_pos=$idx ? LEFT:RIGHT) recolor("lightblue")
 //              worm_face_gear(teeth=47,shaft_offset=58);
 // Example(3D,Med,Anim,FrameMS=90,Frames=36,NoScales,VPR=[72.10,0.00,25.20],VPD=237.09,VPT=[-2.30,6.00,14.92]): A skew rack starts near the LEFT end.
-//   gear_spin(-30*(1-cos(360*$t))) 
+//   gear_spin(-30*(1-cos(360*$t)))
 //       spur_gear(mod=2,teeth=24,thickness=10,helical=17.5,backlash=.15,slices=32)
 //           attach_gear(90,rack_inset=2)
 //               recolor("lightblue") rack(teeth=12,thickness=10,helical=22.5,anchor=LEFT,backlash=.15);
@@ -8226,7 +8298,7 @@ function _wolfrom_planetary_result(d,n,drive=0,mode=0) =
 //                   color("red") right(5) circle(d=2.5,$fn=16);
 //               }
 //       }
-// Example(3D,Med,NoAxes,VPT=[0.128673,0.24149,0.651451],VPR=[38.5,0,21],VPD=222.648): Planetary gear with fixed carrier, built from ring inward.  Helical angle is handled automatically.  
+// Example(3D,Med,NoAxes,VPT=[0.128673,0.24149,0.651451],VPR=[38.5,0,21],VPD=222.648): Planetary gear with fixed carrier, built from ring inward.  Helical angle is handled automatically.
 //   mod=1;
 //   helical=25;
 //   spin = 10;
@@ -8245,7 +8317,7 @@ function _wolfrom_planetary_result(d,n,drive=0,mode=0) =
 //   zrot(-spin) gear_spin(spin)
 //   spur_gear2d(mod=1, teeth=gear_data[0][1], profile_shift=gear_data[0][2])   //sun
 //     attach_gear(gear_data[2][5])
-//       color_this("green")  
+//       color_this("green")
 //       spur_gear2d(teeth=gear_data[2][1],profile_shift=gear_data[2][2])
 //         if($idx==0)
 //           attach_gear(180)ring_gear2d(teeth=gear_data[1][1], profile_shift=gear_data[1][2],backing=2);
@@ -8256,7 +8328,7 @@ function _wolfrom_planetary_result(d,n,drive=0,mode=0) =
 //   zrot(-spin) gear_spin(spin)
 //   ring_gear2d(mod=mod, teeth=gear_data[1][1], profile_shift=gear_data[1][2], backing=2)
 //     attach_gear(gear_data[2][5])
-//       color_this("purple")  
+//       color_this("purple")
 //       spur_gear2d(teeth=gear_data[2][1], profile_shift=gear_data[2][2])
 //         if ($idx==0)
 //           attach_gear(180)
@@ -8286,7 +8358,7 @@ function _wolfrom_planetary_result(d,n,drive=0,mode=0) =
 //                        cyl(r=cam_radius,h=4){
 //                          align(TOP,RIGHT,inset=2)
 //                        recolor("crimson") cyl(d=2.5,h=2);
-//                      }    
+//                      }
 //                // Move the guide in Y as the eccentric cam turns, but NEVER rotate
 //                // the stationary guide rails with the cartridge. Because these
 //                // parts are here, the gear's attachment determines their X center.
@@ -8303,7 +8375,7 @@ function _wolfrom_planetary_result(d,n,drive=0,mode=0) =
 //                }
 //            }
 //        }
- 
+
 module attach_gear(angle, _named, dir, pos, rack_inset, crown_pos, shift, worm_face_pos, phase) {
     assert(is_undef(_named), "\nToo many positional arguments (only 1 is accepted)");
     assert(!is_undef($_gear_parent_spec), "\nattach_gear() needs a parent gear module");
@@ -8893,7 +8965,7 @@ module _gear_publish(S,pose) {
 //   motion for that first gear. For example, the central gear can stay fixed while its carrier follows the input.
 //   Ordinary geometry directly beneath this module is not rotated; it is a motion source, not a replacement for zrot().
 //   The root's `anchor`, `spin`, and `orient` place its reference frame normally.  Adding another `gear_spin()` or a {{gear_travel()}} into
-//   the gear chain is not permitted. 
+//   the gear chain is not permitted.
 // Arguments:
 //   angle = Angle to rotate the gear
 // Side Effects:
@@ -8959,16 +9031,16 @@ module _gear_drive(kind,value) {
 //   Builds a rotating gear support either as a rotational gain from the parent gear or using a precalculated gear motion from {{gear_motion()}}.
 //   When you give a ratio value the carrier rotation is the parent rotation divided by the specified value.
 //   A positional motion record from {{gear_motion()}} follows another shaft; a positional 0 holds the carrier stationary.  This is useful for planetary gear assemblies or other
-//   assemblies where a gear rotates around another gear instead of rotating on a fixed shaft.  
+//   assemblies where a gear rotates around another gear instead of rotating on a fixed shaft.
 //   .
 //   The carrier's `gearspin=0` X+ and Y+ axes are aligned with the parent's starting reference frame, so attached gears use those axes for placement.
-//   Non-gear objects inside the frame move with the carrier.  Use {{gear_exit_carrier()}} at a central output to leave the carrier and resume a fixed-axis gear train.  
+//   Non-gear objects inside the frame move with the carrier.  Use {{gear_exit_carrier()}} at a central output to leave the carrier and resume a fixed-axis gear train.
 //   .
 //   The supported parent is a spur or ring. Automatic mates within the moving branch must have parallel axes, and
 //   gear stacking must be coaxial.
-//   Place this module directly under its gear.  
+//   Place this module directly under its gear.
 //   Nested moving carrier frames, racks in the planetary branch, bevel/crossed-axis planets, and an independently
-//   driven carrier with a separate root input are not supported. 
+//   driven carrier with a separate root input are not supported.
 // Arguments:
 //   ratio/motion = If a ration, (parent rotation)/(carrier rotation).  If zero then fixed motion.  Or give a motion from {{gear_motion()}}.
 // Side Effects:
@@ -8978,7 +9050,7 @@ module _gear_drive(kind,value) {
 //   `$gear_input` retains the original chain input kind.
 //   `$gear_contact_dir` and `$gear_contact_angle` are re-expressed in the carrier frame.
 //   `$gear_chain_locs` and `$gear_chain_axes` are re-expressed in the carrier frame; no gear is added to their histories.
-// Example(3D,Med,NoAxes,Anim,Frames=72,FrameMS=75,VPR=[22.00,0.00,0.50],VPD=454.07,VPT=[0,-7.09,20.36]): A moving arm traces an ellipse.  
+// Example(3D,Med,NoAxes,Anim,Frames=72,FrameMS=75,VPR=[22.00,0.00,0.50],VPD=454.07,VPT=[0,-7.09,20.36]): A moving arm traces an ellipse.
 //   $fn=48;  $gear_steps=8;
 //   pen_radius=20; mod=6;
 //   spacing=gear_dist(mod=mod,teeth1=12,teeth2=6);
@@ -9011,7 +9083,7 @@ module _gear_drive(kind,value) {
 //   pin_r=outer_radius(mod=planet_mod,teeth=ring_teeth,internal=true)+1;
 //   sun_color = "#D95C5C";ring_color = "#70B85A";drive_color = "#48C8E8";planet_color = "#9B70C0";
 //   gear_spin(60*$t) recolor(drive_color)
-//     spur_gear(mod=1,teeth=drive_teeth,thickness=4) {   // Drive gear 
+//     spur_gear(mod=1,teeth=drive_teeth,thickness=4) {   // Drive gear
 //       align(TOP) cyl(d=4,h=25);
 //       let(carrier_motion=gear_motion())
 //       attach_gear(0)
@@ -9032,7 +9104,7 @@ module _gear_drive(kind,value) {
 //                 ring_gear(mod=planet_mod,teeth=ring_teeth,backing=2)
 //                   gear_carrier_frame(carrier_motion) {
 //                     // Create carrier frame arms
-//                     recolor(drive_color) { 
+//                     recolor(drive_color) {
 //                       down(6) cyl(d=8,h=2);
 //                       down(3)
 //                         zrot_copies(planet_angles)
@@ -9101,10 +9173,10 @@ module gear_carrier_frame(ratio, _named, motion) {
 // Usage:
 //   OUTPUT_GEAR gear_exit_carrier() CHILDREN;
 // Description:
-//   Continues a central carrier-branch output as a fixed-axis shaft, retaining its rotation.  
+//   Continues a central carrier-branch output as a fixed-axis shaft, retaining its rotation.
 //   Its ordinary children turn with the shaft, and subsequent {{attach_gear()}} placements use
-//   the stationary center as mounting reference.  
-//   Call it directly beneath the central output gear. 
+//   the stationary center as mounting reference.
+//   Call it directly beneath the central output gear.
 // Side Effects:
 //   Leaves the current carrier context while retaining shaft motion, gain, tooth alignment, and spatial histories.
 module gear_exit_carrier(_extra) {
@@ -9118,7 +9190,7 @@ module gear_exit_carrier(_extra) {
     let(k=len($_gear_carrier)>2?$_gear_carrier[2]:undef)
     assert(is_int(k) && k>=0 && k<len($gear_chain_locs), "\nThe carrier-axis history is unavailable")
     let(v=$gear_chain_locs[k], scale=max(1,max([for(j=[k:len($gear_chain_locs)-1])
-            let(d=$gear_chain_locs[j]-v) norm([d.x,d.y])]))) 
+            let(d=$gear_chain_locs[j]-v) norm([d.x,d.y])])))
     assert(norm([v.x,v.y])<=1e-9*scale,
            "\nThe output shaft must coincide with the carrier's central axis; an orbiting shaft cannot be made stationary")
     let($_gear_carrier=undef,$_gear_carrier_parent=undef,
@@ -9136,18 +9208,18 @@ module gear_exit_carrier(_extra) {
 //   gear_spin(angle) gear_shaft([motion]) FIRST_GEAR();
 // Description:
 //   Starts a separate coaxial shaft for the following gear. By default, the new shaft stays stationary even when the enclosing gear turns.
-//   To make it follow another shaft, give a previous gear rotation from {{gear_motion()}}.  
+//   To make it follow another shaft, give a previous gear rotation from {{gear_motion()}}.
 //   The selected motion replaces rather than adds to inherited motion.
 //   The new shaft has zero initial tooth phase and its gear begins a new tree.
-//   Supply the new gear's tooth size explicitly. 
+//   Supply the new gear's tooth size explicitly.
 //   Construct the new gear directly beneath this module. From a carrier branch, first use {{gear_exit_carrier()}}.
-//   The new coaxial spur/ring shaft inherits the original drive input and mounting frame. 
+//   The new coaxial spur/ring shaft inherits the original drive input and mounting frame.
 // Arguments:
 //   motion = Motion returned by {{gear_motion()}}, or 0 for a stationary shaft. Default: 0
 // Side Effects:
 //   Starts a separate shaft context without changing the original drive identity or gain units.
 //   Resets inherited tooth dimensions, initial phase, and spatial histories for the next gear.
-// Example(3D,Big,NoAxes,VPR=[31.50,0.00,0.00],VPD=125,VPT=[0,-18.13,30.70],Anim,Frames=72,FrameMS=50): Without `gear_shaft()` (left) both gears turn together as a stacked unit. With `gear_shaft()` (right) the upper gear stays fixed while the lower gear turns.  
+// Example(3D,Big,NoAxes,VPR=[31.50,0.00,0.00],VPD=125,VPT=[0,-18.13,30.70],Anim,Frames=72,FrameMS=50): Without `gear_shaft()` (left) both gears turn together as a stacked unit. With `gear_shaft()` (right) the upper gear stays fixed while the lower gear turns.
 //   $fn=48; $gear_steps=12; $backlash=0.1;
 //   xdistribute(32) {
 //       gear_spin(360*$t)
@@ -9234,7 +9306,7 @@ module gear_shaft(motion=0, _named) {
 // Description:
 //    Returns the current shaft's rotation so another shaft or carrier can follow it.
 //    Before the first gear inside {{gear_spin()}}, it returns that input rotation.   Use the returned data object as input to  {{gear_shaft()}} or {{gear_carrier_frame()}}.
-//    Capture it with let() inside the source gear's scope, as subsequent scopes will change the motion.  
+//    Capture it with let() inside the source gear's scope, as subsequent scopes will change the motion.
 function gear_motion(_extra) =
     assert(is_undef(_extra), "\nToo many positional arguments (only 0 are accepted)")
     assert(is_undef($_gear_shaft_motion), "\nPlace a gear after gear_shaft() before capturing its motion")
@@ -9309,7 +9381,7 @@ function _gear_shaft_root_pose(S,phase,anchor,spin,orient,travel) =
 //   Get tooth size expressed as "circular pitch", or the distance between teeth centers around the pitch circle.
 //   For example, an 11 tooth gear with a pitch circumference of 110 mm has a circular pitch of 110 mm /11, or 10 mm / tooth.
 //   Note that this calculation is does not depend on units for circ_pitch or mod, but the `diam_pitch` argument is based
-//   on inches and returns its value in millimeters.  
+//   on inches and returns its value in millimeters.
 // Arguments:
 //   ---
 //   mod = The module of the gear (pitch diameter / teeth)
@@ -9402,7 +9474,7 @@ function diametral_pitch(
 //   diameter of a straight-tooth gear divided by its tooth count. For example, a straight-tooth gear with a pitch
 //   diameter of 40 mm and 20 teeth has a module of 2 mm. For `circ_pitch` and `mod` this
 //   calculation preserves the model's length unit. Diametral pitch is based on inches, so
-//   the module is returned in millimeters.  
+//   the module is returned in millimeters.
 // Arguments:
 //   ---
 //   mod = The module of the gear (pitch diameter / teeth)
@@ -9435,7 +9507,7 @@ function module_value(
 /// Description:
 ///   The height of the top of a gear tooth above the pitch radius circle.
 /// Arguments:
-///   profile_shift = Profile shift factor x.  Default: 0 
+///   profile_shift = Profile shift factor x.  Default: 0
 ///   ---
 ///   mod = Normal module: normal circular pitch divided by PI.
 ///   diam_pitch = The diametral pitch, or number of teeth per inch of pitch diameter.  The diametral pitch is a completely different thing than the pitch diameter.
@@ -9632,7 +9704,7 @@ function outer_radius(
 //   when large pressure-angle teeth are clipped, it is more difficult to determine this radius.  This function calculates the actual
 //   root radius so that you can, for example, place a partial tooth gear onto a matching circle.   The `backlash` parameter may seem
 //   unnecessary, but when large pressure angle teeth are clipped, the value of backlash changes the clipping radius.  For regular
-//   gear teeth, `backlash` has no effect on the radius.    
+//   gear teeth, `backlash` has no effect on the radius.
 // Arguments:
 //   teeth = The number of teeth on the gear.
 //   helical = The helical angle (from vertical) of the teeth on the gear.  Default: 0
@@ -9643,9 +9715,9 @@ function outer_radius(
 //   profile_shift = Profile shift factor x.  Default: "auto"
 //   pressure_angle = Pressure angle.  Default: 20
 //   clearance = If given, sets the clearance between meshing teeth.  Default: module/4
-//   backlash = Tooth-thinning backlash of the gear whose root is measured; use the same value as in the gear constructor. Default: $backlash 
+//   backlash = Tooth-thinning backlash of the gear whose root is measured; use the same value as in the gear constructor. Default: $backlash
 //   internal = Measure an internal gear when true. Default: false.
-// Example(2D,NoAxes): A partial gear with its circle added to complete it.  
+// Example(2D,NoAxes): A partial gear with its circle added to complete it.
 //   teeth=5;
 //   mod=5;
 //   rr = root_radius(mod=mod, teeth=teeth);
@@ -9668,13 +9740,13 @@ function root_radius(
       miny = norm(tooth[0])
   )
   miny;
-      
+
 /// Function: _root_radius_basic()
 /// Usage: As a Function
 ///   value = _root_radius_basic(mod=|circ_pitch=|diam_pitch=, teeth, [clearance=], [internal=], [helical=], [profile_shift=]);
 /// Topics: Gears
 /// Description:
-///   Calculates the root radius for the gear, at the base of the dedendum.  Does not apply auto profile shifting. 
+///   Calculates the root radius for the gear, at the base of the dedendum.  Does not apply auto profile shifting.
 /// Arguments:
 ///   teeth = The number of teeth on the gear.
 ///   ---
@@ -9750,12 +9822,12 @@ function _base_radius(
 //   value = bevel_pitch_angle(teeth, mate_teeth, [drive_angle|shaft_angle=]);
 // Description:
 //   Returns the pitch cone angle for a bevel gear with a given number of teeth, designed
-//   for a mate with a possibly different tooth count, and with the specified shaft angle between the gears.  
+//   for a mate with a possibly different tooth count, and with the specified shaft angle between the gears.
 // Arguments:
 //   teeth = Number of teeth that this gear has.
 //   mate_teeth = Number of teeth that the matching gear has.
 //   drive_angle/shaft_angle = Angle between the shafts.  Default: 90.
-// Example:  
+// Example:
 //   ang = bevel_pitch_angle(teeth=18, mate_teeth=30);
 // Example(3D,Med,NoAxes,VPR=[0.00,0.00,0.00],VPD=60.27,VPT=[0.06,-9.80,-6.88]):
 //   t1 = 13; t2 = 19; pitch=5;
@@ -9786,16 +9858,16 @@ function bevel_pitch_angle(
 //   value = gear_dist(mod=|circ_pitch=|diam_pitch=, teeth1, teeth2, [helical], [profile_shift1], [profile_shift2], [internal1=], [internal2=], [pressure_angle=], [backlash=]);
 // Description:
 //   Calculate the distance between the centers of two spur gears or helical gears with parallel axes,
-//   taking into account profile shifting and helical angle.  You can give the helical angle as either positive or negative.  
+//   taking into account profile shifting and helical angle.  You can give the helical angle as either positive or negative.
 //   If you set one of the tooth counts to zero then that gear is treated as a rack and the distance returned is the
 //   distance between the rack's pitch line and the gear's center.  If you set internal1 or internal2 to true then the
-//   specified gear is a ring gear;  the returned distance is still the distance between the centers of the gears.  
+//   specified gear is a ring gear;  the returned distance is still the distance between the centers of the gears.
 //   For a regular gear and ring gear to be compatible the ring gear must have more teeth and at least as much profile shift
 //   as the regular gear.  Ring gear profile shifts default to zero.  Spur gears have automatic profile shifting that may
-//   give a nonzero value by default.  
+//   give a nonzero value by default.
 //   .
 //   The backlash parameter computes the distance offset that produces a total backlash of `2*backlash` in the
-//   two gear mesh system.  This is equivalent to giving the same backlash argument to both gears.  
+//   two gear mesh system.  This is equivalent to giving the same backlash argument to both gears.
 // Arguments:
 //   teeth1 = Total number of teeth in the first gear.  If given 0, we assume this is a rack or worm.
 //   teeth2 = Total number of teeth in the second gear.  If given 0, we assume this is a rack or worm.
@@ -9835,7 +9907,7 @@ function bevel_pitch_angle(
 //   d = gear_dist(mod=mod, teeth1=teeth, teeth2=0);
 //   rack2d(mod=mod, teeth=5, bottom=9);
 //   back(d) spur_gear2d(mod=mod, teeth=teeth, gear_spin=180/teeth);
-// Example(3D,Med,NoAxes,VPT=[-0.0608489,1.3772,-3.68839],VPR=[63.4,0,29.7],VPD=113.336): Profile shifted helical gear and rack 
+// Example(3D,Med,NoAxes,VPT=[-0.0608489,1.3772,-3.68839],VPR=[63.4,0,29.7],VPD=113.336): Profile shifted helical gear and rack
 //   mod=3; teeth=8; helical=29;
 //   d = gear_dist(mod=mod, teeth1=teeth, teeth2=0, helical=helical);
 //   rack(mod=mod, teeth=5, helical=helical, orient=FWD);
@@ -9936,7 +10008,7 @@ function _working_pressure_angle(teeth1,profile_shift1, teeth2, profile_shift2, 
 
 
 // Function: gear_dist_skew()
-// Synopsis: Returns the distance between two helical gear centers with skew axes.  
+// Synopsis: Returns the distance between two helical gear centers with skew axes.
 // Topics: Gears, Parts
 // See Also: gear_dist(), worm(), worm_gear(), globoid_worm_gear(), pitch_radius(), outer_radius()
 // Usage: As a Function
@@ -9950,7 +10022,7 @@ function _working_pressure_angle(teeth1,profile_shift1, teeth2, profile_shift2, 
 // Arguments:
 //   teeth1 = Total number of teeth in the first gear.  If given 0, we assume this is a rack or worm.
 //   teeth2 = Total number of teeth in the second gear.  If given 0, we assume this is a rack or worm.
-//   helical1 = The helical angle (from vertical) of the teeth on the first gear. 
+//   helical1 = The helical angle (from vertical) of the teeth on the first gear.
 //   helical2 = The helical angle (from vertical) of the teeth on the second gear.
 //   profile_shift1 = Profile shift factor x for the first gear.  Default: "auto"
 //   profile_shift2 = Profile shift factor x for the second gear.  Default: "auto"
@@ -9988,7 +10060,7 @@ function gear_dist_skew(
   )
   mod*(teeth1/2/cos(helical1)+teeth2/2/cos(helical2)+dist_adj)
       // This expression is a guess based on finding the cross section where pressure angles match so that there is a single
-      // pressure angle to reference the movement by. 
+      // pressure angle to reference the movement by.
       + spacing_backlash;
 function _working_normal_pressure_angle_skew(teeth1,profile_shift1,helical1, teeth2, profile_shift2, helical2, pressure_angle) =
     profile_shift1+profile_shift2==0 ? pressure_angle :
@@ -10011,21 +10083,21 @@ function _gear_skew_inputs(teeth1,teeth2,helical1,helical2,pressure_angle) =
 // Function: gear_skew_angle()
 // Usage: As a Function
 //   value = gear_skew_angle(teeth1, teeth2, helical1, helical2, [profile_shift1], [profile_shift2], [pressure_angle=]);
-// Synopsis: Returns corrected skew angle between two profile shifted helical gears.  
+// Synopsis: Returns corrected skew angle between two profile shifted helical gears.
 // Description:
 //   Compute the corrected skew angle between the axes of two profile shifted helical gears.  When profile shifting is zero, or when one of
 //   the gears is a rack, this angle is simply the sum of the helical angles of the two gears.  But with profile shifted gears, a small
-//   correction to the skew angle is needed for proper meshing.  
+//   correction to the skew angle is needed for proper meshing.
 // Arguments:
 //   teeth1 = Total number of teeth in the first gear.  If given 0, we assume this is a rack or worm.
 //   teeth2 = Total number of teeth in the second gear.  If given 0, we assume this is a rack or worm.
-//   helical1 = The helical angle (from vertical) of the teeth on the first gear. 
+//   helical1 = The helical angle (from vertical) of the teeth on the first gear.
 //   helical2 = The helical angle (from vertical) of the teeth on the second gear.
 //   profile_shift1 = Profile shift factor x for the first gear.  Default: "auto"
 //   profile_shift2 = Profile shift factor x for the second gear.  Default: "auto"
 //   ---
 //   pressure_angle = Normal pressure angle in degrees. Default: 20.
-// Example(3D,Med,NoAxes,VPT=[-2.62091,2.01048,-1.31405],VPR=[55,0,25],VPD=74.4017): These gears are auto profile shifted and as a result, do not mesh at the sum of their helical angles, but at 2.5° more.  
+// Example(3D,Med,NoAxes,VPT=[-2.62091,2.01048,-1.31405],VPR=[55,0,25],VPD=74.4017): These gears are auto profile shifted and as a result, do not mesh at the sum of their helical angles, but at 2.5° more.
 //   circ_pitch=5; teeth1=12; teeth2=7; ha1=25; ha2=30; thick=10;
 //   d = gear_dist_skew(circ_pitch=circ_pitch, teeth1=teeth1, teeth2=teeth2, helical1=ha1, helical2=ha2);
 //   ang = gear_skew_angle(teeth1=teeth1, teeth2=teeth2, helical1=ha1, helical2=ha2);  // Returns 57.7
@@ -10067,11 +10139,11 @@ function gear_skew_angle(
 //   If the requested separation is too small, returns NaN.  The profile shift returned may also be impractically
 //   large or small and does not necessarily lead to a valid gear configuration.  You will need to split the profile shift
 //   between the two gears.  Note that for helical gears, much more adjustment is available by modifying the helical angle.
-//   . 
+//   .
 //   For a ring gear you can specify internal teeth.  The computed profile shift must equal the **difference** of the ring gear
 //   profile shift and its mated spur gear profile shift.  You can only increase the spacing using profile shifting, because
 //   decreasing spacing would require that the profile shift of the ring gear is smaller than that of the spur gear, and
-//   that is not a valid configuration.  
+//   that is not a valid configuration.
 // Arguments:
 //   desired = desired gear center separation
 //   teeth1 = number of teeth on first gear
@@ -10084,7 +10156,7 @@ function gear_skew_angle(
 //   internal1 = first gear is a ring gear with internal teeth.  Default: false
 //   internal2 = second gear is a ring gear with internal teeth.  Default: false
 //   pressure_angle = normal pressure angle of gear teeth.  Default: 20
-// Example(2D,Med,NoAxes,VPT=[37.0558,0.626722,9.78411],VPR=[0,0,0],VPD=496): For a pair of module 4 gears with 19, and 37 teeth, the separation without profile shifting is 112.  Suppose we want it instead to be 115.  A positive profile shift, split evenly between the gears, achieves the goal, as shown by the red rectangle, with width 115.  
+// Example(2D,Med,NoAxes,VPT=[37.0558,0.626722,9.78411],VPR=[0,0,0],VPD=496): For a pair of module 4 gears with 19, and 37 teeth, the separation without profile shifting is 112.  Suppose we want it instead to be 115.  A positive profile shift, split evenly between the gears, achieves the goal, as shown by the red rectangle, with width 115.
 //   teeth1=37;
 //   teeth2=19;
 //   mod=4;
@@ -10098,7 +10170,7 @@ function gear_skew_angle(
 //   right(d)
 //     spur_gear2d(mod=mod,teeth=teeth2,profile_shift=ps2,shorten=shorten,gear_spin=-90,shaft_diam=5);
 //   stroke([rect([desired,40], anchor=LEFT)],color="red");
-// Example(2D,Med,NoAxes,VPT=[37.0558,0.626722,9.78411],VPR=[0,0,0],VPD=496): For the same pair of module 4 gears with 19, and 37 teeth, suppose we want a closer spacing of 110 instead of 112.  A negative profile shift does the job, as shown by the red rectangle with width 110.  More of the negative shift is assigned to the large gear, to avoid undercutting the smaller gear.  
+// Example(2D,Med,NoAxes,VPT=[37.0558,0.626722,9.78411],VPR=[0,0,0],VPD=496): For the same pair of module 4 gears with 19, and 37 teeth, suppose we want a closer spacing of 110 instead of 112.  A negative profile shift does the job, as shown by the red rectangle with width 110.  More of the negative shift is assigned to the large gear, to avoid undercutting the smaller gear.
 //   teeth1=37;
 //   teeth2=19;
 //   mod=4;
@@ -10112,11 +10184,11 @@ function gear_skew_angle(
 //   right(d)
 //     spur_gear2d(mod=mod,teeth=teeth2,profile_shift=ps2,shorten=shorten,gear_spin=-90,shaft_diam=5);
 //   stroke([rect([desired,40], anchor=LEFT)],color="red");
-// Example(2D,Med,NoScales,VPR=[0.00,0.00,0.00],VPD=245,VPT=[0.16,24.60,28.81]): The natural center distance between these gears is 32.  Using profile shifting we increase this to 34. With a ring gear and spur gear the **difference** in profile shifts must equal the computed value.  The only way to divide the profile shift is hence to place negative shift onto the spur gear, which is only acceptable for large tooth count spur gears.  It is not possible to use profile shifting to decrease the distance, because that would requires the ring gear profile shift to be less than the spur gear profile shift.  
+// Example(2D,Med,NoScales,VPR=[0.00,0.00,0.00],VPD=245,VPT=[0.16,24.60,28.81]): The natural center distance between these gears is 32.  Using profile shifting we increase this to 34. With a ring gear and spur gear the **difference** in profile shifts must equal the computed value.  The only way to divide the profile shift is hence to place negative shift onto the spur gear, which is only acceptable for large tooth count spur gears.  It is not possible to use profile shifting to decrease the distance, because that would requires the ring gear profile shift to be less than the spur gear profile shift.
 //   teeth_ring = 57;
 //   teeth_spur = 25;
 //   mod = 2;
-//   desired = 34;     
+//   desired = 34;
 //   ps = get_profile_shift(desired=desired, teeth1=teeth_ring, internal1=true,  // Returns 1.2
 //                                   teeth2=teeth_spur, mod=mod);
 //   ps_spur = -0.4;       // The biggest negative profile shift that looks reasonable
@@ -10169,7 +10241,7 @@ function get_profile_shift(
 //   .
 //   The `get_min` argument returns the minimum profile shift needed to avoid undercutting for the specified
 //   number of teeth.  This will be a negative value for gears with a large number of teeth; such gears can
-//   be given a negative profile shift without undercutting.  
+//   be given a negative profile shift without undercutting.
 // Arguments:
 //   teeth = Total number of teeth in the gear.
 //   pressure_angle = Normal pressure angle in degrees. Default: 20.
@@ -10225,7 +10297,7 @@ function auto_profile_shift(
 //     spur_gear2d(mod=mod,teeth=teeth1,profile_shift=ps1,gear_spin=-90);
 //   right(d)
 //     spur_gear2d(mod=mod,teeth=teeth2,profile_shift=ps2,gear_spin=-90);
-// Example(2D,Med,VPT=[53.9088,1.83058,26.0319],VPR=[0,0,0],VPD=140,NoAxes): Applying the correct shortening factor restores the clearance to its normal value.  
+// Example(2D,Med,VPT=[53.9088,1.83058,26.0319],VPR=[0,0,0],VPD=140,NoAxes): Applying the correct shortening factor restores the clearance to its normal value.
 //   teeth1=25;
 //   teeth2=19;
 //   mod=4;
@@ -10268,7 +10340,7 @@ function gear_shorten(
 // Arguments:
 //   teeth1 = Total number of teeth in the first gear.  If given 0, we assume this is a rack or worm.
 //   teeth2 = Total number of teeth in the second gear.  If given 0, we assume this is a rack or worm.
-//   helical1 = The helical angle (from vertical) of the teeth on the first gear. 
+//   helical1 = The helical angle (from vertical) of the teeth on the first gear.
 //   helical2 = The helical angle (from vertical) of the teeth on the second gear.
 //   profile_shift1 = Profile shift factor x for the first gear.  Default: "auto"
 //   profile_shift2 = Profile shift factor x for the second gear.  Default: "auto"
@@ -10370,7 +10442,7 @@ module _show_gear_tooth_profile(
 //   profile shift must agree with the worm gear's setting.  Positive backlash
 //   moves the gears apart, targeting a total pitch-circle backlash of `2*backlash`.
 //   .
-//   Specify tooth size using `mod`, `circ_pitch`, or `diam_pitch` or inherit it.  
+//   Specify tooth size using `mod`, `circ_pitch`, or `diam_pitch` or inherit it.
 //   Positive `backlash` creates play by moving the axes farther apart. Use this or
 //   tooth thinning, not both, to get the requested space.  For a double-enveloping
 //   pair, use {{globoid_worm_dist()}} instead.
@@ -10381,7 +10453,7 @@ module _show_gear_tooth_profile(
 //   mod = Normal module.
 //   diam_pitch = Normal diametral pitch, teeth per inch.
 //   circ_pitch = Normal circular pitch.
-//   worm_root_diam = Gives the worm root diameter, e.g. to ensure adequate space for a shaft.  An alternative to worm_diam or d. 
+//   worm_root_diam = Gives the worm root diameter, e.g. to ensure adequate space for a shaft.  An alternative to worm_diam or d.
 //   worm_starts/starts = Number of worm starts. Inherits when available. Default: 1
 //   profile_shift = Worm-gear profile-shift coefficient. Profile shift is not inherited. Default: "auto"
 //   pressure_angle = Normal pressure angle in degrees. Inherits from the parent when omitted.  Default: 20
@@ -10427,7 +10499,7 @@ function _wormgear_spacing(ref,backlash) =
 //   mod = Normal module.
 //   diam_pitch = Normal diametral pitch, teeth per inch.
 //   circ_pitch = Normal circular pitch.
-//   worm_root_diam = Gives the worm root diameter, e.g. to ensure adequate space for a shaft.  An alternative to worm_diam or d. 
+//   worm_root_diam = Gives the worm root diameter, e.g. to ensure adequate space for a shaft.  An alternative to worm_diam or d.
 //   worm_starts/starts = Number of starts. Inherits when available. Default: 1
 //   clearance = Root-depth allowance used when worm_root_diam is supplied. Default: inherited from the matching worm family, otherwise module/4.
 function globoid_worm_dist(teeth,worm_diam,_named,mod,circ_pitch,diam_pitch,worm_starts,d,starts,worm_root_diam,
@@ -10456,7 +10528,7 @@ function globoid_worm_dist(teeth,worm_diam,_named,mod,circ_pitch,diam_pitch,worm
 //   mod = Normal module; specify only one tooth-size measure.
 //   diam_pitch = Normal diametral pitch, teeth per inch.
 //   circ_pitch = Normal circular pitch.
-//   worm_root_diam = Gives the worm root diameter, e.g. to ensure adequate space for a shaft.  An alternative to worm_diam or d. 
+//   worm_root_diam = Gives the worm root diameter, e.g. to ensure adequate space for a shaft.  An alternative to worm_diam or d.
 //   clearance = Root-depth allowance used when worm_root_diam is supplied. Default: inherited from the matching worm family, otherwise module/4.
 // Example(3D): A cylindrical worm inside its nominal envelope.
 //   m=2; d=24; L=35;
@@ -10487,13 +10559,13 @@ function worm_outer_radius(d,_named,mod,circ_pitch,diam_pitch,worm_diam,worm_roo
 //   mod = Normal module; specify only one tooth-size measure.
 //   diam_pitch = Normal diametral pitch, teeth per inch.
 //   circ_pitch = Normal circular pitch.
-//   worm_root_diam = Gives the worm root diameter, e.g. to ensure adequate space for a shaft.  An alternative to worm_diam or d. 
+//   worm_root_diam = Gives the worm root diameter, e.g. to ensure adequate space for a shaft.  An alternative to worm_diam or d.
 //   clearance = Requested extra thread-root depth, as supplied to {{worm()}}; the returned radius accounts for converging flanks. Inherits from a parent worm() or worm_gear() when omitted. Default: module/4
 //   pressure_angle = Normal pressure angle in degrees. Default: inherited from the parent gear if available, 20 otherwise.
 //   backlash = Gap between two meshing teeth, as supplied to {{worm()}}. Default: $backlash
 //   starts/worm_starts = Number of worm starts. Inherits when available. Default: 1
 // Example(3D): Shaft through a cylindrical worm.
-//   m=2; d=24; L=35; 
+//   m=2; d=24; L=35;
 //   shaft_r=worm_root_radius(mod=m,d=d,starts=5);
 //   worm(mod=m,d=d,l=L,starts=5);
 //   cyl(r=shaft_r,l=L+30,$fn=96);
@@ -10538,7 +10610,7 @@ function worm_root_radius(d,_named,mod,circ_pitch,diam_pitch,clearance,worm_diam
 //   mod = Normal module; specify only one tooth-size measure.
 //   circ_pitch = Normal circular pitch.
 //   diam_pitch = Normal diametral pitch, teeth per inch.
-//   worm_root_diam = Gives the worm root diameter, e.g. to ensure adequate space for a shaft.  An alternative to worm_diam or d. 
+//   worm_root_diam = Gives the worm root diameter, e.g. to ensure adequate space for a shaft.  An alternative to worm_diam or d.
 //   worm_starts/starts = Number of worm starts. Inherits when available. Default: 1
 //   clearance = Nominal root allowance. Inherits from a parent globoid worm or globoid worm gear when available. Default: module/4
 // Example:
@@ -10567,7 +10639,7 @@ function globoid_worm_max_length(teeth,worm_diam,_named,mod,circ_pitch,diam_pitc
 //   Use the same `teeth`, `worm_diam`, start count, tooth size, and `clearance`
 //   as the worm. Instead of `z=` you can specify `worm_length=` to get the
 //   radius at the end of the worm.  Giving `length="max"` uses selects the maximum
-//   supported worm length. 
+//   supported worm length.
 // Arguments:
 //   teeth = Number of teeth on the mating worm gear, at least 12. Inherits when available.
 //   worm_diam/d = Worm throat pitch diameter. Inherits when available.
@@ -10575,9 +10647,9 @@ function globoid_worm_max_length(teeth,worm_diam,_named,mod,circ_pitch,diam_pitc
 //   mod = Normal module; specify only one tooth-size measure.
 //   diam_pitch = Normal diametral pitch, teeth per inch.
 //   circ_pitch = Normal circular pitch.
-//   worm_root_diam = Gives the worm root diameter, e.g. to ensure adequate space for a shaft.  An alternative to worm_diam or d. 
+//   worm_root_diam = Gives the worm root diameter, e.g. to ensure adequate space for a shaft.  An alternative to worm_diam or d.
 //   worm_length/l/length/h/height = Worm length, or "max" for the maximum supported length. Inherits when available.
-//   z = Local axial position measured from the worm's center. Default: `worm_length/2` if worm_length is given or inherited.  
+//   z = Local axial position measured from the worm's center. Default: `worm_length/2` if worm_length is given or inherited.
 //   worm_starts/starts = Number of starts on the worm. Inherits when available. Default: 1
 //   clearance = Nominal extra root-depth allowance at the throat, as supplied to {{globoid_worm()}}. Inherits from a parent globoid worm or globoid worm gear when available. Default: module/4
 // Example(3D): Add end shafts to a globoid worm
@@ -10638,9 +10710,9 @@ function _globoid_worm_radius(N,d,m,s,c,length,z,outer) =
 //   radius at the end of the worm.  Giving `length="max"` uses selects the maximum
 //   supported worm length.
 //   .
-//   The radius ignores end taper and crest rounding.  
+//   The radius ignores end taper and crest rounding.
 //   Use the same tooth count, diameter, and starts as the
-//   worm. The clearance is used when calculating the maximum length. 
+//   worm. The clearance is used when calculating the maximum length.
 // Arguments:
 //   teeth = Number of teeth on the mating worm gear, at least 12. Inherits when available.
 //   worm_diam/d = Worm throat pitch diameter. Inherits when available.
@@ -10648,7 +10720,7 @@ function _globoid_worm_radius(N,d,m,s,c,length,z,outer) =
 //   mod = Normal module; specify only one tooth-size measure.
 //   circ_pitch = Normal circular pitch.
 //   diam_pitch = Normal diametral pitch, teeth per inch.
-//   worm_root_diam = Gives the worm root diameter, e.g. to ensure adequate space for a shaft.  An alternative to worm_diam or d. 
+//   worm_root_diam = Gives the worm root diameter, e.g. to ensure adequate space for a shaft.  An alternative to worm_diam or d.
 //   worm_length/l/length/h/height = Working length, or "max" for the maximum supported length. Inherits when available.
 //   z = Local axial position from the worm's middle plane. Default: half the supplied or inherited working length.
 //   worm_starts/starts = Number of worm starts. Inherits when available. Default: 1
@@ -10801,7 +10873,7 @@ function _globoid_bound(Q,steps) =
 //   r = worm_gear_radius_bound([mod=|circ_pitch=|diam_pitch=], teeth, [thickness], worm_diam=|d=, [worm_starts=|starts=], [pressure_angle=], [profile_shift=]);
 // Description:
 //   Returns an upper bound on the outside radius of {{worm_gear()}}.  The worm
-//   may be smaller than the bound due to tip trimming.  
+//   may be smaller than the bound due to tip trimming.
 //   .
 //   Use the same tooth size, tooth count, worm diameter, start count, thickness,
 //   pressure angle, and profile shift as the worm gear.
@@ -10813,7 +10885,7 @@ function _globoid_bound(Q,steps) =
 //   mod = Normal module; specify only one tooth-size measure.
 //   circ_pitch = Normal circular pitch.
 //   diam_pitch = Normal diametral pitch, teeth per inch.
-//   worm_root_diam = Gives the worm root diameter, e.g. to ensure adequate space for a shaft.  An alternative to worm_diam or d. 
+//   worm_root_diam = Gives the worm root diameter, e.g. to ensure adequate space for a shaft.  An alternative to worm_diam or d.
 //   worm_starts/starts = Number of worm starts. Inherits when available. Default: 1
 //   pressure_angle = Normal pressure angle in degrees. Inherits when available. Default: 20
 //   profile_shift = Worm-gear profile-shift coefficient. Profile shift is not inherited. Default: "auto"
@@ -10846,7 +10918,7 @@ function worm_gear_radius_bound(teeth,thickness,_named,worm_diam,d,worm_starts,s
 //   Returns an upper bound on the outside radius of {{globoid_worm_gear()}}.
 //   The bound uses the full-height outer envelope,
 //   before minimum-tip trimming, crowning, rounding, and chamfering, which can
-//   all shrink the size of the worm gear.  
+//   all shrink the size of the worm gear.
 //   .
 //   Use the same tooth size, tooth count, worm diameter, start count, working
 //   length, and gear thickness as the pair. Giving `worm_length="max"` selects
@@ -10858,7 +10930,7 @@ function worm_gear_radius_bound(teeth,thickness,_named,worm_diam,d,worm_starts,s
 //   thickness = Full axial thickness. Inherits thickness from any parent that provides it. Default: worm_diam/2
 //   ---
 //   worm_diam/d = Mating worm throat pitch diameter. Inherits when available.
-//   worm_root_diam = Gives the worm root diameter, e.g. to ensure adequate space for a shaft.  An alternative to worm_diam or d. 
+//   worm_root_diam = Gives the worm root diameter, e.g. to ensure adequate space for a shaft.  An alternative to worm_diam or d.
 //   mod = Normal module; specify only one tooth-size measure.
 //   circ_pitch = Normal circular pitch.
 //   diam_pitch = Normal diametral pitch, teeth per inch.
@@ -10895,8 +10967,8 @@ function globoid_worm_gear_radius_bound(teeth,thickness,_named,worm_diam,d,worm_
 //   limit = globoid_worm_pressure_angle_limit(angle, teeth=, worm_diam=, mod=|circ_pitch=|diam_pitch=, [worm_starts=], [clearance=]);
 // Description:
 //   Returns the maximum pressure angle, for one flank of an
-//   asymmetric globoid when the other flank angle is given.  
-//   Keep the chosen angle below this limit. 
+//   asymmetric globoid when the other flank angle is given.
+//   Keep the chosen angle below this limit.
 //   .
 //   Clearance reduces the available tip and root space, so pass the clearance used
 //   for the actual pair. The limit also depends on tooth count, tooth size, worm
@@ -10942,7 +11014,7 @@ function globoid_worm_pressure_angle_limit(angle,_named,teeth,mate_teeth,
 
 
 // Function: worm_face_dist()
-// Synopsis: Returns the vertical distance between a worm face gear and a worm. 
+// Synopsis: Returns the vertical distance between a worm face gear and a worm.
 // Topics: Gears, Parts
 // See Also: worm_face_gear(), worm_face_gear_worm_pos(), worm_face_gear_worm_spin()
 // Usage:
