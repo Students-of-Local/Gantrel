@@ -1177,30 +1177,26 @@ module trapezoid(h, w1, w2, ang, shift, chamfer=0, rounding=0, flip=false, ancho
 //           stroke([[0,0],[0,7]], endcap2="arrow2");
 // Example(2D): Called as Function
 //   stroke(closed=true, star(n=5, r=50, ir=25));
+function _star_inner_radius(n,r,ir,id,step) =
+    assert(is_def(n), "Must specify number of points, n")
+    assert(num_defined([ir,id,step])==1, "Must specify exactly one of ir, id, step")
+    assert(is_undef(step) || (is_finite(step) && step>=2 && step<n/2), "Require 2 <= step < n/2")
+    is_undef(step) ? get_radius(r=ir,d=id) : r*cos(180*step/n)/cos(180*(step-1)/n);
+
 function star(n, r, ir, d, or, od, id, step, realign=false, align_tip, align_pit, anchor=CENTER, spin=0, atype="hull", _mat, _anchs) =
     assert(in_list(atype, _ANCHOR_TYPES), "Anchor type must be \"hull\" or \"intersect\"")  
     assert(is_undef(align_tip) || is_vector(align_tip))
     assert(is_undef(align_pit) || is_vector(align_pit))
     assert(is_undef(align_tip) || is_undef(align_pit), "Can only specify one of align_tip and align_pit")
-    assert(is_def(n), "Must specify number of points, n")
     let(
         r = get_radius(r1=or, d1=od, r=r, d=d),
-        count = num_defined([ir,id,step]),
-        stepOK = is_undef(step) || (step>1 && step<n/2)
-    )
-    assert(count==1, "Must specify exactly one of ir, id, step")
-    assert(stepOK,  n==4 ? "Parameter 'step' not allowed for 4 point stars"
-                  : n==5 || n==6 ? str("Parameter 'step' must be 2 for ",n," point stars")
-                  : str("Parameter 'step' must be between 2 and ",floor(n/2-1/2)," for ",n," point stars"))
-    let(
+        ir = _star_inner_radius(n,r,ir,id,step),
         mat = !is_undef(_mat) ? _mat :
             ( realign? zrot(-180/n) : ident(4) ) * (
                 !is_undef(align_tip)? rot(from=RIGHT, to=point2d(align_tip)) :
                 !is_undef(align_pit)? rot(from=RIGHT, to=point2d(align_pit)) * zrot(180/n) :
                 1
             ),
-        stepr = is_undef(step)? r : r*cos(180*step/n)/cos(180*(step-1)/n),
-        ir = get_radius(r=ir, d=id, dflt=stepr),
         offset = realign? 180/n : 0,
         path1 = [for(i=[2*n:-1:1]) let(theta=180*i/n, radius=(i%2)?ir:r) radius*[cos(theta), sin(theta)]],
         path = apply(mat, path1),
@@ -1230,8 +1226,7 @@ module star(n, r, ir, d, or, od, id, step, realign=false, align_tip, align_pit, 
         assert(is_undef(align_pit) || is_vector(align_pit))
         assert(is_undef(align_tip) || is_undef(align_pit), "Can only specify one of align_tip and align_pit");
     r = get_radius(r1=or, d1=od, r=r, d=d, dflt=undef);
-    stepr = is_undef(step)? r : r*cos(180*step/n)/cos(180*(step-1)/n);
-    ir = get_radius(r=ir, d=id, dflt=stepr);
+    ir = _star_inner_radius(n,r,ir,id,step);
     mat = ( realign? zrot(-180/n) : ident(4) ) * (
             !is_undef(align_tip)? rot(from=RIGHT, to=point2d(align_tip)) :
             !is_undef(align_pit)? rot(from=RIGHT, to=point2d(align_pit)) * zrot(180/n) :
@@ -1658,11 +1653,13 @@ function ring(n,ring_width,r,r1,r2,angle,d,d1,d2,cp,points,corner, width,thickne
         r = is_def(r) ? assert(is_undef(d),"Cannot define r and d")r
           : is_def(d) ? d/2
           : undef,
-        full = is_def(angle) ? false : full
+        sweep = is_vector(angle,2) ? angle[1]-angle[0] : angle,
+        full = is_def(angle) ? abs(sweep)==360 : full
     )
     assert(is_undef(start) || is_def(angle), "start requires angle")
     assert(is_undef(angle) || !any_defined([thickness,width,points,corner]), "Cannot give angle with points, corner, width or thickness")
-    assert(!is_vector(angle,2) || abs(angle[1]-angle[0]) <= 360, "angle gives more than 360 degrees")
+    assert(is_undef(angle) || (is_finite(sweep) && abs(sweep)<=360), "Invalid sweep or more than 360 degrees")
+    assert(!full || is_undef(n) || (is_integer(n) && n>=3), "Full ring needs at least three samples for 360 degrees")
     assert(is_undef(points) || is_path(points,2) || (is_list(points) && len(points)==1 && is_vector(points[0],2)), str("Points must be a 2d vector",points))
     assert(!any_defined([points,thickness,width]) || num_defined([r1,r2])==0, "Cannot give r1, r2, d1, or d2 with points, width or thickness")
     is_def(width) && is_def(thickness)?
@@ -1676,13 +1673,9 @@ function ring(n,ring_width,r,r1,r2,angle,d,d1,d2,cp,points,corner, width,thickne
        let(
             ctr_rad = circle_3points(points),
             dummy=assert(is_def(ctr_rad[0]), "Collinear points given to ring()"),
-            part1 = move(ctr_rad[0],circle(r=ctr_rad[1], $fn=is_def(n) ? n : $fn)),
-            first_r = norm(part1[0]-ctr_rad[0]),
-            r = is_def(r) ? r : first_r+ring_width,
-            part2 = move(ctr_rad[0],circle(r=r, $fn=is_def(n) ? n : $fn))
+            p = ctr_rad[0]+[ctr_rad[1],0]
        )
-       assert(first_r!=r, "Ring has zero width")
-       (first_r>r ? [part1, reverse(part2)] : [part2, reverse(part1)])
+       ring(n=n,cp=ctr_rad[0],points=[p],r=r,ring_width=ring_width)
   : full && is_def(corner) ?
        assert(is_path(corner,2) && len(corner)==3, "corner must be a list of 3 points")
        assert(!any_defined([thickness,width,points,cp,angle.start]), "Conflicting or invalid parameters to ring")
@@ -1692,48 +1685,56 @@ function ring(n,ring_width,r,r1,r2,angle,d,d1,d2,cp,points,corner, width,thickne
        let(
            newr1 = is_def(r1) ? min(r1,r2) : min(r,r+ring_width),
            newr2 = is_def(r2) ? max(r2,r1) : max(r,r+ring_width),
-           data = circle_2tangents(newr2,corner[0],corner[1],corner[2]),
+           data = circle_2tangents(default(r,newr2),corner[0],corner[1],corner[2]),
            cp=data[0]
        )
-       [move(cp,circle($fn=is_def(n) ? n : $fn, r=newr2)),move(cp, circle( $fn=is_def(n) ? n : $fn, r=newr1))]
+       ring(n=n,cp=cp,r1=newr1,r2=newr2)
   : full && is_def(cp) && is_def(points) ?
        assert(in_list(len(points),[1,2]), "With cp must give a list of one or two points.")
        assert(num_defined([r,ring_width]), "Must give r or ring_width with point list")
        let(
            first_r=norm(points[0]-cp),
-           part1 = move(cp,circle(r=first_r, $fn=is_def(n) ? n : $fn)),
            r = is_def(r) ? r : first_r+ring_width,
-           part2 = move(cp,circle(r=r, $fn=is_def(n) ? n : $fn))
+           pair = ring(n=n,cp=cp,r1=first_r,r2=r)
        )
        assert(first_r!=r, "Ring has zero width")
-       first_r>r ? [part1, reverse(part2)] : [part2, reverse(part1)]
-  : full || angle==360 || (is_vector(angle,2) && abs(angle[1]-angle[0])==360) ?
+       [pair[0],reverse(pair[1])]
+  : full ?
       let(parmok = (all_positive([r1,r2]) && num_defined([r,ring_width])==0) 
                      || (num_defined([r1,r2])==0 && all_positive([r]) && is_finite(ring_width)))
       assert(parmok, "Must give (r1 and r2) or (r and ring_width), but you gave some other combination")
       let(
           newr1 = is_def(r1) ? min(r1,r2) : min(r,r+ring_width),
           newr2 = is_def(r2) ? max(r2,r1) : max(r,r+ring_width),
+          count = default(n,segs(newr2)),
           cp = default(cp,[0,0])
       )
-      [move(cp,circle($fn=is_def(n) ? n : $fn, r=newr2)),move(cp, circle( $fn=is_def(n) ? n : $fn, r=newr1))]
+      [for (rad=[newr2,newr1]) move(cp,circle($fn=count,r=rad))]
   :  let(
          parmRok = (all_positive([r1,r2]) && num_defined([r,ring_width])==0) 
                      || (num_defined([r1,r2])==0 && all_positive([r]) && is_finite(ring_width)),
          pass_r = any_defined([points,thickness]) ? assert(!any_defined([r1,r2]),"Cannot give r1, d1, r2, or d2 with a point list or width & thickness")
                                                     assert(num_defined([ring_width,r])==1, "Must defined exactly one of r and ring_width when using a pointlist or width & thickness")
                                                     undef 
-                : assert(num_defined([r,r2])==1,"Cannot give r or d and r1 or d1") first_defined([r,r2]),
-         base_arc = clockwise_polygon(arc(r=pass_r,n=n,angle=angle,cp=cp,points=points, corner=corner, width=width, thickness=thickness,start=start, long=long, cw=cw,ccw=ccw,wedge=true)),
+                : assert(parmRok, "Must give (r1 and r2) or (r and ring_width)")
+                  is_def(r) ? r : max(r1,r2),
+         base_arc = clockwise_polygon(arc(r=pass_r,n=n==2 ? 3 : n,angle=angle,cp=cp,points=points, corner=corner, width=width, thickness=thickness,start=start, long=long, cw=cw,ccw=ccw,wedge=true)),
          center = base_arc[0],
-         arc1 = list_tail(base_arc,1),
+         // Check the midpoint before two endpoints lose the sweep direction.
+         arc1 = n!=2 ? list_tail(base_arc,1)
+              : assert(is_def(sweep) ? abs(sweep)<180 : vector_angle(base_arc[1],center,base_arc[2])<90,
+                       "Two samples require a sweep under 180 degrees")
+                [base_arc[1],last(base_arc)],
          r_actual = norm(center-arc1[0]),
          new_r = is_def(ring_width) ? r_actual+ring_width
-               : first_defined([r,r1]),
-         pts = [center+new_r*unit(arc1[0]-center), center+new_r*unit(arc1[floor(len(arc1)/2)]-center), center+new_r*unit(last(arc1)-center)],
-         second=arc(n=n,points=pts),
-         arc2 = is_polygon_clockwise(second) ? second : reverse(second) 
-     ) new_r>r_actual ? concat(arc2, reverse(arc1)) : concat(arc1,reverse(arc2));
+               : is_def(r) ? r : min(r1,r2),
+         // Sample the outer boundary, then match its angles to prevent thin rings crossing.
+         outer = new_r<=r_actual ? arc1 : arc(n=n,cp=center,cw=true,
+                 points=[for(p=[arc1[0],last(arc1)]) center+new_r*unit(p-center)]),
+         inner = min(new_r,r_actual)
+     )
+     assert(inner>0 && new_r!=r_actual, "Invalid ring width")
+     concat(outer, [for(p=reverse(outer)) center+inner*unit(p-center)]);
 
 
 
@@ -2662,8 +2663,8 @@ function _squircle_bz(size, squareness) =
 function keyhole(l, r1, r2, shoulder_r=0, d1, d2, length, anchor=CTR, spin=0) =
     let(
         l = first_defined([l,length,15]),
-        r1 = get_radius(r=r1, d=d1, dflt=5),
-        r2 = get_radius(r=r2, d=d2, dflt=10)
+        r1 = get_radius(r=r1, d=d1, dflt=2.5),
+        r2 = get_radius(r=r2, d=d2, dflt=5)
     )
     assert(is_num(l) && l>0)
     assert(l>=max(r1,r2))
@@ -2671,7 +2672,7 @@ function keyhole(l, r1, r2, shoulder_r=0, d1, d2, length, anchor=CTR, spin=0) =
     let(
         cp1 = [0,0],
         cp2 = cp1 + [0,-l],
-        shoulder_r = is_num(shoulder_r)? shoulder_r : min(r1,r2) / 2,
+        shoulder_r = r1==r2 ? 0 : is_num(shoulder_r)? shoulder_r : min(r1,r2) / 2,
         minr = min(r1, r2) + shoulder_r,
         maxr = max(r1, r2) + shoulder_r,
         dy = opp_hyp_to_adj(minr, maxr),
@@ -2679,20 +2680,19 @@ function keyhole(l, r1, r2, shoulder_r=0, d1, d2, length, anchor=CTR, spin=0) =
         spt2 = [-spt1.x, spt1.y],
         ds = spt1 - (r1>r2? cp1 : cp2),
         ang = atan2(abs(ds.y), abs(ds.x)),
+        // Keep tangent points on both ends of each straight slot edge.
         path = r1>r2? [
                 if (shoulder_r<=0) spt1
-                  else each arc(r=shoulder_r, cp=spt1, start=180-ang, angle=ang, endpoint=false),
-                each arc(r=r2, cp=cp2, start=0, angle=-180, endpoint=false),
-                if (shoulder_r<=0) spt2
-                  else each arc(r=shoulder_r, cp=spt2, start=0, angle=ang, endpoint=false),
+                  else each arc(r=shoulder_r, cp=spt1, start=180-ang, angle=ang),
+                each arc(r=r2, cp=cp2, start=0, angle=-180),
+                if (shoulder_r>0) each arc(r=shoulder_r, cp=spt2, start=0, angle=ang, endpoint=false),
                 each arc(r=r1, cp=cp1, start=180+ang, angle=-180-2*ang, endpoint=false),
             ] : [
-                if (shoulder_r<=0) spt1
-                  else each arc(r=shoulder_r, cp=spt1, start=180, angle=ang, endpoint=false),
+                if (shoulder_r>0) each arc(r=shoulder_r, cp=spt1, start=180, angle=ang, endpoint=false),
                 each arc(r=r2, cp=cp2, start=ang, angle=-180-2*ang, endpoint=false),
                 if (shoulder_r<=0) spt2
-                  else each arc(r=shoulder_r, cp=spt2, start=360-ang, angle=ang, endpoint=false),
-                each arc(r=r1, cp=cp1, start=180, angle=-180, endpoint=false),
+                  else each arc(r=shoulder_r, cp=spt2, start=360-ang, angle=ang),
+                each arc(r=r1, cp=cp1, start=180, angle=-180),
             ]
     ) reorient(anchor,spin, two_d=true, path=path, extent=true, p=path);
 

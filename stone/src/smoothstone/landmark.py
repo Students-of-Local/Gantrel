@@ -27,7 +27,8 @@ def length(value):
     s = str(value).strip().lower().replace("′", "'").replace("″", '"')
     pair = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(?:'|ft|feet)\s*(\d+(?:\.\d+)?)\s*(?:\"|in|inches)?", s)
     if pair:
-        return float(pair[1]) * .3048 + float(pair[2]) * .0254
+        metres = float(pair[1]) * .3048 + float(pair[2]) * .0254
+        return metres if math.isfinite(metres) else None
     m = re.fullmatch(r"([+]?(?:\d+(?:\.\d*)?|\.\d+))\s*(m|metres?|meters?|cm|mm|km|ft|feet|foot|'|in|inch|inches|\")?", s)
     if not m:
         return None
@@ -77,8 +78,11 @@ def _fact(metres, source, guessed=False, reason=None):
 
 
 def _levels(value):
-    v = length(value)
-    return v if v is not None and 0 < v < 300 else None
+    text = str(value).strip()
+    if not re.fullmatch(r"[+]?(?:\d+(?:\.\d*)?|\.\d+)", text):
+        return None
+    v = float(text)
+    return v if 0 < v < 300 else None
 
 
 def _same_plan(a, b):
@@ -423,15 +427,25 @@ def _traceried_spire(cs, z, height, notes):
 
 def _target(size, bed):
     t = dict(size) if isinstance(size, dict) else {
-        "mode": "max", "mm": float(size) if size is not None else min(200, *map(float, bed)),
-        "bed": list(map(float, bed)), "said": "landmark size", "bed_said": None}
-    t.setdefault("bed", list(map(float, bed)))
+        "mode": "max", "mm": size, "said": "landmark size", "bed_said": None}
     if t.get("mode") not in ("max", "z", "long", "fit"):
         raise LandmarkProblem("unsupported size mode; use max, z, long or fit.")
-    if len(t["bed"]) != 3 or any(not math.isfinite(float(v)) or float(v) <= 2 for v in t["bed"]):
-        raise LandmarkProblem("printer bed dimensions must be greater than 2 mm.")
-    if t["mode"] != "fit" and (not t.get("mm") or not math.isfinite(float(t["mm"])) or float(t["mm"]) <= 2):
-        raise LandmarkProblem("landmark size must be greater than 2 mm.")
+    try:
+        raw = t.get("bed", bed)
+        if isinstance(raw, (str, bytes, dict)):
+            raise ValueError
+        t["bed"] = list(map(float, raw))
+        if len(t["bed"]) != 3 or any(not math.isfinite(v) or v <= 2 for v in t["bed"]):
+            raise ValueError
+    except (ValueError, TypeError, OverflowError):
+        raise LandmarkProblem("printer bed dimensions must be greater than 2 mm.") from None
+    if t["mode"] != "fit":
+        try:
+            t["mm"] = min(200, *t["bed"]) if size is None else float(t.get("mm"))
+            if not math.isfinite(t["mm"]) or t["mm"] <= 2:
+                raise ValueError
+        except (ValueError, TypeError, OverflowError):
+            raise LandmarkProblem("landmark size must be greater than 2 mm.") from None
     return t
 
 
@@ -446,13 +460,16 @@ def _scale(sections, records, target, reach=0.):
         # 0.98 matches the shared fitting allowance, including the plinth.
         bx, by = sorted(target["bed"][:2])
         ex, ey = sorted(ext)
-        return min((bx * .98 - .04) / ex, (by * .98 - .04 - reach) / ey, (target["bed"][2] * .98 - 2) / high)
-    mm = float(target["mm"])
-    if mode == "z":
-        return (mm - 2) / high
-    if mode == "long":
-        return (mm - .04 - reach) / max(ext)
-    return min((mm - .04 - reach) / max(ext), (mm - 2) / high)
+        width, height = by * .98 - .04 - reach, target["bed"][2] * .98 - 2
+        scale = min((bx * .98 - .04) / ex, width / ey, height / high)
+    else:
+        mm = target["mm"]
+        vertical, horizontal = (mm - 2) / high, (mm - .04 - reach) / max(ext)
+        scale = vertical if mode == "z" else horizontal if mode == "long" else min(vertical, horizontal)
+    if not math.isfinite(scale) or scale <= 0:
+        raise LandmarkProblem("no space remains for the landmark after the plinth and fixed details")
+    return scale
+
 
 
 def _footing(man, notes):

@@ -382,12 +382,15 @@ def bond_stress(mat="PLA", clean: float = 1.0, bed: float | None = None) -> floa
     less on a plate hotter than the peel test's that holds less than it did (failsim.bond_rule), times the plate factor. None: nobody has
     published this plastic's peel."""
     m = _mat(mat)
+    plate = m.bed if bed is None else bed
+    if not 0 <= clean <= 1 or not math.isfinite(plate):
+        raise ValueError("plate factor must be between 0 and 1 and plate temperature must be finite")
     if m.peel is None:
         return None
     sp = fact("peel_specimen")
     lam = (3 / (sp["thickness"] * sp["thickness"] ** 3)) ** 0.25
     past, hold = np.asarray(fact("hold_curve"), float).T
-    now, then = np.interp(np.maximum([m.bed if bed is None else bed, m.peel_bed], m.peel_bed) - m.tg, past, hold)
+    now, then = np.interp(np.maximum([plate, m.peel_bed], m.peel_bed) - m.tg, past, hold)
     return min(2 * m.peel * lam / sp["width"], m.tensile_z) * min(1.0, float(now / then)) * clean
 
 
@@ -647,6 +650,7 @@ def predict(job_or_inputs, **kw) -> list[Failure]:
     zs = np.asarray(inp.layer_z, float) if inp.layer_z is not None else (np.arange(len(inp.masks)) + 1) * lay
     ts = _times(inp, width, speed)
     bed = m.bed if inp.bed is None else inp.bed
+    bond = bond_stress(m, inp.clean, bed)
     air = inp.air
     where_air = f"{air:g} C chamber" if inp.enclosed else f"open printer, {air:g} C room air"
     base = [f"this is a model, not a recording; {m.name} ({bed:g} C bed, {m.nozzle:g} C nozzle, {where_air})", note("melt_exit"),
@@ -683,7 +687,6 @@ def predict(job_or_inputs, **kw) -> list[Failure]:
         lever.append((edge, float((edge - d).sum()) * cell * cell))
         narrow = min(narrow, edge - float(d.min()) + half)
     push = nozzle_drag(m, speed, lay) if inp.drag is None else inp.drag
-    bond = bond_stress(m, inp.clean, bed)
     sec = printed_section(inp.masks, cell, inp.infill, inp.process)
     worst = {"edge": -1.0}
     tipping = (math.inf, 0.0, 0.0)  # lowest hold / drive, and the two

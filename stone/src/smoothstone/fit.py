@@ -344,7 +344,8 @@ def printer(job_root: Path | None = None) -> Printer:
     typical = Printer(float(val("fit.hole_error")) / 2, float(val("fit.outer_error")), float(val("fit.slide_ref")),
                       float(val("fit.accuracy")), model=model,
                       cites=[cite("fit.hole_error"), cite("fit.accuracy")])
-    if not isinstance(got.get("slide"), (int, float)):
+    readings = (got.get("slide"), got.get("hole_side", typical.hole_side), got.get("outer_side", typical.outer_side))
+    if not all(type(v) in (int, float) and math.isfinite(v) for v in readings) or got["slide"] < 0:
         return typical
     return Printer(float(got.get("hole_side", typical.hole_side)), float(got.get("outer_side", typical.outer_side)),
                    float(got["slide"]), CALIBRATED_BAND, True, model, got.get("material"),
@@ -387,6 +388,8 @@ def band(cls: str, pr: Printer, material: str | None) -> tuple[float, float]:
 
 
 def verdict(c: float, b: tuple[float, float]) -> str:
+    if not all(math.isfinite(v) for v in (c, *b)) or b[0] > b[1]:
+        raise ValueError("fit requires a finite clearance and ordered finite bounds")
     if c < b[0] - 1e-6:
         return "tight"
     if c > b[1] + 1e-6:
@@ -799,26 +802,66 @@ def defers(text: str) -> bool:
 def parse_calibration(items: list[str], steps: int, step: float) -> dict:
     """slide=0.2 square=20.12 hole=9.78, or the person's words ("the 2 hole slides, square 20.12")."""
     text = " ".join(items).lower().replace(",", " ")
+    number = r"(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?"
     got: dict = {}
-    for key, pat in (("square", r"square\D{0,12}?(\d+(?:\.\d+)?)"), ("hole", r"hole\s*=\s*(\d+(?:\.\d+)?)|"
-                     r"(?:big|10 mm|reference)?\s*hole\D{0,12}?(\d{1,2}\.\d+)"),
-                     ("material", r"material\s*=\s*([a-z+]+)")):
+    # Parse assignments as whole tokens. Do not reinterpret a malformed field
+    # as a label or silently save a partial calibration.
+    field = re.compile(r"\b(slide|square|hole|material)\s*=\s*(\S*)")
+    explicit_mm = False
+    for match in field.finditer(text):
+        key, raw = match.groups()
+        if key in got:
+            return {}
+        if key == "material" and re.fullmatch(r"[a-z][a-z0-9+-]*", raw):
+            got[key] = raw.upper()
+        elif key == "slide" and raw == "none":
+            got[key] = None
+        elif key != "material" and re.fullmatch(number + r"(?:mm)?", raw):
+            got[key] = float(raw.removesuffix("mm"))
+            if not math.isfinite(got[key]):
+                return {}
+            if key == "slide":
+                explicit_mm = raw.endswith("mm")
+        else:
+            return {}
+    text = field.sub(" ", text)
+    if re.search(r"\b(?:square|hole|slide|label)\s*(?:is\s*)?-[.\d]", text):
+        return {}
+    for key, pat in (("square", rf"\bsquare[^\d+.-]{{0,12}}({number})"),
+                     ("hole", r"\bhole[^\d+.-]{0,12}(\d{1,2}\.\d+)")):
         m = re.search(pat, text)
         if m:
-            g = next(x for x in m.groups() if x)
-            got[key] = g.upper() if key == "material" else float(g)
-    m = re.search(r"slide\w*\s*=\s*(none|\d+(?:\.\d+)?)", text) or re.search(r"(\d+(?:\.\d+)?)\D{0,24}slid", text) \
-        or re.search(r"slid\w*\D{0,24}?(\d+(?:\.\d+)?)", text) or re.search(r"label\D{0,4}(\d)", text) \
-        or re.search(r"^\s*(\d(?:\.\d+)?)(?![\d.])", text)  # the plainest answer: just the label, "3"
-    if re.search(r"\bnone\b|no hole|not? (?:any|one)(?: of them| of the holes| hole| label)", text) \
-            and not (m and m.group(1) != "none"):
+            if key in got or not math.isfinite(float(m[1])):
+                return {}
+            got[key] = float(m[1])
+            text = text[:m.start()] + " " + text[m.end():]
+
+    labels = re.findall(r"\blabel\s*([\d.]+)", text)
+    if labels:
+        label = labels[0]
+        if len(labels) != 1 or "slide" in got or not label.isdecimal() or len(label) > 9 or int(label) >= steps:
+            return {}
+        got["slide"] = round(int(label) * step, 3)
+        return got
+    if "slide" not in got:
+        m = (re.search(rf"\bslide\s+({number})\b", text)
+             or re.search(rf"(?<![\w.+-])({number})[^\d]{{0,24}}slid", text)
+             or re.search(rf"\bslid\w*[^\d+.-]{{0,24}}?({number})", text)
+             or re.search(rf"^\s*({number})(?![\w.])", text))
+        if m:
+            got["slide"] = float(m[1])
+        elif re.search(r"\bnone\b|no hole|not? (?:any|one)(?: of them| of the holes| hole| label)", text):
+            got["slide"] = None
+        else:
+            return got
+    v = got["slide"]
+    if v is None:
         got["slide"] = round(steps * step, 3)
         got["none"] = True
-    elif m:
-        v = float(m.group(1))
-        if v >= 1 and v.is_integer() and v < steps:
-            v = v * step  # a label: tenths of a mm on the default coupon
-        got["slide"] = round(v, 3)
+    elif not math.isfinite(v):
+        return {}
+    else:
+        got["slide"] = round(v * step if not explicit_mm and 1 <= v < steps and v.is_integer() else v, 3)
     return got
 
 
