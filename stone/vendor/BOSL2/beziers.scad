@@ -222,7 +222,8 @@ function _bezier_matrix(N) =
 //   move_copies(bezier_curve(bez, 8)) sphere(r=1.5, $fn=12);
 //   debug_bezier(bez, N=len(bez)-1);
 function bezier_curve(bezier,splinesteps=16,endpoint=true) =
-    bezier_points(bezier, lerpn(0,1,splinesteps+1,endpoint));
+    let(pts=bezier_points(bezier, lerpn(0,1,splinesteps+1,endpoint)))
+    [for(i=idx(pts)) i==0 ? bezier[0] : endpoint && i==splinesteps ? last(bezier) : pts[i]];
 
 
 // Function: bezier_derivative()
@@ -337,7 +338,9 @@ function bezier_closest_point(bezier, pt, max_err=0.01, u=0, end_u=1) =
                 d3 = norm(path[i+1]-pt)
             ) if (d2<=d1 && d2<=d3) [uvals[i-1],uvals[i+1]]
         ]
-    ) max([for(p=path) norm(p-path[0])])<=max_err
+        // Speed is bounded by the largest derivative control vector. A chord
+        // can collapse to zero even when the curve folds back on itself.
+    ) abs(end_u-u)*(len(bezier)-1)*max([for(d=deltas(bezier)) norm(d)])<=max_err
         ? uvals[min_index([for(p=path) norm(p-pt)])]
     : len(minima_ranges)>1? (
         let(
@@ -348,11 +351,7 @@ function bezier_closest_point(bezier, pt, max_err=0.01, u=0, end_u=1) =
             dists = [for (v=min_us) norm(bezier_points(bezier,v)-pt)],
             min_i = min_index(dists)
         ) min_us[min_i]
-    ) : let(
-        minima = minima_ranges[0],
-        pp = bezier_points(bezier, minima),
-        err = norm(pp[1]-pp[0])
-    ) err<max_err? mean(minima) :
+    ) : let(minima = minima_ranges[0])
     bezier_closest_point(bezier, pt, max_err=max_err, u=minima[0], end_u=minima[1]);
 
 
@@ -373,6 +372,7 @@ function bezier_closest_point(bezier, pt, max_err=0.01, u=0, end_u=1) =
 //   bez = [[0,0], [5,35], [60,-25], [80,0]];
 //   echo(bezier_length(bez));
 function bezier_length(bezier, start_u=0, end_u=1, max_deflect=0.01) =
+    assert(is_finite(max_deflect) && max_deflect>0, "max_deflect must be positive and finite")
     let(
         segs = len(bezier) * 2,
         uvals = lerpn(start_u, end_u, segs+1),
@@ -384,7 +384,7 @@ function bezier_length(bezier, start_u=0, end_u=1, max_deflect=0.01) =
         ]),
         mid_u = lerp(start_u, end_u, 0.5)
     )
-    defl <= max_deflect? path_length(path) :
+    defl <= max_deflect || mid_u==start_u || mid_u==end_u ? path_length(path) :
     sum([
         for (i=[0:1:segs-1]) let(
             su = lerp(start_u, end_u, i/segs),
@@ -593,7 +593,7 @@ function bezpath_closest_point(bezpath, pt, N=3, max_err=0.01, seg=0, min_seg=un
 //   max_deflect = The largest amount of deflection from the true curve to allow for approximation.  Default: 0.001
 function bezpath_length(bezpath, N=3, max_deflect=0.001) =
     assert(is_int(N) && N>0)
-    assert(is_num(max_deflect))
+    assert(is_finite(max_deflect) && max_deflect>0, "max_deflect must be positive and finite")
     assert(len(bezpath)>N && (len(bezpath)-1)%N == 0, str("\nA degree ",N," bezier path should have a multiple of ",N," points in it, plus 1."))
     sum([
         for (seg=[0:1:(len(bezpath)-1)/N-1]) (
@@ -1686,20 +1686,23 @@ function bezier_sheet(patch, delta, splinesteps=16, style="default", thickness=u
         pts = bezier_patch_points(patch, uvals, vvals),
         normals = bezier_patch_normals(patch, uvals, vvals),
         dummy=assert(is_matrix(flatten(normals)),"\nBezier patch has degenerate normals."),
-        offset0 = pts - del[0]*normals,
-        offset1 = pts - del[1]*normals,
-        allpoints = [for(i=idx(offset0)) concat(offset0[i], reverse(offset1[i]))],
-        band = vnf_vertex_array(allpoints, col_wrap=true, style=style),
-        // A curved end is not a planar cap. Triangulate between matching
-        // samples and map both strips back to the original band vertices.
-        n = len(offset0[0]),
-        indices = concat(count(n),count(n,n,reverse=true)),
-        walls = [for(i=[0,len(allpoints)-1])
-                    let(strip=vnf_vertex_array([offset0[i],offset1[i]],reverse=i==0))
-                    for(face=strip[1]) [for(j=face) i*2*n+indices[j]]],
-        vnf = [band[0], concat(band[1],walls)]
+        // Both skins share the same parameter-space diagonals. Reversing
+        // the sampling order instead of the faces can make a saddle cross itself.
+        front = vnf_vertex_array(pts-max(del)*normals,style=style),
+        back = vnf_vertex_array(pts-min(del)*normals,style=style),
+        n = len(front[0]),
+        cols = len(vvals),
+        rows = len(uvals),
+        top = count(cols),
+        bottom = count(cols,(rows-1)*cols,reverse=true),
+        left = [for(i=[rows-1:-1:0]) i*cols],
+        right = [for(i=[0:1:rows-1]) (i+1)*cols-1],
+        walls = [for(boundary=[top,right,bottom,left],i=[1:1:len(boundary)-1])
+                    let(a=boundary[i-1],b=boundary[i])
+                    each [[b,a,a+n],[b,a+n,b+n]]]
   )
-  del[0]<del[1] ? vnf_reverse_faces(vnf) : vnf;
+  [concat(front[0],back[0]),
+   concat(front[1],[for(f=front[1]) [for(j=reverse(f)) j+n]],walls)];
 
 
 // Function&Module: bezier_sweep()

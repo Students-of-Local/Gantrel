@@ -59,6 +59,36 @@ from test_bosl2_data import render
     assert(len(b[1])==1 && len(b[1][0])==2);
     assert(approx(sort(select(b[0][0],b[1][0])),[[.5,0,0],[.5,1,0]]));
     """,
+    """
+    sheet=[[[0,0,0],[1,0,0],[1,1,0],[0,1,0]],[[0,1,2],[0,2,3]]];
+    pair=vnf_join([down(1,sheet),sheet]);
+    for (closed=[true,false])
+        assert(vnf_halfspace([0,0,1,0],pair,closed=closed)==sheet);
+    assert(vnf_halfspace([0,0,1,0],pair,boundary=true)==[sheet,[]]);
+    mixed=vnf_join([pair,move([3,0,-1],cube(2,center=true))]);
+    assert(vnf_halfspace([0,0,1,0],mixed)==sheet);
+    """,
+    """
+    box=cube(2,center=true);
+    for (z=[-1,0,1]) {
+        section=projection(box,cut=true,z=z);
+        assert(len(section)==1 && approx(region_area(section),4));
+        assert(approx(pointlist_bounds(section[0]),[[-1,-1],[1,1]]));
+    }
+    for (z=[-2,2]) assert(projection(box,cut=true,z=z)==[]);
+    pair=vnf_join([box,move([4,0,1],box)]);
+    assert(approx(region_area(projection(pair,cut=true)),8));
+    """,
+    """
+    box=cube(2,center=true);
+    pair=vnf_join([box,move([-1,4,0],box)]);
+    cut=vnf_halfspace([1,0,0,0],pair);
+    assert(vnf_bounds(cut,true)==vnf_bounds(cut));
+    assert(vnf_bend(fwd(2,cut),axis="Z")==vnf_bend(fwd(2,vnf_halfspace([1,0,0,0],box)),axis="Z"));
+    b=vnf_halfspace([1,0,0,0],vnf_join([move([-1,4,0],box),box]),boundary=true);
+    assert(vnf_bounds(b[0],true)==vnf_bounds(b[0]));
+    assert(len(b[1])==1 && approx(polygon_area(select(b[0][0],b[1][0])),4));
+    """,
 ])
 def test_halfspace_geometry(tmp_path, openscad, case):
     result, _ = render(tmp_path, openscad, case)

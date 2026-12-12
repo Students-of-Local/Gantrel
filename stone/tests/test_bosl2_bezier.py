@@ -36,3 +36,51 @@ def test_saddle_walls(tmp_path, openscad, style):
         }
     """)
     assert result.returncode == 0, result.stderr
+
+
+def test_coarse_sheet_has_no_crossing_faces(tmp_path, openscad):
+    result, _ = render(tmp_path, openscad, """
+        function side(a,b,c,d)=cross(b-a,c-a)*(d-a);
+        function crosses(a,b,p,q,r)=
+            let(s=[side(a,b,p,q),side(a,b,q,r),side(a,b,r,p)])
+            side(p,q,r,a)*side(p,q,r,b)<0 && (min(s)>0 || max(s)<0);
+        p=[[[0,0,0],[0,1,0]],[[1,0,0],[1,1,1]]];
+        for(style=["default","alt","min_edge","flip1"]) {
+            s=bezier_sheet(p,[-.1,0],1,style=style);
+            v=s[0];
+            for(f=s[1],g=s[1],j=[0:2]) {
+                a=g[j]; b=g[(j+1)%3];
+                if (!in_list(a,f) && !in_list(b,f))
+                    assert(!crosses(v[a],v[b],v[f[0]],v[f[1]],v[f[2]]),[style,f,a,b]);
+            }
+            assert(s==bezier_sheet(p,[0,-.1],1,style=style));
+        }
+    """)
+    assert result.returncode == 0, result.stderr
+
+
+def test_folded_curve_closest_point(tmp_path, openscad):
+    result, _ = render(tmp_path, openscad, """
+        p=[[16,0],[-20,0],[25,0]];
+        u=bezier_closest_point(p,[.25,0]);
+        assert(abs((9*u-4)^2-.25)<=.01,u);
+    """)
+    assert result.returncode == 0, result.stderr
+
+
+def test_exact_curve_endpoints(tmp_path, openscad):
+    result, _ = render(tmp_path, openscad, """
+        p=[[.9,0],[.1,0]];
+        assert(bezier_curve(p,1)==p);
+        q=bezier_curve(p,1,endpoint=false);
+        assert(len(q)==2 && q[0]==p[0] && approx(q[1],[.5,0]));
+    """)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("fn", ["bezier_length", "bezpath_length"])
+@pytest.mark.parametrize("tolerance", ["0", "-1", "INF"])
+def test_invalid_deflection(tmp_path, openscad, fn, tolerance):
+    result, _ = render(tmp_path, openscad,
+                       f"echo({fn}([[0,0],[1,0],[2,0],[3,0]],max_deflect={tolerance}));")
+    assert result.returncode != 0 and "max_deflect must be" in result.stderr

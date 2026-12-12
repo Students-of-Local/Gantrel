@@ -1,0 +1,39 @@
+"""Verify strip progress, mesh errors and bounds independently of export."""
+import pytest
+
+from test_bosl2_data import render
+
+
+@pytest.mark.parametrize("case", [
+    """
+    for (shift=[0,1], scale=[1,1e11], rev=[false,true], swap=[false,true]) {
+        rows=[[[0,0,0],[1,0,0]],[[shift,1,0],[2,1,0],[3,1,0]]];
+        mesh=vnf_tri_array([for(row=swap?reverse(rows):rows) row*scale],reverse=rev);
+        assert(len(mesh[1])==3);
+        assert(all([for(f=mesh[1]) len(unique(f))==3]));
+        assert(approx(vnf_area(mesh)/scale/scale,(4-shift)/2));
+    }
+    """,
+    """
+    a=[0,0,-50]; b=[-50,-50,50]; c=[-50,50,50]; d=[50,50,60]; e=[50,-50,50];
+    pyramid=[[a,b,c,d,e],[[0,1,4],[0,2,1],[0,3,2],[0,4,3],[1,2,3,4]]];
+    for(w=[false,true]) {
+        issues=_vnf_validate(pyramid,show_warns=w);
+        assert(in_list("NONPLANAR",[for(issue=issues) issue[0]]));
+    }
+    assert(_vnf_validate(cube(2),show_warns=false,big_face=true)==[]);
+    """,
+    """
+    box=move([0,-3,0],cube(2,center=true));
+    expected=vnf_bend(box,axis="Z");
+    for(y=[-50,5]) {
+        extra=[concat(box[0],[[100,y,0]]),box[1]];
+        actual=vnf_bend(extra,axis="Z");
+        assert(approx(vnf_bounds(actual),vnf_bounds(expected)));
+        assert(approx(vnf_volume(actual),vnf_volume(expected)));
+    }
+    """,
+])
+def test_mesh_invariants(tmp_path, openscad, case):
+    result, _ = render(tmp_path, openscad, case)
+    assert result.returncode == 0 and "ERROR:" not in result.stderr, result.stderr
