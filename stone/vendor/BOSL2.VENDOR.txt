@@ -21,6 +21,8 @@ Local Gantrel changes to the pinned source
 - shapes3d.scad checks both teardrop ends and transposes both axes of a cylindrical heightfield.
 - nurbs.scad uses the active knot interval for points and derivatives, preserves both sides of weighted seams and keeps side normals when adding caps.
 
+The public nurbs.scad entry includes nurbs_surfaces.scad at the original section boundary. Derivative checks compare geometric sides through the requested order and distinguish nearby knots.
+
 A .part file is staged source only. Do not include it. The next layer must append the matching suffix, verify the complete library and publish it under its .scad name.
 
 After importing the complete library and Stone test suite, run PYTHONPATH=src scripts/heavy pytest -q tests/test_bosl2_*.py from stone with OpenSCAD on PATH.

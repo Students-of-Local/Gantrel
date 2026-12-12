@@ -404,7 +404,7 @@ function nurbs_curve(control,degree,splinesteps,u,  mult,weights,type="clamped",
                                // left/right derivatives can be formed at points where the curve
                                // may not be differentiable.  Entries of hderivs[k] for k>=1 are
                                // singletons [v] or pairs [left,right]; hderivs[0] is plain points.
-                               hderivs = nurbs_curve(hctrl, degree, u=u, splinesteps=splinesteps,
+                               hderivs = _nurbs_poly(hctrl, degree, u=u, splinesteps=splinesteps, raw=true,
                                                      mult=mult, knots=knots, type=type,
                                                      deriv=[for(k=[0:1:max_d]) k], two_sided=true, close_loop=close_loop),
                                n_u     = len(hderivs[0]),
@@ -436,10 +436,13 @@ function nurbs_curve(control,degree,splinesteps,u,  mult,weights,type="clamped",
                           is_list(deriv) ?
                               [for(d=deriv) [for(i=[0:1:n_u-1])
                                   d==0 ? select(hderivs[0][i],0,-2)/last(hderivs[0][i])
-                                       : _sided_out(geo_lr[i][0][d], geo_lr[i][1][d], d, two_sided)]]
+                                       : _nurbs_sides(geo_lr[i][0],geo_lr[i][1],d,two_sided)]]
                           :
-                              [for(i=[0:1:n_u-1]) _sided_out(geo_lr[i][0][deriv], geo_lr[i][1][deriv], deriv, two_sided)]
-  :
+                              [for(i=[0:1:n_u-1]) _nurbs_sides(geo_lr[i][0],geo_lr[i][1],deriv,two_sided)]
+  : _nurbs_poly(control,degree,splinesteps,u,mult,type,knots,deriv,two_sided,close_loop);
+
+// Keep homogeneous sides distinct until division by the sample weight.
+function _nurbs_poly(control,degree,splinesteps,u,mult,type,knots,deriv,two_sided,close_loop,raw=false) =
     let(
          pinfo   = _nurbs_param_info(control, degree, mult, type, knots),
          control = pinfo[0],
@@ -465,35 +468,17 @@ function nurbs_curve(control,degree,splinesteps,u,  mult,weights,type="clamped",
              _active_nurbs_span(knot,t,degree,len(control),t==bound[1])],
          nurbs_pts =
                    deriv != 0 ?
-                       // Chain rule: t = bound[0] + (bound[1]-bound[0])*u, so
-                       // d^k/du^k = (bound[1]-bound[0])^k * d^k/dt^k.
+                       // Knots were normalized to public u before span selection.
                        let(
-                           // Knot-run info for every evaluation point: [first_index, multiplicity]
-                           // when the point lies (approx) on a knot, undef otherwise.  Used to
-                           // detect points where the requested derivative order may not exist.
-                           runinfo = [for(uval=adjusted_u) _knot_run_info(knot, uval)]
+                           runs=[for(t=adjusted_u) _knot_run_info(knot,t)],
+                           orders=is_list(deriv) ? deriv : [deriv],
+                           values=[for(d=orders) [for(i=idx(adjusted_u))
+                               let(k=knotidx_list[i], t=adjusted_u[i],
+                                   base=_nurbs_eval_deriv(knot,select(control,k-degree,k),t,k,degree,d))
+                               d==0 ? base : _deriv_sided(base,d,runs[i],t,knot,control,degree,type,two_sided,raw)
+                           ]]
                        )
-                       is_list(deriv) ?
-                           [for(d=deriv)
-                               let(scale = is_undef(bound) || d==0 ? 1 : pow(bound[1]-bound[0], d))
-                               [for(i=idx(adjusted_u))
-                                   let(base = scale * _nurbs_eval_deriv(knot,
-                                                             select(control, knotidx_list[i]-degree, knotidx_list[i]),
-                                                             adjusted_u[i], knotidx_list[i], degree, d))
-                                   d==0 ? base
-                                   : _deriv_sided(base, d, runinfo[i], adjusted_u[i], knot, control,
-                                                  degree, type, scale, two_sided)
-                               ]
-                           ]
-                       : // integer deriv > 0: flat list of derivative entries
-                         let(scale = is_undef(bound) ? 1 : pow(bound[1]-bound[0], deriv))
-                         [for(i=idx(adjusted_u))
-                             let(base = scale * _nurbs_eval_deriv(knot,
-                                                       select(control, knotidx_list[i]-degree, knotidx_list[i]),
-                                                       adjusted_u[i], knotidx_list[i], degree, deriv))
-                             _deriv_sided(base, deriv, runinfo[i], adjusted_u[i], knot, control,
-                                          degree, type, scale, two_sided)
-                         ]
+                       is_list(deriv) ? values : values[0]
                    : [for(i=idx(adjusted_u))
                          let(k=knotidx_list[i])
                          _nurbs_pt(knot,select(control,k-degree,k),adjusted_u[i],1,degree,k)]
@@ -548,10 +533,10 @@ function _nurbs_eval_deriv(knot, local_ctrl, u, k, p, d) =
 
 
 // Locate t in the knot vector: returns [first_index, multiplicity] of the run of
-// knots (approx) equal to t, or undef when t does not lie on a knot.
+// knots equal to t, or undef when t does not lie on a knot.
 
 function _knot_run_info(knot, t) =
-    let(idxs = [for(i=idx(knot)) if (approx(knot[i], t)) i])
+    let(idxs = [for(i=idx(knot)) if (knot[i]==t) i])
     idxs == [] ? undef : [idxs[0], len(idxs)];
 
 
@@ -560,11 +545,12 @@ function _knot_run_info(knot, t) =
 // (derivative magnitudes scale with the curve size, so the absolute EPSILON of
 // approx() alone would misclassify large curves).
 
-function _sided_out(left, right, d, two_sided) =
-    d == 0 ? left
-  : approx(left, right, EPSILON * (1 + norm(left) + norm(right)))
-      ? (two_sided ? [left] : left)
-  : two_sided ? [left, right] : NAN;
+// Equal higher derivatives do not repair a jump in a lower order.
+function _nurbs_sides(left,right,d,two_sided) =
+    let(jumps=[for(k=[1:1:d])
+        if (!approx(left[k],right[k],EPSILON*(1+norm(left[k])+norm(right[k])))) k])
+    jumps==[] ? (two_sided ? [left[d]] : left[d])
+  : two_sided ? [left[d],right[d]] : NAN;
 
 
 // Resolve the d-th derivative at an evaluation point that may fall on a knot
@@ -584,22 +570,12 @@ function _sided_out(left, right, d, two_sided) =
 // periodic, so the side missing at one end of the seam is evaluated at the
 // other end.
 //
-// A clamped/open curve whose first and last control points coincide is also
-// periodic at its domain boundary even though its type is not "closed" --
-// this is BOSL2's own documented pattern for gluing curve segments into a
-// loop via a repeated endpoint (see the nurbs_curve() "gluing two
-// semi-circles together" example), and it is exactly what
-// nurbs_interp(closed=true, corners=...) produces: corners force a
-// "clamped" assembly, but the assembled curve starts and ends at the same
-// corner point, so u=0 and u=1 are the same point in space with a real
-// corner there.  The wraparound math below only depends on knot[degree]
-// being the domain-start value and knot[len(control)] the domain-end value
-// (both true for clamped and open knot vectors by construction, independent
-// of any array extension), so the same formula that handles the "closed"
-// type's pre-extended arrays works unchanged on the plain unextended arrays
-// of such a loop.
+// Open splines can have identical end controls but distinct evaluated endpoints.
+function _nurbs_endpoint(knot,ctrl,p,end) =
+    let(t=knot[end ? len(ctrl) : p], k=_active_nurbs_span(knot,t,p,len(ctrl),end))
+    _nurbs_eval_deriv(knot,select(ctrl,k-p,k),t,k,p,0);
 
-function _deriv_sided(base, d, run, t, knot, control, degree, type, scale, two_sided) =
+function _deriv_sided(base, d, run, t, knot, control, degree, type, two_sided, raw) =
     is_undef(run) || d <= degree - run[1] ? (two_sided ? [base] : base)
   : let(
         n_ctrl    = len(control),
@@ -607,9 +583,10 @@ function _deriv_sided(base, d, run, t, knot, control, degree, type, scale, two_s
         k_r       = run[0] + run[1] - 1,
         valid_l   = k_l >= degree,
         valid_r   = k_r <= n_ctrl - 1,
-        loop_ends = type != "closed"
-                  && approx(control[0], last(control),
-                            EPSILON * (1 + norm(control[0]) + norm(last(control))))
+        loop_ends = (!valid_l || !valid_r) && type != "closed"
+                  && approx(control[0],last(control))
+                  && (type=="clamped" || approx(_nurbs_endpoint(knot,control,degree,false),
+                                                _nurbs_endpoint(knot,control,degree,true)))
     )
     type != "closed" && !loop_ends && (!valid_l || !valid_r) ? (two_sided ? [base] : base)
   : let(
@@ -619,10 +596,12 @@ function _deriv_sided(base, d, run, t, knot, control, degree, type, scale, two_s
         rrun  = valid_r ? run : _knot_run_info(knot, knot[degree]),
         rt    = valid_r ? t   : knot[degree],
         rk    = valid_r ? k_r : rrun[0] + rrun[1] - 1,
-        left  = scale * _nurbs_eval_deriv(knot, select(control, lk-degree, lk), lt, lk, degree, d),
-        right = scale * _nurbs_eval_deriv(knot, select(control, rk-degree, rk), rt, rk, degree, d)
+        lc = select(control,lk-degree,lk),
+        rc = select(control,rk-degree,rk),
+        left = [for(k=[0:1:d]) _nurbs_eval_deriv(knot,lc,lt,lk,degree,k)],
+        right = [for(k=[0:1:d]) _nurbs_eval_deriv(knot,rc,rt,rk,degree,k)]
     )
-    _sided_out(left, right, d, two_sided);
+    raw ? [left[d],right[d]] : _nurbs_sides(left,right,d,two_sided);
 
 
 // Binomial coefficient C(n,k), computed recursively via Pascal's triangle.
@@ -1203,7 +1182,8 @@ function nurbs_interp(points, degree, method="centripetal", closed=false,
         n        = len(points),
         u        = type == "closed" && !is_string(raw[3])
                    ? list_rotate(
-                         _interp_params(list_rotate(points, rot), method, closed=true),
+                         is_list(raw[3]) ? raw[3] :
+                             _interp_params(list_rotate(points, rot), method, closed=true),
                          -rot)
                    : type == "closed"
                      ? let(
@@ -1827,586 +1807,4 @@ function nurbs_cut(dist, control, degree, mult, weights, type="clamped", knots,
     assert(!is_undef(loc), "nurbs_cut: failed to bracket the requested distance")
     _nurbs_cut_bisect_dir(degree, pinfo, loc[0], loc[1], loc[2], tol, u_tol, maxdepth, maxiter, dim);
 
-
-
-// Section: NURBS Surfaces
-
-
-// Function: is_nurbs_patch()
-// Synopsis: Returns true if the given item looks like a NURBS patch.
-// Topics: NURBS Patches, Type Checking
-// Usage:
-//   bool = is_nurbs_patch(x);
-// Description:
-//   Returns true if the given item looks like a NURBS patch. (a 2D array of 3D points.)
-// Arguments:
-//   x = The value to check the type of.
-function is_nurbs_patch(x) =
-    is_list(x) && is_list(x[0]) && is_vector(x[0][0])
-      && [for (row = x) if (!is_list(row) || len(row) != len(x[0])) 1] == [];
-
-
-
-// Function: nurbs_patch_points()
-// Synopsis: Computes specified point(s) on a NURBS surface patch
-// Topics: NURBS Patches
-// See Also: nurbs_vnf(), nurbs_normals(), nurbs_curve()
-// Usage:
-//   pointgrid = nurbs_patch_points(patch, degree, [splinesteps], [u=], [v=], [weights=], [type=], [mult=], [knots=]);
-// Description:
-//   Sample a NURBS patch on a point set.  If you give splinesteps then it will sampled uniformly in the spline
-//   parameter between the knots, ensuring that a sample appears at every knot.  If you instead give u and v then
-//   the values at those points in parameter space will be returned.  The various NURBS parameters can all be
-//   single values, if the NURBS has the same parameters in both directions, or pairs listing the value for the
-//   two directions.  If you want uniform knots in one direction and specified knots in the other you can
-//   give `undef` as the knot vector, e.g., `[undef,vknots]` to have uniform knots in the first dimension and
-//   specified knots in the second one.  You can do the same thing with the `mult` parameter.   
-// Arguments:
-//   patch = rectangular list of control points in any dimension, or a NURBS parameter list
-//   degree = a scalar or 2-vector giving the degree of the NURBS in the two directions
-//   splinesteps = a scalar or 2-vector giving the number of segments between each knot in the two directions
-//   ---
-//   u = evaluation points in the u direction of the patch
-//   v = evaluation points in the v direction of the patch
-//   mult = a single list or pair of lists giving the knot multiplicity in the two directions. Default: all 1
-//   knots = a single list or pair of lists giving the knot vector in each of the two directions.  Default: uniform
-//   weights = a matrix whose size corresponds to `patch` giving the weight at each control point in the patch.  Default: all 1
-//   type = a single string or pair of strings giving the NURBS type, where each entry is one of "clamped", "open" or "closed".  Default: "clamped"
-// Example(3D,NoScale): Computing points on a patch using ranges
-//   patch = [
-//       [[-50, 50,  0], [-16, 50,  20], [ 16, 50,  20], [50, 50,  0]],
-//       [[-50, 16, 20], [-16, 16,  40], [ 16, 16,  40], [50, 16, 20]],
-//       [[-50,-16, 20], [-16,-16,  40], [ 16,-16,  40], [50,-16, 20]],
-//       [[-50,-50,  0], [-16,-50,  20], [ 16,-50,  20], [50,-50,  0]],
-//   ];
-//   pts = nurbs_patch_points(patch, 3, u=[0:.1:1], v=[0:.3:1]);
-//   move_copies(flatten(pts)) sphere(r=2,$fn=16);
-// Example(3D,NoScale): Computing points using splinesteps
-//   patch = [
-//       [[-50, 50,  0], [-16, 50,  20], [ 16, 50,  20], [50, 50,  0]],
-//       [[-50, 16, 20], [-16, 16,  40], [ 16, 16,  40], [50, 16, 20]],
-//       [[-50,-16, 20], [-16,-16,  40], [ 16,-16,  40], [50,-16, 20]],
-//       [[-50,-50,  0], [-16,-50,  20], [ 16,-50,  20], [50,-50,  0]],
-//   ];
-//   pts = nurbs_patch_points(patch, 3, splinesteps=5);
-//   move_copies(flatten(pts)) sphere(r=2,$fn=16);
-
-function nurbs_patch_points(patch, degree, splinesteps, u, v, weights, type=["clamped","clamped"], mult=[undef,undef], knots=[undef,undef]) =
-    is_list(patch) && _valid_surface_type(patch[0]) ?
-       assert(len(patch)>=6, "NURBS parameter list is invalid")
-       assert(num_defined([degree,weights])==0 && mult==[undef,undef] && knots==[undef,undef],
-              "Cannot give degree, mult, weights or knots when you provide a NURBS parameter list")
-       nurbs_patch_points(patch[2], patch[1], splinesteps, u, v, patch[5], patch[0], knots=patch[3],mult=patch[4])
-  : assert(is_undef(splinesteps) || !any_defined([u,v]), "Cannot combine splinesteps with u and v")
-    is_def(weights) ?
-       assert(is_matrix(weights,len(patch),len(patch[0])), "The weights parameter must be a matrix that matches the size of the patch array")
-       assert(all_positive(flatten(weights)), "The weights must all be positive: a zero weight makes the surface undefined at that point, and negative weights are not supported")
-       let(
-            patch = [for(i=idx(patch)) [for (j=idx(patch[0])) [each patch[i][j]*weights[i][j], weights[i][j]]]],
-            pts = nurbs_patch_points(patch=patch, degree=degree, splinesteps=splinesteps, u=u, v=v, type=type, mult=mult, knots=knots)
-       )
-       // The homogeneous recursion returns a single point when u and v are both
-       // scalars, a list of points when exactly one is scalar, and a grid
-       // otherwise; dehomogenize whichever shape came back.
-       is_num(u) && is_num(v) ? select(pts,0,-2)/last(pts)
-     : is_num(u) || is_num(v) ? [for (pt=pts) select(pt,0,-2)/last(pt)]
-     : [for(row=pts) [for (pt=row) select(pt,0,-2)/last(pt)]]
-   :
-    assert(is_undef(u) || is_range(u) || is_vector(u) || is_finite(u), "Input u is invalid")
-    assert(is_undef(v) || is_range(v) || is_vector(v) || is_finite(v), "Input v is invalid")
-    assert(num_defined([u,v])!=1, "Must define both u and v (when using)")
-    let(
-        u=is_range(u) ? list(u) : u,
-        v=is_range(v) ? list(v) : v,
-        degree = force_list(degree,2),
-        type = force_list(type,2),
-        splinesteps = is_undef(splinesteps) ? [undef,undef] : force_list(splinesteps,2),
-        mult = is_vector(mult) || is_undef(mult) ? [mult,mult]
-             : assert((is_undef(mult[0]) || is_vector(mult[0])) && (is_undef(mult[1]) || is_vector(mult[1])), "mult must be a vector or list of two vectors")
-               mult,
-        knots = is_vector(knots) || is_undef(knots) ? [knots,knots]
-              : assert((is_undef(knots[0]) || is_vector(knots[0])) && (is_undef(knots[1]) || is_vector(knots[1])), "knots must be a vector or list of two vectors")
-                knots
-    )
-    is_num(u) && is_num(v)? nurbs_curve([for (control=patch) nurbs_curve(control, degree[1], u=v, type=type[1], mult=mult[1], knots=knots[1])],
-                                        degree[0], u=u, type=type[0], mult=mult[0], knots=knots[0])
-  : is_num(u) ? nurbs_patch_points(patch, degree, u=[u], v=v, knots=knots, mult=mult, type=type)[0]
-  : is_num(v) ? column(nurbs_patch_points(patch, degree, u=u, v=[v], knots=knots, mult=mult, type=type),0)
-  :                                      
-    let(
-        vsplines = [for (i = idx(patch[0])) nurbs_curve(column(patch,i), degree[0], splinesteps=splinesteps[0],u=u, type=type[0],mult=mult[0],knots=knots[0])]
-    )
-    [for (i = idx(vsplines[0])) nurbs_curve(column(vsplines,i), degree[1], splinesteps=splinesteps[1], u=v, mult=mult[1], knots=knots[1], type=type[1])];
-
-
-// Function: nurbs_normals()
-// Synopsis: Computes unit normal(s) of a NURBS surface patch, tracking per-sector normals at creases.
-// Topics: NURBS Patches
-// See Also: nurbs_patch_points(), nurbs_vnf(), nurbs_curve()
-// Usage:
-//   normalgrid = nurbs_normals(patch, degree, [splinesteps], [u=], [v=], [weights=], [type=], [mult=], [knots=], [two_sided=]);
-// Description:
-//   Computes unit surface normals of a 3D NURBS patch at the same sample points that
-//   {{nurbs_patch_points()}} would produce: uniformly in the spline parameter with `splinesteps`, or at the
-//   given `u` and `v` parameter values.  The output is a grid of normal entries indexed `[u_index][v_index]`
-//   (a single entry when both `u` and `v` are scalars).  The normal is computed as the unit vector in the
-//   direction of the cross product $\partial S/\partial u \times \partial S/\partial v$, so its orientation
-//   follows the right-hand rule from the u direction to the v direction; negate the result if you need the
-//   opposite orientation.
-//   .
-//   A NURBS surface need not be smooth everywhere.  A knot with multiplicity equal to the degree creates a
-//   crease running across the surface, and `splinesteps` sampling places sample points exactly on every
-//   knot, so crease points are hit routinely.  Crossing a crease in the u direction, the partial
-//   $\partial S/\partial u$ jumps while $\partial S/\partial v$ stays continuous, and vice versa, so a
-//   sample point can carry one normal (smooth), two normals (on one crease), or four normals (at the
-//   crossing point of creases in both directions).  The `two_sided` parameter selects how these are
-//   reported:
-//   - `two_sided=false` (default) — every entry is a single unit vector.  Where the normal is not unique,
-//     or where the surface is degenerate (a zero tangent, e.g. on an edge collapsed to a point, or parallel
-//     tangents), the entry is `NAN`.  You can detect these entries with `is_nan()`.
-//   - `two_sided=true` — every entry is a list.  At points with a unique normal it is a singleton `[n]`.
-//     Where the one-sided normals differ it is a 2×2 matrix of sector normals indexed
-//     `[u_side][v_side]` with side 0 the minus (lower parameter) side and side 1 the plus side:
-//     `[[n(u-,v-), n(u-,v+)], [n(u+,v-), n(u+,v+)]]`.
-//     On a crease in u only, the two rows differ and the entries within each row are equal, so the pair of
-//     normals `[n(u-), n(u+)]` is column 0 of the matrix; on a crease in v only, the columns differ and
-//     `[n(v-), n(v+)]` is row 0.  At a crossing all four sectors can differ.  Degenerate sectors are `NAN`
-//     inside the matrix.  Test `len(entry)==1` to detect unique normals.
-//   .
-//   Uniqueness is decided by comparing the sector normals themselves, not from knot multiplicity, so a
-//   surface that is geometrically smooth across a parametric crease (for example, a surface built from
-//   rational circle arcs, where the tangent speed jumps but its direction does not) reports a unique
-//   normal there.  At clamped or open patch boundaries only one side of the surface exists and the
-//   one-sided normal is reported as the normal; surfaces are periodic in the closed direction, so both sides
-//   exist everywhere including the seam, and a clamped surface whose first and last control points
-//   coincide row-by-row is likewise treated as periodic at its boundary (see {{nurbs_curve()}}).
-// Arguments:
-//   patch = rectangular list of 3D control points, or a NURBS parameter list
-//   degree = a scalar or 2-vector giving the degree of the NURBS in the two directions
-//   splinesteps = a scalar or 2-vector giving the number of segments between each knot in the two directions.  Default: 16 if `u` and `v` are not given
-//   ---
-//   u = evaluation points in the u direction of the patch
-//   v = evaluation points in the v direction of the patch
-//   mult = a single list or pair of lists giving the knot multiplicity in the two directions.  Default: all 1
-//   knots = a single list or pair of lists giving the knot vector in each of the two directions.  Default: uniform
-//   weights = a matrix whose size corresponds to `patch` giving the weight at each control point in the patch.  Default: all 1
-//   type = a single string or pair of strings giving the NURBS type, where each entry is one of "clamped", "open" or "closed".  Default: "clamped"
-//   two_sided = If true, return each entry as a singleton `[n]` where the normal is unique and as a 2×2 matrix of sector normals where it is not.  If false, return plain unit vectors, with NAN where the normal is not unique.  Default: false
-// Example(3D,NoScale): Normals drawn along a smooth patch
-//   patch = [
-//       [[-50, 50,  0], [-16, 50,  20], [ 16, 50,  20], [50, 50,  0]],
-//       [[-50, 16, 20], [-16, 16,  40], [ 16, 16,  40], [50, 16, 20]],
-//       [[-50,-16, 20], [-16,-16,  40], [ 16,-16,  40], [50,-16, 20]],
-//       [[-50,-50,  0], [-16,-50,  20], [ 16,-50,  20], [50,-50,  0]],
-//   ];
-//   pts = nurbs_patch_points(patch, 3, splinesteps=5);
-//   nrm = nurbs_normals(patch, 3, splinesteps=5);
-//   vnf_polyhedron(vnf_vertex_array(pts));
-//   for (a=idx(pts), b=idx(pts[0]))
-//       stroke([pts[a][b], pts[a][b]+12*nrm[a][b]], width=1, endcap2="arrow2");
-// Example(3D,NoScale): This patch has a crease (multiplicity-2 knot in a quadratic direction).  On the crease the normal is not unique: `two_sided=true` returns the sector normals, drawn here in red and blue for the two sides of the crease.
-//   patch = [for (i=[0:4]) [for (j=[0:3]) [i*25, j*25, i==2 ? 40 : 0]]];
-//   pts = nurbs_patch_points(patch, [2,3], mult=[[1,2,1],undef], splinesteps=4);
-//   nrm = nurbs_normals(patch, [2,3], mult=[[1,2,1],undef], splinesteps=4, two_sided=true);
-//   vnf_polyhedron(vnf_vertex_array(pts));
-//   for (a=idx(pts), b=idx(pts[0]))
-//       if (len(nrm[a][b])==1)
-//           stroke([pts[a][b], pts[a][b]+12*nrm[a][b][0]], width=1, endcap2="arrow2");
-//       else {
-//           color("red")  stroke([pts[a][b], pts[a][b]+14*nrm[a][b][0][0]], width=1, endcap2="arrow2");
-//           color("blue") stroke([pts[a][b], pts[a][b]+14*nrm[a][b][1][0]], width=1, endcap2="arrow2");
-//       }
-// Example(3D,Med,VPT=[0,0,20],VPR=[60,0,25],VPD=320): An interpolated surface with creases in both directions ({{nurbs_interp_surface()}} with `row_edges=` and `col_edges=`).  The loop below draws every distinct sector normal, colored by its position in the sector matrix: red = (u-,v-), blue = (u-,v+), orange = (u+,v-), purple = (u+,v+).  A row crease shows red+orange pairs, a column crease shows red+blue pairs, and their crossing on the peak shows four distinct sector normals.  Note that whether two normals appear is decided by the geometry, not by the crease knots alone: the boundary data here folds along with the interior, so the pairs persist to the patch edge — if a boundary row is a straight line the crease flattens out there and the sector normals merge into a single normal.
-//   surface = [
-//     [[-50, 50, 0], [-30, 50,  0], [ 0, 50, 0], [30, 50,  0], [50, 50, 0]],
-//     [[-50, 25, 0], [-30, 25, 10], [ 0, 25, 30], [30, 25, 10], [50, 25, 0]],
-//     [[-50,  0, 0], [-30,  0, 30], [ 0,  0, 50], [30,  0, 30], [50,  0, 0]],
-//     [[-50,-25, 0], [-30,-25, 10], [ 0,-25, 30], [30,-25, 10], [50,-25, 0]],
-//     [[-50,-50, 0], [-30,-50,  0], [ 0,-50, 0], [30,-50,  0], [50,-50, 0]],
-//   ];
-//   nurbs_interp_surface(surface, 3, row_edges=2, col_edges=2);
-//   S = nurbs_interp_surface(surface, 3, row_edges=2, col_edges=2);
-//   pts = nurbs_patch_points(S, splinesteps=5);
-//   nrm = nurbs_normals(S, splinesteps=5, two_sided=true);
-//   sector_color = [["red","blue"],["orange","purple"]];
-//   for (a=idx(pts), b=idx(pts[0])) {
-//       p = pts[a][b];
-//       n = nrm[a][b];
-//       if (len(n)==1)
-//           color("green") stroke([p, p+10*n[0]], width=0.6, endcap2="arrow2");
-//       else
-//           for (i=[0,1], j=[0,1]) {
-//               dup = [for (pi=[0,1], pj=[0,1])
-//                         if ((pi<i || (pi==i && pj<j)) && approx(n[pi][pj], n[i][j], 1e-6)) 1] != [];
-//               if (!dup)
-//                   color(sector_color[i][j])
-//                       stroke([p, p+12*n[i][j]], width=0.6, endcap2="arrow2");
-//           }
-//   }
-
-function nurbs_normals(patch, degree, splinesteps, u, v, weights, type=["clamped","clamped"], mult=[undef,undef], knots=[undef,undef], two_sided=false) =
-    is_list(patch) && _valid_surface_type(patch[0]) ?
-       assert(len(patch)>=6, "NURBS parameter list is invalid")
-       assert(num_defined([degree,weights])==0 && mult==[undef,undef] && knots==[undef,undef],
-              "Cannot give degree, mult, weights or knots when you provide a NURBS parameter list")
-       nurbs_normals(patch[2], patch[1], splinesteps, u, v, patch[5], patch[0], knots=patch[3], mult=patch[4], two_sided=two_sided)
-  : assert(is_undef(splinesteps) || !any_defined([u,v]), "Cannot combine splinesteps with u and v")
-    assert(is_bool(two_sided), "two_sided must be a boolean")
-    assert(is_nurbs_patch(patch), "Input patch is not a rectangular array of points")
-    assert(len(patch[0][0])==3, "nurbs_normals: control points must be 3D (normals are only defined for surfaces in 3-space)")
-    assert(is_undef(u) || is_range(u) || is_vector(u) || is_finite(u), "Input u is invalid")
-    assert(is_undef(v) || is_range(v) || is_vector(v) || is_finite(v), "Input v is invalid")
-    assert(num_defined([u,v])!=1, "Must define both u and v (when using)")
-    let(
-        rational = is_def(weights),
-        dummy = !rational ? 0
-              : assert(is_matrix(weights,len(patch),len(patch[0])), "The weights parameter must be a matrix that matches the size of the patch array")
-                assert(all_positive(flatten(weights)), "The weights must all be positive: a zero weight makes the surface undefined at that point, and negative weights are not supported")
-                0,
-        hpatch = !rational ? patch
-               : [for(i=idx(patch)) [for (j=idx(patch[0])) [each patch[i][j]*weights[i][j], weights[i][j]]]],
-        u = is_range(u) ? list(u) : u,
-        v = is_range(v) ? list(v) : v,
-        degree = force_list(degree,2),
-        type = force_list(type,2),
-        splinesteps = is_undef(splinesteps) ? [undef,undef] : force_list(splinesteps,2),
-        mult = is_vector(mult) || is_undef(mult) ? [mult,mult]
-             : assert((is_undef(mult[0]) || is_vector(mult[0])) && (is_undef(mult[1]) || is_vector(mult[1])), "mult must be a vector or list of two vectors")
-               mult,
-        knots = is_vector(knots) || is_undef(knots) ? [knots,knots]
-              : assert((is_undef(knots[0]) || is_vector(knots[0])) && (is_undef(knots[1]) || is_vector(knots[1])), "knots must be a vector or list of two vectors")
-                knots
-    )
-    is_num(u) && is_num(v) ?
-        _nurbs_normals_grid(hpatch, degree, splinesteps, [u], [v], type, mult, knots, rational, two_sided)[0][0]
-  : is_num(u) ? _nurbs_normals_grid(hpatch, degree, splinesteps, [u], v, type, mult, knots, rational, two_sided)[0]
-  : is_num(v) ? column(_nurbs_normals_grid(hpatch, degree, splinesteps, u, [v], type, mult, knots, rational, two_sided),0)
-  : _nurbs_normals_grid(hpatch, degree, splinesteps, u, v, type, mult, knots, rational, two_sided);
-
-
-// Tensor-product partial derivatives via the curve machinery: collapsing one
-// direction by plain evaluation leaves a curve in the other direction whose
-// derivative is the surface partial.  dS/du jumps only across u-creases
-// (its v dependence enters through the C0-continuous v basis) and dS/dv only
-// across v-creases, so the two-sided curve derivative in each direction
-// supplies exactly the sector tangents needed at creases.  For rational
-// patches collapse in homogeneous space, then pass geometric control points
-// and weights to the curve evaluator. This lets it recognize coincident
-// endpoints and use each side's own weight when differentiating at a seam.
-
-function _nurbs_partial(ctrl, degree, steps, samples, type, mult, knots, rational) =
-    nurbs_curve(rational ? [for (h=ctrl) select(h,0,-2)/last(h)] : ctrl,
-                degree, splinesteps=steps, u=samples, type=type, mult=mult, knots=knots,
-                weights=rational ? [for (h=ctrl) last(h)] : undef, deriv=1, two_sided=true);
-
-function _nurbs_normals_grid(hpatch, degree, splinesteps, u, v, type, mult, knots, rational, two_sided) =
-    let(
-        // collapse v, then differentiate in u
-        rowcurves = [for (r = idx(hpatch))
-            nurbs_curve(hpatch[r], degree[1], splinesteps=splinesteps[1], u=v, type=type[1], mult=mult[1], knots=knots[1])],
-        ures = [for (b = idx(rowcurves[0]))
-            _nurbs_partial(column(rowcurves,b), degree[0], splinesteps[0], u,
-                           type[0], mult[0], knots[0], rational)],
-        // collapse u, then differentiate in v
-        colcurves = [for (c = idx(hpatch[0]))
-            nurbs_curve(column(hpatch,c), degree[0], splinesteps=splinesteps[0], u=u, type=type[0], mult=mult[0], knots=knots[0])],
-        vres = [for (a = idx(colcurves[0]))
-            _nurbs_partial(column(colcurves,a), degree[1], splinesteps[1], v,
-                           type[1], mult[1], knots[1], rational)]
-    )
-    [for (a = idx(colcurves[0]))
-        [for (b = idx(rowcurves[0]))
-            _nurbs_normal_at(ures[b][a], vres[a][b], two_sided)]];
-
-
-// Assemble the normal entry at one sample point from the (possibly two-sided)
-// geometric partials.  su and sv are singletons [t] or pairs [t_minus,t_plus]
-// as returned by nurbs_curve(two_sided=true).
-
-function _nurbs_normal_at(su, sv, two_sided) =
-    let(
-        m  = [for (i = [0,1])
-                 [for (j = [0,1])
-                     let(
-                         a = su[min(i, len(su)-1)],
-                         b = sv[min(j, len(sv)-1)],
-                         c = cross(a, b)
-                     )
-                     norm(c) <= EPSILON * (1 + norm(a)*norm(b)) ? NAN : c/norm(c)]],
-        flat = [m[0][0], m[0][1], m[1][0], m[1][1]],
-        ndef = [for (x = flat) if (is_vector(x)) x],
-        unique = len(ndef) == 0 ? true
-               : len(ndef) == 4 && [for (x = ndef) if (!approx(x, ndef[0], 1e-6)) 1] == []
-    )
-    unique ? (len(ndef) == 0 ? (two_sided ? [NAN] : NAN)
-                             : (two_sided ? [ndef[0]] : ndef[0]))
-  : two_sided ? m : NAN;
-
-
-// Function&Module: nurbs_vnf()
-// Synopsis: Generates a (possibly non-manifold) VNF for a single NURBS surface patch.
-// SynTags: VNF
-// Topics: NURBS Patches
-// See Also: nurbs_patch_points(), nurbs_normals()
-// Usage: (as a function)
-//   vnf = nurbs_vnf(patch, degree, [splinesteps], [mult=], [knots=], [weights=], [type=], [style=], [reverse=], [triangulate=], [caps=], [cap1=], [cap2=]);
-// Usage: (as a module)
-//   nurbs_vnf(patch, degree, [splinesteps], [mult=], [knots=], [weights=], [type=], [style=], [reverse=], [triangulate=], [caps=], [cap1=], [cap2=], [convexity=], [cp=], [anchor=], [spin=], [orient=], [atype=], ...) CHILDREN;
-// Description:
-//   Compute a (possibly non-manifold) VNF for a NURBS.  The input patch must be an array of control points or a NURBS parameter list.  If weights is given it
-//   must be an array of weights that matches the size of the control points.  The style parameter
-//   gives the {{vnf_vertex_array()}} style to use.  The other parameters may specify the NURBS parameters in the two directions
-//   by giving a single value, which applies to both directions, or a list of two values to specify different values in each direction.
-//   You can specify undef for for a direction to keep the default, such as `mult=[undef,v_multiplicity]`.
-//   .
-//   Instead of providing separate parameters you can give a first parameter as a NURBS parameter list: `[type, degree, control, knots, mult, weights]`.  
-// Arguments:
-//   patch = rectangular list of control points in any dimension, or a NURBS parameter list
-//   degree = a scalar or 2-vector giving the degree of the NURBS in the two directions
-//   splinesteps = a scalar or 2-vector giving the number of segments between each knot in the two directions.  Default: 16
-//   ---
-//   mult = a single list or pair of lists giving the knot multiplicity in the two directions.  Default: all 1
-//   knots = a single list of pair of lists giving the knot vector in each of the two directions.  Default: uniform
-//   weights = a matrix, matching the dimensions of the patch array, giving the weight at each control point.  Default: all 1
-//   type = a single string or pair of strings giving the NURBS type, where each entry is one of "clamped", "open" or "closed".  Default: "clamped"
-//   caps = If true, add endcap faces to both ends.  The type must be ["clamped","closed"] or ["closed","clamped"] to enable caps.  
-//   cap1 = If true, add an endcap face to the first end.
-//   cap2 = If true, add an endcap face to the second end.
-//   reverse = If true, reverse all face normals.
-//   style = {{vnf_vertex_array ()}} style to use for triangulating the surface.  Default: "default"
-//   triangulate = If true, triangulates endcaps to resolve possible CGAL issues.  This can be an expensive operation if the endcaps are complex.  Default: false
-//   cp = (module) Centerpoint for determining intersection anchors or centering the shape.  Determines the base of the anchor vector.  Can be "centroid", "mean", "box" or a 3D point.  Default: "centroid"
-//   anchor = (module) Translate so anchor point is at origin (0,0,0).  See [anchor](attachments.scad#subsection-anchor).  Default: `"origin"`
-//   spin = (module) Rotate this many degrees around the Z axis after anchor.  See [spin](attachments.scad#subsection-spin).  Default: `0`
-//   orient = (module) Vector to rotate top toward, after spin. See [orient](attachments.scad#subsection-orient).  Default: `UP`
-//   atype = (module) Select "hull" or "intersect" anchor type.  Default: "hull"
-// Example(3D): Quadratic B-spline surface
-//   patch = [
-//       [[-50, 50,  0], [-16, 50,  20], [ 16, 50,  20], [50, 50,  0]],
-//       [[-50, 16, 20], [-16, 16,  40], [ 16, 16,  40], [50, 16, 20]],
-//       [[-50,-16, 20], [-16,-16,  40], [ 16,-16,  40], [50,-16, 20]],
-//       [[-50,-50,  0], [-16,-50,  20], [ 16,-50,  20], [50,-50,  0]],
-//   ];
-//   vnf = nurbs_vnf(patch, 2);
-//   vnf_polyhedron(vnf);
-// Example(3D): Cubic B-spline surface
-//   patch = [
-//       [[-50, 50,  0], [-16, 50,  20], [ 16, 50,  20], [50, 50,  0]],
-//       [[-50, 16, 20], [-16, 16,  40], [ 16, 16,  40], [50, 16, 20]],
-//       [[-50,-16, 20], [-16,-16,  40], [ 16,-16,  40], [50,-16, 20]],
-//       [[-50,-50,  0], [-16,-50,  20], [ 16,-50,  20], [50,-50,  0]],
-//   ];
-//   vnf = nurbs_vnf(patch, 3);
-//   vnf_polyhedron(vnf); 
-// Example(3D): Cubic B-spline surface, closed in one direction
-//   patch = [
-//       [[-50, 50,  0], [-16, 50,  20], [ 16, 50,  20], [50, 50,  0]],
-//       [[-50, 16, 20], [-16, 16,  40], [ 16, 16,  40], [50, 16, 20]],
-//       [[-50,-16, 20], [-16,-16,  40], [ 16,-16,  40], [50,-16, 20]],
-//       [[-50,-50,  0], [-16,-50,  20], [ 16,-50,  20], [50,-50,  0]],
-//   ];
-//   vnf = nurbs_vnf(patch, 3, type=["closed","clamped"]);
-//   vnf_polyhedron(vnf); 
-// Example(3D): B-spline surface cubic in one direction, quadratic in the other
-//   patch = [
-//       [[-50, 50,  0], [-16, 50,  20], [ 16, 50,  20], [50, 50,  0]],
-//       [[-50, 16, 20], [-16, 16,  40], [ 16, 16,  40], [50, 16, 20]],
-//       [[-50,-16, 20], [-16,-16,  40], [ 16,-16,  40], [50,-16, 20]],
-//       [[-50,-50,  0], [-16,-50,  20], [ 16,-50,  20], [50,-50,  0]],
-//   ];
-//   vnf = nurbs_vnf(patch, [3,2],type=["closed","clamped"]);
-//   vnf_polyhedron(vnf); 
-// Example(3D): The sphere can be represented using NURBS
-//   patch = [
-//             [[0,0,1], [0,0,1], [0,0,1],  [0,0,1],  [0,0,1],    [0,0,1],  [0,0,1]],
-//             [[2,0,1], [2,4,1], [-2,4,1], [-2,0,1], [-2,-4,1],  [2,-4,1], [2,0,1]],
-//             [[2,0,-1],[2,4,-1],[-2,4,-1],[-2,0,-1],[-2,-4,-1], [2,-4,-1],[2,0,-1]],
-//             [[0,0,-1],[0,0,-1],[0,0,-1], [0,0,-1], [0,0,-1],   [0,0,-1], [0,0,-1]]
-//           ];
-//   weights = [
-//              [9,3,3,9,3,3,9],
-//              [3,1,1,3,1,1,3],
-//              [3,1,1,3,1,1,3],
-//              [9,3,3,9,3,3,9],
-//             ]/9;
-//   vknots = [0, 1/2, 1/2, 1/2, 1];               
-//   vnf = nurbs_vnf(patch, 3,weights=weights, knots=[undef,vknots]);
-//   vnf_polyhedron(vnf);    
-function nurbs_vnf(patch, degree, splinesteps=16, weights, type="clamped", mult, knots, style="default", reverse=false, triangulate=false, caps,cap1,cap2) =
-   is_list(patch) && _valid_surface_type(patch[0]) ?
-      assert(len(patch)>=6, "NURBS parameter list is invalid")
-      assert(num_defined([degree,mult,weights,knots])==0,
-              "Cannot give degree, mult, weights or knots when you provide a NURBS parameter list")
-      nurbs_vnf(patch[2], patch[1], splinesteps, patch[5], patch[0], knots=patch[3], mult=patch[4], style=style,caps=caps,cap1=cap1,cap2=cap2,
-                                                               reverse=reverse, triangulate=triangulate)
- : assert(is_nurbs_patch(patch),"Input patch is not a rectangular array of points")
-   assert(_valid_surface_type(type), "type must be one of or a list of two of: \"closed\", \"clamped\" and \"open\"")
-   let(havecaps = num_true([caps,cap1,cap2])>0)
-   assert(!havecaps || type==["clamped","closed"] || type==["closed","clamped"],
-                    "Surface must be [\"closed\",\"clamped\"] or [\"clamped\",\"closed\"] for caps to be created")
-   let(
-        type = force_list(type,2),
-        havecaps = num_true([caps,cap1,cap2])>0,
-        flip = havecaps && type[0]=="closed",
-        pts = nurbs_patch_points(patch=patch, degree=degree, splinesteps=splinesteps, type=type, mult=mult, knots=knots, weights=weights),
-        tpts = flip ? (transpose(pts)) : pts
-   )
-   vnf_vertex_array(tpts, style=style, row_wrap=type[flip?1:0]=="closed", col_wrap=type[flip?0:1]=="closed",reverse=flip ? !reverse : reverse,triangulate=triangulate,
-                    caps=caps,cap1=cap1,cap2=cap2);
-
-
-function _valid_surface_type(type) =
-    in_list(type,["closed","clamped","open"]) ? true
-  : !is_list(type) || len(type)!=2 ? false
-  : _valid_surface_type(type[0]) && _valid_surface_type(type[1]);
-  
-
-
-module nurbs_vnf(patch, degree, splinesteps=16, weights, type="clamped", mult, knots, style="default", reverse=false, triangulate=false,
-                 convexity=2, cp="centroid", anchor="origin", spin=0, orient=UP, atype="hull", caps, cap1, cap2) 
-{
-   if (is_list(patch) && _valid_surface_type(patch[0])){
-       assert(len(patch)>=6, "NURBS parameter list is invalid");
-       assert(num_defined([degree,mult,weights,knots])==0,
-              "Cannot give degree, mult, weights or knots when you provide a NURBS parameter list");
-       nurbs_vnf(patch[2], patch[1], splinesteps, patch[5], patch[0], mult=patch[4], knots=patch[3], style=style, reverse=reverse, triangulate=triangulate,
-                 convexity=convexity, cp=cp, anchor=anchor, spin=spin, orient=orient, atype=atype, caps=caps, cap1=cap1, cap2=cap2) children();
-   }
-   else {
-       type = force_list(type,2);
-       havecaps = num_true([caps,cap1,cap2])>0;
-       dummy = 
-               assert(is_nurbs_patch(patch),"Input patch is not a rectangular array of points")
-               assert(_valid_surface_type(type), "type must be one of or a list of two of: \"closed\", \"clamped\" and \"open\"")
-               assert(!havecaps || type==["clamped","closed"] || type==["closed","clamped"],
-                      "Surface must be [\"closed\",\"clamped\"] or [\"clamped\",\"closed\"] for caps to be created");
-       flip = havecaps && type[0]=="closed";
-       pts = nurbs_patch_points(patch=patch, degree=degree, splinesteps=splinesteps, type=type, mult=mult, knots=knots, weights=weights);
-       tpts = flip ? (transpose(pts)) : pts;
-       vnf_vertex_array(tpts, style=style, row_wrap=type[flip?1:0]=="closed", col_wrap=type[flip?0:1]=="closed", reverse=flip ? !reverse : reverse, triangulate=triangulate, cp=cp,
-                        convexity=convexity, anchor=anchor, spin=spin, orient=orient, atype=atype, caps=caps, cap1=cap1, cap2=cap2) children();
-   }
-}
-
-
-// Function: nurbs_sheet()
-// Synopsis: Creates a thin sheet from a NURBS patch by offsetting along the patch normals.
-// SynTags: VNF
-// Topics: NURBS Patches
-// See Also: nurbs_normals(), nurbs_patch_points(), nurbs_vnf(), vnf_sheet()
-// Usage:
-//   vnf = nurbs_sheet(delta, patch, degree, [splinesteps=], [edge=], [style=], [weights=], [type=], [mult=], [knots=]);
-// Description:
-//   Constructs a thin sheet from a NURBS patch by offsetting the patch along its normal vectors, similar
-//   to bezier_sheet() for bezier patches.  The `delta` parameter is a 2-vector specifying the two offset
-//   distances for the surfaces that form the final sheet.  Positive values offset the patch from its
-//   "exterior" side, negative values from its "interior" side, so `delta=[0,-thickness]` leaves the
-//   original surface unchanged on the outside of the result.  The offsets must be small enough that no
-//   points cross each other when the offset is computed, because crossings result in invalid geometry
-//   and rendering errors that may not appear until you add other objects to your model.
-//   **It is your responsibility to avoid invalid geometry!**
-//   .
-//   Unlike bezier patches, NURBS surfaces can contain creases (knots with multiplicity equal to the
-//   degree, including those produced by `row_edges=`/`col_edges=` in {{nurbs_interp_surface()}}), where
-//   the surface normal is not unique and a plain normal offset would leave a gap (or an overlap) along
-//   the crease.  The `edge` parameter selects how the offset surface is joined across creases:
-//   - `edge="chamfer"` (default) — the two one-sided offset surfaces along a crease are connected with a flat
-//     strip, beveling the offset edge.  This is the simplest and most robust treatment.  Where two
-//     creases cross, the corner is closed with a single flat facet.
-//   - `edge="sharp"` — the offset preserves the sharp crease, like `delta=` with sharp corners
-//     in {{offset()}}: each point on a crease is offset along the miter direction that keeps it at the
-//     correct offset distance from the surface on every side of the crease.  Where two creases cross,
-//     the corner point is placed at the best-fit (least-squares) miter of all sector normals.  Note that
-//     just as with sharp corners in offset(), the miter distance grows without bound as a crease
-//     approaches a fold-back, so very sharp creases produce long spikes.
-//   - `edge="round"` — the gap along a crease is filled with a circular arc of radius equal to the
-//     offset distance, centered on the crease; the number of segments is determined by $fn (if set)
-//     or calculated from $fa (similar to how OpenSCAD generates circle segments); crease crossings are closed
-//     with a spherically blended corner patch.
-//   .
-//   Creases are detected from the computed sector normals of {{nurbs_normals()}}, not from the knot
-//   vector alone, so a surface that is geometrically smooth across a repeated knot is treated as smooth,
-//   and points where a crease flattens out (for example where it runs into a straight patch boundary)
-//   join without extra geometry.  Chamfer and round treatments apply to the concave side of a crease as
-//   well, where they produce a small inverted bevel; keep offsets small relative to the crease geometry
-//   to avoid self-intersection there.
-//   .
-//   The patch may be given as a control-point grid with the usual NURBS parameters, or as a NURBS
-//   parameter list such as the output of {{nurbs_interp_surface()}}.  Closed surfaces are
-//   supported: the sheet wraps around closed directions and flat edges are created only along
-//   clamped or open edges.  Surfaces with degenerate points (zero tangents, e.g. an edge collapsed to a
-//   point) cannot be offset and produce an error.
-//   .
-//   **Capping open ends:** {{nurbs_sheet()}} cannot offset surfaces with degenerate rows, which {{nurbs_interp_surface()}} uses
-//   with its `caps` parameter to create automatic caps. To cap the open ends of a sheet, create the sheet without degenerate rows,
-//   then manually add boundary caps by extracting the boundary points with {{nurbs_patch_points()}} at `u=[0]` or `u=[1]`, forming
-//   them into faces with {{vnf_vertex_array()}}, and joining them using {{vnf_join()}}. See the "Creating a capped sheet" example below.
-//   .
-// Arguments:
-//   delta = a 2-vector specifying two different offsets from the patch, in any order.  Positive values offset toward the patch "exterior" side, negative values toward the "interior" side.
-//   patch = rectangular list of 3D control points, or a NURBS parameter list
-//   degree = a scalar or 2-vector giving the degree of the NURBS in the two directions
-//   ---
-//   splinesteps = a scalar or 2-vector giving the number of segments between each knot in the two directions.  Default: 16
-//   edge = crease treatment, one of "sharp", "chamfer" or "round".  Default: "chamfer"
-//   style = {{vnf_vertex_array()}} style to use.  Default: "default"
-//   weights = a matrix whose size corresponds to `patch` giving the weight at each control point.  Default: all 1
-//   type = a single string or pair of strings giving the NURBS type, where each entry is one of "clamped", "open" or "closed".  Default: "clamped"
-//   mult = a single list or pair of lists giving the knot multiplicity in the two directions.  Default: all 1
-//   knots = a single list or pair of lists giving the knot vector in each of the two directions.  Default: uniform
-// Example(3D): A sheet from a smooth patch.  With `delta=[0,-10]` the original surface is unchanged on top.
-//   patch = [
-//       [[-50, 50,  0], [-16, 50,  20], [ 16, 50,  20], [50, 50,  0]],
-//       [[-50, 16, 20], [-16, 16,  40], [ 16, 16,  40], [50, 16, 20]],
-//       [[-50,-16, 20], [-16,-16,  40], [ 16,-16,  40], [50,-16, 20]],
-//       [[-50,-50,  0], [-16,-50,  20], [ 16,-50,  20], [50,-50,  0]],
-//   ];
-//   color("lime") nurbs_vnf(patch, 3);
-//   vnf_polyhedron(nurbs_sheet([0,-10], patch, 3));
-// Example(3D): A sheet with chamfer crease treatment (the default).  The two one-sided offset surfaces along creases are connected with a flat strip, beveling the offset edge.
-//   surface = [
-//     [[-50, 50, 0], [-30, 50,  0], [ 0, 50, 25], [30, 50,  0], [50, 50, 0]],
-//     [[-50, 25, 0], [-30, 25, 10], [ 0, 25, 30], [30, 25, 10], [50, 25, 0]],
-//     [[-50,  0,25], [-30,  0, 30], [ 0,  0, 50], [30,  0, 30], [50,  0,25]],
-//     [[-50,-25, 0], [-30,-25, 10], [ 0,-25, 30], [30,-25, 10], [50,-25, 0]],
-//     [[-50,-50, 0], [-30,-50,  0], [ 0,-50, 25], [30,-50,  0], [50,-50, 0]],
-//   ];
-//   S = nurbs_interp_surface(surface, 3, row_edges=2, col_edges=2);
-//   vnf_polyhedron(nurbs_sheet([-8,0], S, splinesteps=8, edge="chamfer"));
-// Example(3D): A sheet with sharp crease treatment.  The surface has creases in both directions and the sheet is offset upward, toward the convex side of the ridges, so the sharp crease treatment is visible along the offset ridge lines.
-//   surface = [
-//     [[-50, 50, 0], [-30, 50,  0], [ 0, 50, 25], [30, 50,  0], [50, 50, 0]],
-//     [[-50, 25, 0], [-30, 25, 10], [ 0, 25, 30], [30, 25, 10], [50, 25, 0]],
-//     [[-50,  0,25], [-30,  0, 30], [ 0,  0, 50], [30,  0, 30], [50,  0,25]],
-//     [[-50,-25, 0], [-30,-25, 10], [ 0,-25, 30], [30,-25, 10], [50,-25, 0]],
-//     [[-50,-50, 0], [-30,-50,  0], [ 0,-50, 25], [30,-50,  0], [50,-50, 0]],
-//   ];
-//   S = nurbs_interp_surface(surface, 3, row_edges=2, col_edges=2);
-//   vnf_polyhedron(nurbs_sheet([-8,0], S, splinesteps=8, edge="sharp"));
-// Example(3D): A sheet with round crease treatment.  The gap along a crease is filled with a circular arc, creating smooth rounded ridges.
-//   surface = [
-//     [[-50, 50, 0], [-30, 50,  0], [ 0, 50, 25], [30, 50,  0], [50, 50, 0]],
-//     [[-50, 25, 0], [-30, 25, 10], [ 0, 25, 30], [30, 25, 10], [50, 25, 0]],
-//     [[-50,  0,25], [-30,  0, 30], [ 0,  0, 50], [30,  0, 30], [50,  0,25]],
-//     [[-50,-25, 0], [-30,-25, 10], [ 0,-25, 30], [30,-25, 10], [50,-25, 0]],
-//     [[-50,-50, 0], [-30,-50,  0], [ 0,-50, 25], [30,-50,  0], [50,-50, 0]],
-//   ];
-//   S = nurbs_interp_surface(surface, 3, row_edges=2, col_edges=2);
-//   vnf_polyhedron(nurbs_sheet([-8,0], S, splinesteps=8, edge="round"));
-// Example(3D): A cylindrical sheet closed in one direction (the u-direction).  The v-direction is clamped, so flat edges appear at the v ends.
-//   patch = [
-//       [[30, 0, -25], [21, 21, -25], [0, 30, -25], [-21, 21, -25], [-30, 0, -25], [30, 0, -25]],
-//       [[30, 0, 0], [21, 21, 0], [0, 30, 0], [-21, 21, 0], [-30, 0, 0], [30, 0, 0]],
-//       [[30, 0, 25], [21, 21, 25], [0, 30, 25], [-21, 21, 25], [-30, 0, 25], [30, 0, 25]],
-//   ];
-//   vnf_polyhedron(nurbs_sheet([0, -3], patch, 2, type=["closed", "clamped"]));
-// Example(3D,Med,VPR=[60,0,12],VPT=[0,10,3],VPD=175): A nurbs_sheet created from a rotated star cross-section surface closed in one direction, with the bottom capped. The cap is created by duplicating the {{nurbs_curve()}} used by {{nurbs_interp_surface()}} and sweeping it to the sheet thickness using {{linear_sweep()}}. Note: {{nurbs_sheet()}} uses the function form of {{nurbs_interp_surface()}} and therefore cannot offset surfaces with degenerate rows (where all control points are identical).
-//   thickness = 3;
-//   star_pts = star(or=25, ir=21, n=7);
-//   surface = [ for(i=[0:4]) zrot(i*10,path3d(star_pts,i*5)), ];
-//   S = nurbs_interp_surface(surface, 3, col_wrap=true);
-//   sheet = nurbs_sheet([0, -thickness], S);
-//   star_region = [nurbs_curve(nurbs_interp(star_pts, 3, closed=true))];
-//   cap = linear_sweep(star_region, thickness, anchor=BOT);
-//   vnf_polyhedron(vnf_join([sheet, cap]));
-
+include <nurbs_surfaces.scad>
