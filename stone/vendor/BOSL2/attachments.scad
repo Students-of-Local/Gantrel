@@ -3849,7 +3849,7 @@ function _find_anchor(anchor, geom)=
         lerp([1,1],scale,u)==[0,0] ? [anchor, point3d(u*shift,anchor.z*L/2), unit([0,0,anchor.z],UP), 0] :
         let(
             newrgn = apply(mat, rgn),
-            newgeom = attach_geom(two_d=true, region=newrgn, extent=type=="extrusion_extent", cp=cp),
+            newgeom = attach_geom(two_d=true, region=newrgn, extent=type=="extrusion_extent", cp=apply(mat,cp)),
             result2d = _find_anchor(anchor_xy, newgeom),
             pos = point3d(result2d[1], anchor.z*L/2),
             sc = lerp([1,1],scale,u),
@@ -4776,6 +4776,9 @@ module restore(desc)
     $parent_orient = desc[3][2];
     $parent_size = desc[3][3];
     $anchor_inside = desc[3][4];
+    $attach_to = undef;
+    $anchor_override = undef;
+    $attach_alignment = undef;
     multmatrix(T) children();
 }
 
