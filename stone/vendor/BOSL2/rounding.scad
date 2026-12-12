@@ -1709,7 +1709,7 @@ module _offset_sweep_region(region, height,
                 difference(){
                    polyhedron(vnf_list[i][0],vnf_list[i][1],convexity=convexity);
                    for(path=holes[i])
-                       offset_sweep(path=path, height=height, h=h, l=l, length=length, top=top_hole, bottom=bottom_hole, 
+                       offset_sweep(path=path, height=final_height, top=top_hole, bottom=bottom_hole,
                                     offset=offset, r=r, steps=steps,
                                     quality=quality, check_valid=check_valid, extra=extra+0.2, cut=cut, chamfer_width=chamfer_width,
                                     chamfer_height=chamfer_height, joint=joint, k=k, angle=angle, anchor="zcenter", _flipdir=true,convexity=convexity);

@@ -1,0 +1,12 @@
+"""During the split, check_sweep_layer.py runs these against the pinned assembly."""
+from pathlib import Path
+
+collect_ignore = []
+if not (Path(__file__).resolve().parents[1] / "vendor/BOSL2/std.scad").is_file():
+    collect_ignore = [
+        "test_bosl2_sweep.py",
+        "test_bosl2_sweep_anchors.py",
+        "test_bosl2_sweep_normals.py",
+        "test_bosl2_sweep_grid.py",
+        "test_bosl2_sweep_rounding.py",
+    ]
