@@ -9,5 +9,9 @@ Local Gantrel changes to the pinned source
 - vectors.scad and affine.scad keep the rotation axis and angle for nearly parallel or opposed directions. math.scad preserves spherical interpolation endpoints and draws both coordinates of each random point from one seeded sequence.
 - coords.scad checks face indices before treating two rows of points as vertices and faces during plane projection or lifting.
 - linalg.scad requires a fixed point for is_rotation. rot_inverse still accepts rotations combined with any translation.
+- paths.scad rejects cuts past the end and checks the deviation of skipped vertices against the retained chords. It skips collapsed or zero-area fragments without comparing area with a length. paths.scad and regions.scad bound classification tolerance by the local probe offset.
+- geometry.scad carries centroid tolerances through all components and accepts exact planarity at zero tolerance. Rotation decoding uses the scalar quaternion component near identity. Reconstructing translations around a very distant rotation center loses precision.
+- Convex collision and distance use an altitude tolerance for triangles. A failure to reduce distance now stops with an error instead of recurring indefinitely.
+- paths.scad and regions.scad split at shallow crossings and deduplicate in path units. Region nesting and three-point planes use caller tolerances. Tetrahedron reduction compares the triangle altitude with the length tolerance.
 
-After importing the complete library and Stone test suite, run PYTHONPATH=src scripts/heavy pytest -q tests/test_bosl2_data.py tests/test_bosl2_transforms.py from stone with OpenSCAD on PATH.
+After importing the complete library and Stone test suite, run PYTHONPATH=src scripts/heavy pytest -q tests/test_bosl2_*.py from stone with OpenSCAD on PATH.
