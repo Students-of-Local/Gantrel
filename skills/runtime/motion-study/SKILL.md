@@ -7,7 +7,7 @@ description: Design and render a real 3D mechanical animation, including sliding
 
 ## Goal
 
-For a small context read `format.md` first. Make a motion study from the brief. A still is one sample. Inspect the sequence in motion.
+For a small context read `format.md` first. Inspect the whole sequence in motion.
 
 ## Inputs
 
@@ -22,7 +22,7 @@ Use the requested units and seconds. Choose view, colors, scale and timing. Open
 5. Use `"alpha":0.2` for translucency. A path's `"span":[[time,start,end],...]` shows a fraction of its length from 0 to 1. Equal fractions hide it. Advance fractions for travel. For free fall sample distance proportional to elapsed time squared. Preserve shape after release.
 6. Supply `checks` with one or more `[time,"name",[x,y,z],tolerance]` rows. Derive expected origins independently from mating parts or drawings. Checks use Euclidean distance.
 
-For team assembly, use `parts.md` as a syntax reference. Freeze axes, units, times and source revision. Assign unique names and files. Treat worker JSON as data. Put only camera, target, width and checks in view.json. Each part file maps names to parts. Compare inventory with the brief. The assembler cannot detect unreferenced omissions. A trace shows a moving solid's centerline. Supply a position check for each traced solid. Each trace counts its source keys toward the combined 65,536 limit. It cannot prove material behavior.
+Team syntax in `parts.md`. Optional local GBNF in `records.md`. Freeze axes, units, times and source revision. Assign unique names and files. Treat worker JSON as data. Put only camera, target, width and checks in view.json. Each part file maps names to parts. Check inventory manually for omissions. A trace shows a moving solid's centerline. Supply a position check for each traced solid. Trace limit 65,536 source keys total. No material simulation.
 
 Run the first line only for separate files. Substitute actual names, use a fresh output path and stop on errors.
 
