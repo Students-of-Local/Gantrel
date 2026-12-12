@@ -14,7 +14,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 LIB = HERE.parent / "vendor/BOSL2"
-PIN = "00258fbbfb464936bc4ac0701b2262b8d4bfaec8d9024d33aa9d6d58c261dc86"
+PIN = "904ce1765a818cae24221271b9fa7cd50f421a05f41fc6dd9d6f1caa930b3f45"
 
 
 def check(donor, work):
@@ -35,6 +35,7 @@ def check(donor, work):
     tests.mkdir()
     names = [*sorted(HERE.glob("test_bosl2_sweep*.py")), *sorted(HERE.glob("test_bosl2_joinery*.py"))]
     names.extend(sorted(HERE.glob("test_bosl2_partition*.py")))
+    names.extend(sorted(HERE.glob("test_bosl2_threads*.py")))
     for path in [HERE / "test_bosl2_data.py", *names]:
         shutil.copyfile(path, tests / path.name)
     (tests / "conftest.py").write_text(
