@@ -468,6 +468,7 @@ function _turtle3d_state_valid(state) =
 module turtle3d(commands, state=RIGHT, transforms=false, full_state=false, repeat=1) {no_module();}
 function turtle3d(commands, state=RIGHT, transforms=false, full_state=false, repeat=1) =
   assert(is_bool(transforms))
+  assert(is_integer(repeat) && repeat>=0, "turtle3d repeat argument must be a nonnegative integer")
   let(
        state = is_matrix(state,4,4) ? [[state],[yrot(90)],1,90,0] :
                is_vector(state,3) ?
@@ -477,7 +478,6 @@ function turtle3d(commands, state=RIGHT, transforms=false, full_state=false, rep
                   state,
        finalstate = _turtle3d_repeat(commands, state, repeat)
   )
-    assert(is_integer(repeat) && repeat>=0, "turtle3d repeat argument must be a nonnegative integer")
     full_state  ? finalstate 
   : !transforms ? deduplicate([for(T=finalstate[0]) apply(T,[0,0,0])])
   : [for(i=idx(finalstate[0])) finalstate[0][i]*finalstate[1][i]];
@@ -618,7 +618,7 @@ function _turtle3d_command(command, parm, parm2, state, index) =
             center = sign(myangle)*[0,
                       command=="arcleft"?radius:command=="arcright"?-radius:0,
                       command=="arcdown"?-radius:command=="arcup"?radius:0],
-            steps = state[arcsteps]==0 ? segs(abs(radius)) : state[arcsteps]
+            steps = state[arcsteps]==0 ? segs(abs(radius),max(360,abs(myangle))) : state[arcsteps]
         )    
         _tupdate(state,
                  [for(n=[1:1:steps]) lastT*_turtle3d_rotation(command,myangle*n/steps,center)],
@@ -632,7 +632,7 @@ function _turtle3d_command(command, parm, parm2, state, index) =
         assert(myangle!=0, str("\"",command,"\" command requires a nonzero angle at index ",index))
         let(
             length = 2*PI*radius * abs(myangle)/360, 
-            steps = state[arcsteps]==0 ? segs(abs(radius)) : state[arcsteps],
+            steps = state[arcsteps]==0 ? segs(abs(radius),max(360,abs(myangle))) : state[arcsteps],
             Trot = _rotpart(lastT),
             shift = _transpart(lastT),
             v = apply(Trot,RIGHT),
@@ -688,6 +688,7 @@ function _turtle3d_list_command(command,arcsteps,movescale, lastT,lastPre,index)
        movearcok = (arcind==[] || max(arcind)==0) && (moveind==[] || max(moveind)==0)
    )
    assert(len(reverse_index)<=1, str("Only one \"reverse\" is allowed at index ",index))
+   assert(!reverse || command[0]=="move", str("reverse requires move at index ",index))
    assert(!reverse || reverse_index[0]%2==0, str("Error processing compound command at index ",index))
    assert(movearcok, str("\"move\" or \"arc\" must appear at the beginning of the compound command at index ",index))
    assert(!reverse || len(command)%2==1,str("Odd number of entries in [keyword,value] list (after removing \"reverse\") at index ",index))
@@ -841,7 +842,7 @@ function _turtle3d_list_command(command,arcsteps,movescale, lastT,lastPre,index)
         steps = usersteps==0 && command[0]=="move" && roll==0 && twist==0 ? 1
               : usersteps != 0 ? usersteps
               : arcsteps != 0 ? arcsteps
-              : radius>0 && effective_angle!=0 ? segs(radius,effective_angle)
+              : radius!=0 && effective_angle!=0 ? segs(abs(radius),effective_angle)
               : max($fn,5),
         // The next line computes a list of pairs [trans,pretrans] for the segment or arc
         result =  is_undef(absangle)
