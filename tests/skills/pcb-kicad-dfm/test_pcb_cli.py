@@ -98,3 +98,11 @@ def test_callers_decimal_precision_cannot_round_a_failure_to_a_pass():
         context.prec = 3
         assert pcb_verify.evaluate(FAB.replace("0.7 ", "0.6999 ").split())["verdict"] == "FAIL"
         assert pcb_verify.evaluate(LDO.replace("0.5 ", "0.5001 ").split())["verdict"] == "FAIL"
+
+
+def test_thermal_excess_smaller_than_a_float_step_is_visible():
+    command = "ldo vin_v=5 vout_v=4 iout_a=0.5000000000000001 ta_c=25 rth_ja_c_per_w=1 tj_max_c=25.5"
+    failure = run(command, 1, "FAIL")
+    assert "25.5000000000000001 C" in failure["errors"][0]
+    error = run(GEOMETRY + SHOP.replace("min_trace_mm=0.2", "min_trace_mm=-1"), 2, "INCOMPLETE")
+    assert "min_trace_mm must be positive" in error["errors"][0]

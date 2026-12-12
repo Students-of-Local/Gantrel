@@ -11,13 +11,23 @@ EMC, layout, ERC and DRC still require independent evidence.
 """
 from __future__ import annotations
 
-from decimal import Decimal
+from decimal import Context, Decimal
 from fractions import Fraction
 import inspect
 import json
 import math
 import sys
 from typing import Any
+
+
+def _display(value: float | Fraction) -> str:
+    """Print an exact terminating fraction even if the calling code changed decimal precision."""
+    if not isinstance(value, Fraction):
+        return str(value)
+    # Every denominator here contains only factors of 2 and 5. Each factor
+    # needs at most one more digit when converting to a power of ten.
+    digits = len(str(abs(value.numerator))) + value.denominator.bit_length()
+    return str(Context(prec=digits).divide(Decimal(value.numerator), Decimal(value.denominator)))
 
 
 def _finite(**fields: float) -> None:
@@ -84,7 +94,7 @@ def check_ldo_thermal(
     if vin_v <= vout_v:
         errors.append("Vin must exceed Vout for linear regulation")
     if tj_c > limit:
-        errors.append(f"junction temp {float(tj_c)} C exceeds Tj_max {tj_max_c} C")
+        errors.append(f"junction temp {_display(tj_c)} C exceeds Tj_max {tj_max_c} C")
     return {
         "ok": not errors,
         "power_w": float(pd_w),
@@ -131,7 +141,7 @@ def check_pcb_fab_dfm(
         ("annular ring", annular, Fraction(str(min_annular_ring_mm))),
         ("copper-to-edge", copper_to_edge_mm, min_edge_mm),
     ]
-    errors = [f"{name} {float(actual)} mm < {float(minimum)} mm" for name, actual, minimum in checks if actual < minimum]
+    errors = [f"{name} {_display(actual)} mm < {_display(minimum)} mm" for name, actual, minimum in checks if actual < minimum]
     return {"ok": not errors, "annular_ring_mm": float(annular), "errors": errors}
 
 
