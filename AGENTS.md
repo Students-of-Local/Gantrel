@@ -24,7 +24,7 @@ A local-AI 3D design studio for hobbyists up to professionals, starting with 3D 
 
 > **Status: planned, not released.** Gantrel has no release yet, so there is nothing to install today. These steps are the target behavior. Each one becomes true only when its test in [TESTING.md](https://github.com/Students-of-Local/Gantrel/blob/main/TESTING.md) passes, and [SUPPORTED.md](https://github.com/Students-of-Local/Gantrel/blob/main/SUPPORTED.md) is the source of truth for what works now. An agent must check SUPPORTED.md first and tell the person plainly if a step isn't supported yet.
 
-Follow [docs/agents.md](docs/agents.md) ([web](https://students-of-local.github.io/Gantrel/agents)). In short:
+Follow [docs/agents.md](docs/agents.md) ([web](https://github.com/Students-of-Local/Gantrel/blob/main/docs/agents.md)). In short:
 
 1. **Install:** [docs/setup/install.md](docs/setup/install.md). Check: `fonsviva status` prints `Fonsviva <version> running at http://127.0.0.1:7341`.
 2. **Connect to Fonsviva:** [docs/setup/connect-fonsviva.md](docs/setup/connect-fonsviva.md). Check: `fonsviva keys list` shows `gantrel` as `active`.

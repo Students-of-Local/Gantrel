@@ -69,7 +69,7 @@ Gantrel runs on local models, so designs, photos and research stay on the user's
 
 Gantrel runs on [Fonsviva](https://github.com/Students-of-Local/Fonsviva), the shared local compute layer. If Fonsviva is already installed, Gantrel uses it and you pick models inside the app. If not, the app installs it for you and walks you through setup. Cloud providers are set up only in Fonsviva, for personal use only.
 
-Agents setting this up for someone: start at [docs/agents.md](docs/agents.md) or [llms.txt](llms.txt). Site: https://students-of-local.github.io/Gantrel/
+Agents setting this up for someone: start at [docs/agents.md](docs/agents.md) or [llms.txt](llms.txt). Site: https://dbaney.com/gantrel/
 
 ## Status
 

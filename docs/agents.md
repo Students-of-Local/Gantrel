@@ -14,11 +14,11 @@ You are an AI agent setting up Gantrel for a person. Follow these rules and page
 
 ## Steps
 
-1. [Install](https://students-of-local.github.io/Gantrel/setup/install)
-2. [Connect to Fonsviva](https://students-of-local.github.io/Gantrel/setup/connect-fonsviva)
-3. [Select models](https://students-of-local.github.io/Gantrel/setup/select-models)
-4. [Add a cloud provider](https://students-of-local.github.io/Gantrel/setup/add-cloud-provider)
-5. [Troubleshoot](https://students-of-local.github.io/Gantrel/setup/troubleshoot)
+1. [Install](https://github.com/Students-of-Local/Gantrel/blob/main/docs/setup/install.md)
+2. [Connect to Fonsviva](https://github.com/Students-of-Local/Gantrel/blob/main/docs/setup/connect-fonsviva.md)
+3. [Select models](https://github.com/Students-of-Local/Gantrel/blob/main/docs/setup/select-models.md)
+4. [Add a cloud provider](https://github.com/Students-of-Local/Gantrel/blob/main/docs/setup/add-cloud-provider.md)
+5. [Troubleshoot](https://github.com/Students-of-Local/Gantrel/blob/main/docs/setup/troubleshoot.md)
 
 ## Shared facts (the same in every repo)
 
@@ -30,4 +30,4 @@ You are an AI agent setting up Gantrel for a person. Follow these rules and page
 
 ## Machine-readable index
 
-[llms.txt](https://students-of-local.github.io/Gantrel/llms.txt)
+[llms.txt](https://github.com/Students-of-Local/Gantrel/blob/main/llms.txt)

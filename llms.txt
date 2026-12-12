@@ -5,12 +5,12 @@
 Cloud providers are personal use only and live only in Fonsviva. Apps never hold provider keys. UntoCaesar client work and Corunis are blocked from cloud.
 
 ## Setup
-- [For agents: quickstart](https://students-of-local.github.io/Gantrel/agents): rules and order of steps
-- [Install](https://students-of-local.github.io/Gantrel/setup/install): steps, checks, expected output
-- [Connect to Fonsviva](https://students-of-local.github.io/Gantrel/setup/connect-fonsviva)
-- [Select models](https://students-of-local.github.io/Gantrel/setup/select-models)
-- [Add a cloud provider](https://students-of-local.github.io/Gantrel/setup/add-cloud-provider)
-- [Troubleshoot](https://students-of-local.github.io/Gantrel/setup/troubleshoot)
+- [For agents: quickstart](https://github.com/Students-of-Local/Gantrel/blob/main/docs/agents.md): rules and order of steps
+- [Install](https://github.com/Students-of-Local/Gantrel/blob/main/docs/setup/install.md): steps, checks, expected output
+- [Connect to Fonsviva](https://github.com/Students-of-Local/Gantrel/blob/main/docs/setup/connect-fonsviva.md)
+- [Select models](https://github.com/Students-of-Local/Gantrel/blob/main/docs/setup/select-models.md)
+- [Add a cloud provider](https://github.com/Students-of-Local/Gantrel/blob/main/docs/setup/add-cloud-provider.md)
+- [Troubleshoot](https://github.com/Students-of-Local/Gantrel/blob/main/docs/setup/troubleshoot.md)
 
 ## Project
 - [AGENTS.md](https://github.com/Students-of-Local/Gantrel/blob/main/AGENTS.md): rules for agents working on the code
