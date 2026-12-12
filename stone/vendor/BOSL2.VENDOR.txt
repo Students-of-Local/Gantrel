@@ -5,8 +5,9 @@ Local Gantrel changes to the pinned source
 - Batch and constructor updates keep the last value for each exact key. Empty searches and ranges skip their callbacks.
 - structs.scad and fnliterals.scad distinguish list keys from entire key-value pairs. struct_set rejects an explicitly undefined single value instead of treating the key as a batch.
 - version.scad normalizes strings to three fields, decodes rounded millionths and includes the requested minimum feature level.
-- transforms.scad pads short rotation inputs, checks affine rows and permits XY translation with Z scaling on 2D points.
-- vectors.scad and affine.scad keep the rotation axis and angle for nearly parallel or opposed directions. math.scad rejects interpolation between opposite directions.
+- transforms.scad pads short rotation inputs and directional scale centers, checks affine rows and permits XY translation with Z scaling on 2D points.
+- vectors.scad and affine.scad keep the rotation axis and angle for nearly parallel or opposed directions. math.scad preserves spherical interpolation endpoints and draws both coordinates of each random point from one seeded sequence.
+- coords.scad checks face indices before treating two rows of points as vertices and faces during plane projection or lifting.
 - linalg.scad requires a fixed point for is_rotation. rot_inverse still accepts rotations combined with any translation.
 
 After importing the complete library and Stone test suite, run PYTHONPATH=src scripts/heavy pytest -q tests/test_bosl2_data.py tests/test_bosl2_transforms.py from stone with OpenSCAD on PATH.

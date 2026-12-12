@@ -286,8 +286,12 @@ function vector_angle(v1,v2,v3) =
         norm1 = norm(vecs[1])
     )
     assert(norm0>0 && norm1>0, "\nZero length vector.")
-    // NOTE: constrain() corrects crazy FP rounding errors that exceed acos()'s domain.
-    acos(constrain((vecs[0]*vecs[1])/(norm0*norm1), -1, 1));
+    let(a=point3d(vecs[0]/norm0), b=point3d(vecs[1]/norm1))
+    atan2(norm(_direction_cross(a,b)),a*b);
+
+// For nearly parallel or opposite unit vectors, form the small difference first.
+// This avoids subtracting nearly equal products in the cross product.
+function _direction_cross(a,b) = cross(a, a*b<0 ? b+a : b-a);
     
 
 // Function: vector_axis()
@@ -330,7 +334,7 @@ function vector_axis(v1,v2=undef,v3=undef) =
             let(
               w1 = point3d(v1/norm(v1)),
               w2 = point3d(v2/norm(v2)),
-              axis = cross(w1,w2),
+              axis = _direction_cross(w1,w2),
               size = norm(axis)
             )
             // Only fall back when the normalized directions are collinear to roundoff.

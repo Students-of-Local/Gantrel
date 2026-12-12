@@ -831,7 +831,7 @@ function scale(v=1, p=_NO_ARG, cp=[0,0,0],dir) =
         m = is_def(dir)? assert(is_num(v),"v must be a scalar when dir is given")
                          assert(len(dir)<=3 && norm(dir)>0, "dir must be a nonzero vector with 3 or fewer entries")
                          rot(from=dir,to=RIGHT,reverse=true)
-                           * xscale(v,cp=rot(from=dir,to=RIGHT,p=cp))
+                           * xscale(v,cp=rot(from=dir,to=RIGHT,p=point3d(cp)))
                            * rot(from=dir,to=RIGHT)
           :
             let(v=force_list(v,3))

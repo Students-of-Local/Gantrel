@@ -442,7 +442,7 @@ function affine3d_rot_from_to(from, to) =
     :
     let(
         u = vector_axis(from,to),
-        ang = atan2(norm(cross(from,to)),from*to),
+        ang = atan2(norm(_direction_cross(from,to)),from*to),
         c = cos(ang),
         c2 = 1-c,
         s = sin(ang)
