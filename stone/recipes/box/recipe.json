@@ -135,7 +135,7 @@
  ],
  "dims": {
   "y": "d",
-  "z": "h if part != 'lid' else lid_h + lip_h"
+  "z": "h if part == 'box' else lid_h + lip_h if part == 'lid' else max(h, lid_h + lip_h)"
  },
  "max_bodies": 2,
  "max_overhang": 0.05,

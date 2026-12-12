@@ -77,11 +77,12 @@ module plate() {
 
 bed_chamfer() plate();
 
-// The board's frame: its min corner over the plate at the standoffs' top.
-M = [[1, 0, 0, BX], [0, 1, 0, BY], [0, 0, 1, thickness + standoff], [0, 0, 0, 1]];
+// The standoffs touch the PCB underside. Fall back to the product bottom if unspecified.
+GAP = standoff - max(0, R[5]);
+M = [[1, 0, 0, BX], [0, 1, 0, BY], [0, 0, 1, thickness + GAP], [0, 0, 0, 1]];
 echo(stone_eng = [
     ["frame", M],
-    ["clearance", [["-z", standoff]]],
+    ["clearance", [["-z", GAP]]],
     ["retention", [["type", "screw"], ["size", str("M", SCREW)], ["method", "through"], ["hole_d", BORE],
                    ["holes", [for (b = BOARD) [["at", [b[0], b[1], thickness]], ["axis", [0, 0, -1]]]]]]],
     ["part_holes", [[str("vesa_", V), [["c", [CX, CY, 0]], ["u", [1, 0, 0]]]]]]

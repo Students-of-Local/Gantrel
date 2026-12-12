@@ -149,7 +149,7 @@
   }
  ],
  "dims": {
-  "z": "height if part != 'saucer' else saucer_h"
+  "z": "height if part == 'pot' else saucer_h if part == 'saucer' else max(height, saucer_h)"
  },
  "dims_tol": 0.6,
  "max_bodies": 2,
