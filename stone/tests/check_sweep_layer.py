@@ -14,7 +14,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 LIB = HERE.parent / "vendor/BOSL2"
-PIN = "39a308d4a088ed8ae5590885b5513cdcbc16370e8f6a541bab4dedf4f2bfa82d"
+PIN = "742c35040a2f8ca6df22645379f5a57c74776b25aa130cc25afe720473a7595a"
 
 
 def check(donor, work):
