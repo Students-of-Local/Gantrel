@@ -48,8 +48,29 @@ from test_bosl2_data import render
     bow = [[0,0],[2,2],[2,0],[0,2]];
     r = polygon_parts(bow,eps=0.001);
     assert(len(r)==2 && approx(sum([for (p=r) polygon_area(p)]),2));
+    """,
     """
-], ids=["small-union", "narrow-parts", "narrow-region", "shared", "degenerate", "crossing"])
+    for (size=[[100,0.01],[10,0.003]]) {
+        p = [[0,0],size,[size.x,0],[0,size.y]];
+        for (q=[p,reverse(p)]) {
+            parts = polygon_parts(q,eps=0.001);
+            assert(len(parts)==2 && approx(sum([for (r=parts) polygon_area(r)]),size.x*size.y/2));
+        }
+    }
+    """,
+    """
+    a = square([100,1]);
+    b = [[49.99,-1],[50.01,-1],[50.01,2],[49.99,2]];
+    for (p=[intersection(a,b,eps=0.001),intersection(b,a,eps=0.001)])
+        assert(len(p)==1 && approx(polygon_area(p[0]),0.02));
+    """,
+    """
+    p = [[0,0],[100,0],[50.01,1],[50.01,-1],[49.99,-1],[49.99,1]];
+    parts = split_path_at_self_crossings(p,eps=0.001);
+    assert(len([for (piece=parts) if (approx(piece,[[49.99,0],[50.01,0]])) 1])==1);
+    """
+], ids=["small-union", "narrow-parts", "narrow-region", "shared", "degenerate", "crossing",
+        "narrow-crossing", "physical", "adjacent"])
 def test_region_geometry(tmp_path, openscad, case):
     result, mesh = render(tmp_path, openscad, case)
     assert result.returncode == 0 and mesh.is_file() and mesh.stat().st_size > 0, result.stderr

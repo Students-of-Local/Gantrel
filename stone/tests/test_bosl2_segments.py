@@ -40,15 +40,31 @@ from test_bosl2_data import render
         cuts = path_cut_points(p,[end,end],closed=closed,direction=true);
         assert(cuts[0]==cuts[1] && cuts[0][1]==(closed ? 4 : 3));
         assert(approx(norm(cuts[0][2]),1) && approx(norm(cuts[0][3]),1));
+        if (closed) assert(select(cuts[0],2,3)==select(path_cut_points(p,0,true,true),2,3));
     }
+    space = [[0,0,0],[3,0,0],[6,4,0],[6,4,12]];
+    ends = path_cut_points(space,[0,34],true,true);
+    assert(select(ends[0],2,3)==select(ends[1],2,3));
+    """,
     """
-], ids=["distance", "indexed-region", "reversal", "endpoints", "directions"])
+    ring = circle(r=1,$fn=100);
+    assert(path_merge_collinear(ring,true,0.003)==ring);
+    assert(path_merge_collinear_indexed(ring,closed=true,eps=0.003)==count(ring));
+    bow = [[0,0],[1,0.004],[2,0.004],[3,0]];
+    assert(path_merge_collinear(bow,eps=0.003)==bow);
+    assert(path_merge_collinear([[0,0],[1,0],[2,0],[3,0]])==[[0,0],[3,0]]);
+    """
+], ids=["distance", "indexed-region", "reversal", "endpoints", "directions", "adjacent"])
 def test_segment_geometry(tmp_path, openscad, case):
     result, mesh = render(tmp_path, openscad, case)
+    assert "WARNING:" not in result.stderr, result.stderr
     assert result.returncode == 0 and mesh.is_file() and mesh.stat().st_size > 0, result.stderr
 
 
 @pytest.mark.parametrize("case", [
+    "path_cut_points([[0,0],[10,0]],10.00000005)",
+    "path_cut_points([[0,0],[10,0]],[10.00000005])",
+    "path_cut_points([[0,0],[10,0]],[10,10.00000005])",
     "path_cut_points([[0,0],[10,0]],[10,11])",
     "path_cut_points([[0,0],[10,0]],[10,10,12])",
     "path_cut_points([[0,0],[3,0],[3,4]],[7,9,12,13],closed=true)",

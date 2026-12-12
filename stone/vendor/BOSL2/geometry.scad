@@ -481,8 +481,8 @@ function is_coplanar(points, eps=_EPSILON) =
     len(points)<=2 ? false
       : let( ip = _noncollinear_triple(points,error=false,eps=eps) )
         ip == [] ? false :
-        let( plane  = plane3pt(points[ip[0]],points[ip[1]],points[ip[2]]) )
-        _pointlist_greatest_distance(points,plane) <= eps;
+        let( plane  = plane3pt(points[ip[0]],points[ip[1]],points[ip[2]],eps) )
+        !is_undef(plane) && _pointlist_greatest_distance(points,plane) <= eps;
 
 
 
@@ -491,7 +491,7 @@ function is_coplanar(points, eps=_EPSILON) =
 // Topics: Geometry, Planes
 // See Also: plane3pt(), plane3pt_indexed(), plane_from_normal(), plane_from_points(), plane_from_polygon()
 // Usage:
-//   plane = plane3pt(p1, p2, p3);
+//   plane = plane3pt(p1, p2, p3, [eps=]);
 //   plane = plane3pt([p1, p2, p3]);
 // Description:
 //   Generates the normalized cartesian equation of a plane from three 3d points.
@@ -501,14 +501,16 @@ function is_coplanar(points, eps=_EPSILON) =
 //   p1 = The first point on the plane.
 //   p2 = The second point on the plane.
 //   p3 = The third point on the plane.
-function plane3pt(p1, p2, p3) =
-    is_undef(p2) && is_undef(p3) && is_path(p1,dim=3) ? plane3pt(p1[0],p1[1],p1[2])
+//   eps = Minimum triangle altitude. Default: 1e-9.
+function plane3pt(p1, p2, p3, eps=_EPSILON) =
+    assert(is_finite(eps) && eps>=0, "Expected a non-negative tolerance.")
+    is_undef(p2) && is_undef(p3) && is_path(p1,dim=3) ? plane3pt(p1[0],p1[1],p1[2],eps)
   : assert( is_path([p1,p2,p3],dim=3) && len(p1)==3,
             "\nInvalid points or incompatible dimensions." )
     let(
         crx = cross(p3-p1, p2-p1),
         nrm = norm(crx)
-    ) approx(nrm,0) ? undef :
+    ) nrm<=eps*max(norm(p1-p2), norm(p2-p3), norm(p3-p1)) ? undef :
     concat(crx, crx*p1)/nrm;
 
 
@@ -644,7 +646,7 @@ function plane_from_points(points, check_coplanar=false, eps=_EPSILON, fast) =
     )
     check && _noncollinear_triple(points,error=false,eps=eps)==[] ? undef :
     len(points) == 3
-      ? plane3pt(points[0],points[1],points[2]) 
+      ? plane3pt(points[0],points[1],points[2],eps)
       : let(
             covmix = _covariance_evec_eval(points,2),
             pm     = covmix[0], // point mean
@@ -1574,7 +1576,7 @@ function centroid(object,eps=_EPSILON) =
 function _region_centroid(region,eps=_EPSILON) =
    let(
        region=force_region(region),
-       parts = region_parts(region),
+       parts = region_parts(region,eps=eps),
        // Rely on region_parts returning all outside polygons clockwise
        // and inside (hole) polygons counterclockwise, so areas have reversed sign
        cent_area = [for(R=parts, p=R)
@@ -2939,7 +2941,7 @@ function _closest_s2(s, eps=_EPSILON) =
 function _closest_s3(s,eps=_EPSILON) =
     let( nr = cross(s[1]-s[0],s[2]-s[0]),
          sz = [ norm(s[0]-s[1]), norm(s[1]-s[2]), norm(s[2]-s[0]) ] )
-    norm(nr)<=eps*pow(max(sz),2)
+    norm(nr)<=eps*max(sz)
     ?   let( i = max_index(sz) )
         _closest_s2([ s[i], s[(i+1)%3], s[3] ], eps) // degenerate case
     :   // considering that s[3] was the last inserted vertex in s by GJK,

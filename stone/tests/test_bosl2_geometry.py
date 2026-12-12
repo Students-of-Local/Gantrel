@@ -34,6 +34,28 @@ from test_bosl2_data import render
         assert(approx(centroid(obj,eps=1e-12),[1e-5,1e-5]/3+(len(obj)==2?[1,0]:[0,0])));
     """,
     """
+    tri = [[0,0,0],[1e-5,0,0],[0,1e-5,0]];
+    assert(approx(centroid(tri,eps=1e-12),[1e-5,1e-5,0]/3,1e-15));
+    assert(is_coplanar(tri,eps=1e-12));
+    assert(is_undef(plane3pt(tri,eps=1e-5)));
+    assert(approx(plane3pt(tri,eps=1e-12),[0,0,-1,0]));
+    """,
+    """
+    gap = 5e-10;
+    for (p=[[[1,0],[1,1],[0,1],[0,0]],[[1,1],[1,0],[0,0],[0,1]]]) {
+        region = [p,[for (v=p) [2+gap-v.x,v.y]]];
+        assert(approx(centroid(region,eps=1e-12),[1+gap/2,0.5],1e-12));
+    }
+    """,
+    """
+    p = [[-1000,-0.02,0.02],[1000,-0.02,0.02],[0,0.08,0.02],[0,0,-0.02]];
+    o = [[0,0,0]];
+    for (pair=[[p,o],[o,p]]) {
+        assert(convex_distance(pair[0],pair[1],eps=0.001)==0);
+        assert(convex_collision(pair[0],pair[1],eps=0.001));
+    }
+    """,
+    """
     assert(is_polygon_convex([[0,0,0],[1,0,0],[0,1,0]],eps=0));
     """,
     """
@@ -48,7 +70,7 @@ from test_bosl2_data import render
     }
     assert(rot_decode(move([1,2,3]))==[0,UP,[0,0,0],[1,2,3]]);
     """
-], ids=["collision", "distance", "rotated", "region", "planar", "rotation"])
+], ids=["collision", "distance", "rotated", "region", "tiny3d", "gap", "tetrahedron", "planar", "rotation"])
 def test_bosl2_geometry(tmp_path, openscad, case):
     result, mesh = render(tmp_path, openscad, case)
     assert result.returncode == 0 and mesh.is_file() and mesh.stat().st_size > 0, result.stderr

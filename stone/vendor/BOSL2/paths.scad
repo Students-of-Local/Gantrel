@@ -153,18 +153,7 @@ function _path_select(path, s1, u1, s2, u2, closed=false) =
 //   eps = Largest positional variance allowed.  Default: 1e-9
 function path_merge_collinear(path, closed, eps=_EPSILON) =
     is_1region(path) ? path_merge_collinear(path[0], default(closed,true), eps) :
-    let(closed=default(closed,false))
-    assert(is_bool(closed))
-    assert( is_path(path,undef), "\nInvalid path in path_merge_collinear.")
-    assert( is_undef(eps) || (is_finite(eps) && (eps>=0) ), "\nInvalid tolerance.")
-    let(path = deduplicate(path, closed=closed, eps=eps))
-    len(path)<=2 ? path :
-    [
-      if(!closed) path[0],
-      for(triple=triplet(path,wrap=closed))
-        if (_path_keep_vertex(triple,eps)) triple[1],
-      if(!closed) last(path)
-    ];
+    select(path,path_merge_collinear_indexed(path,closed=closed,eps=eps));
 
 
 
@@ -204,15 +193,18 @@ function path_merge_collinear_indexed(path, indices, closed, eps=_EPSILON) =
     assert( is_vector(indices), "\nindices must be a list of indices values")
     assert( min(indices)>=0, "\nIndices list has negative entry")
     assert( max(indices)<len(path), "\nIndices list has entry beyond the end of the list")
-    let(indices = deduplicate_indexed(path, indices, closed=closed, eps=eps))
+    let(indices = deduplicate_indexed(path, indices, closed=closed, eps=0))
     len(indices)<=2 ? indices :
-    [
-      if(!closed) indices[0],
-      for(triple=triplet(indices,wrap=closed))
-        let(pts=select(path,triple))
-        if (_path_keep_vertex(pts,eps)) triple[1],
-      if(!closed) last(indices)
-    ];
+    let(pts=select(path,indices), n=len(pts), keep=[
+      if(!closed) 0,
+      for(t=triplet(count(pts),wrap=closed)) if (_path_keep_vertex(select(pts,t),eps)) t[1],
+      if(!closed) n-1
+    ])
+    // Adjacent deletions can accumulate error. Check every skipped point against the final chord.
+    closed && len(keep)<3 ? indices :
+    let(misses=[for(p=pair(keep,closed), i=[p[0]+1:1:p[1]+(p[1]<p[0]?n:0)-1])
+        if(_path_keep_vertex([pts[p[0]],pts[i%n],pts[p[1]]],eps)) i])
+    misses==[] ? select(indices,keep) : indices;
 
 
 
@@ -296,6 +288,15 @@ function path_length_fractions(path, closed) =
 
 
 
+// Use physical distances for endpoint tolerance, independent of crossing angle.
+function _segment_crossing(a,b,c,d,eps) =
+    let(u=norm(b-a), v=norm(d-c))
+    min(u,v)<=eps ? undef :
+    let(hit=_general_line_intersection([a,b],[c,d],eps=0))
+    !hit || hit[1]*u < -eps || (hit[1]-1)*u > eps ||
+            hit[2]*v < -eps || (hit[2]-1)*v > eps ? undef :
+    [hit[0], constrain(hit[1],0,1), constrain(hit[2],0,1)];
+
 /// Internal Function: _path_self_intersections()
 /// Usage:
 ///   isects = _path_self_intersections(path, [closed], [eps]);
@@ -345,13 +346,9 @@ function _path_self_intersections(path, closed=true, eps=_EPSILON) =
             if( signals[j-i-2]*signals[j-i-1]<=0 ) let( // segm [b1,b2] intersects line [a1,a2]
                 b1 = path[j],
                 b2 = path[j+1],
-                isect = _general_line_intersection([a1,a2],[b1,b2],eps=eps) 
+                isect = _segment_crossing(a1,a2,b1,b2,eps)
             )
-            if (isect 
-                && isect[1]>=-eps
-                && isect[1]<= 1+eps
-                && isect[2]>= -eps 
-                && isect[2]<= 1+eps)
+            if (isect)
                 [isect[0], i, isect[1], j, isect[2]]
     ];
 
@@ -1098,6 +1095,8 @@ function path_cut_points(path, cutdist, closed, direction=false) =
     assert(is_vector(cutdist))
     assert(is_increasing(cutdist), "\nCut distances must be an increasing list.")
     assert(cutdist[0]>=0, str("Cut distances must be non-negative.  Got: ", cutdist[0]))
+    // Residual tolerance inside _path_cut_single is only for subtraction roundoff.
+    assert(last(cutdist)<=path_length(path,closed), "\nPath is too short for specified cut distance.")
     let(cuts = path_cut_points_recurse(path,cutdist,closed))
     !direction
        ? cuts
@@ -1143,7 +1142,8 @@ function _path_cuts_normals(path, cuts, dirs, closed=false) =
           : 
             let(
                 plane = len(path)<3 ? undef :
-                let(start = max(min(cuts[i][1],len(path)-1),2)) _path_plane(path, start, start-2)
+                let(next = closed && cuts[i][1]>len(path) ? 1 : cuts[i][1],
+                    start = max(min(next,len(path)-1),2)) _path_plane(path, start, start-2)
             )
             plane==undef?
                 ( dirs[i].x==0 && dirs[i].y==0 ? [1,0,0]  // If it's z direction return x vector
@@ -1164,7 +1164,7 @@ function _path_cuts_dir(path, cuts, closed=false, eps=1e-2) =
     [for(ind=[0:len(cuts)-1])
         let(
             zeros = path[0]*0,
-            nextind = cuts[ind][1],
+            nextind = closed ? cuts[ind][1]%len(path) : cuts[ind][1],
             nextpath = unit(select(path, nextind+1)-select(path, nextind),zeros),
             thispath = unit(select(path, nextind) - select(path,nextind-1),zeros),
             lastpath = unit(select(path,nextind-1) - select(path, nextind-2),zeros),
@@ -1225,7 +1225,7 @@ function split_path_at_self_crossings(path, closed=true, eps=_EPSILON) =
     let(
         path = closed ? list_unwrap(path, eps=eps) : path,
         isects = deduplicate(
-            eps=eps,
+            eps=0,  // Fractions are dimensionless. Merge nearby points after interpolation.
             concat(
                 [[0, 0]],
                 sort([
