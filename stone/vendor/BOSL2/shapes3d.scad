@@ -4624,23 +4624,31 @@ module teardrop(h, r, ang=45, cap_h, r1, r2, d, d1, d2, cap_h1, cap_h2, l, lengt
     r2 = get_radius(r=r, r1=r2, d=d, d1=d2);
     cap_h1 = first_defined([cap_h1,cap_h]);
     cap_h2 = first_defined([cap_h2,cap_h]);
-    tip_y1 = r1/cos(90-ang);
-    tip_y2 = r2/cos(90-ang);
-    _cap_h1 = min(default(cap_h1, tip_y1), tip_y1);
-    _cap_h2 = min(default(cap_h2, tip_y2), tip_y2);
-    capvec = unit([0, _cap_h1-_cap_h2, length]);
-    anchors = [
-        named_anchor("cap",      [0,0,(_cap_h1+_cap_h2)/2], capvec),
-        named_anchor("cap_fwd",  [0,-length/2,_cap_h1],         unit((capvec+FWD)/2)),
-        named_anchor("cap_back", [0,+length/2,_cap_h2],         unit((capvec+BACK)/2), 180),
-    ];
+    vnf = teardrop(ang=ang,cap_h=cap_h,r1=r1,r2=r2,cap_h1=cap_h1,cap_h2=cap_h2,circum=circum,realign=realign,
+                   length=length, chamfer1=chamfer1,chamfer2=chamfer2,chamfer=chamfer,bot_corner1=bot_corner1, bot_corner2=bot_corner2,bot_corner=bot_corner);
+    anchors = _teardrop_anchors(vnf[0],length,r1,r2,ang,cap_h1,cap_h2);
     attachable(anchor,spin,orient, r1=r1, r2=r2, l=length, axis=BACK, anchors=anchors)
     {
-        vnf_polyhedron(teardrop(ang=ang,cap_h=cap_h,r1=r1,r2=r2,cap_h1=cap_h1,cap_h2=cap_h2,circum=circum,realign=realign,
-                                length=length, chamfer1=chamfer1,chamfer2=chamfer2,chamfer=chamfer,bot_corner1=bot_corner1, bot_corner2=bot_corner2,bot_corner=bot_corner));
+        vnf_polyhedron(vnf);
         children();
     }
 }
+
+
+function _teardrop_anchors(pts,length,r1,r2,ang,cap_h1,cap_h2) =
+    let(
+        tip1 = r1/sin(ang),
+        tip2 = r2/sin(ang),
+        h1 = min(default(cap_h1,tip1),tip1),
+        h2 = min(default(cap_h2,tip2),tip2),
+        capvec = unit([0,h1-h2,length]),
+        front = max([for (p=pts) if (p.y==-length/2) p.z]),
+        rear = max([for (p=pts) if (p.y==length/2) p.z])
+    ) [
+        named_anchor("cap", [0,0,(h1+h2)/2], capvec),
+        named_anchor("cap_fwd", [0,-length/2,front], unit(capvec+FWD)),
+        named_anchor("cap_back", [0,length/2,rear], unit(capvec+BACK), 180)
+    ];
 
 
 function teardrop(h, r, ang=45, cap_h, r1, r2, d, d1, d2, cap_h1, cap_h2,  chamfer, chamfer1, chamfer2, circum=false, realign=false, bot_corner1, bot_corner2, bot_corner=0,
@@ -4659,11 +4667,6 @@ function teardrop(h, r, ang=45, cap_h, r1, r2, d, d1, d2, cap_h1, cap_h2,  chamf
         sides = segs(max(r1,r2)),
         profile1 = teardrop2d(r=r1, ang=ang, cap_h=cap_h1, $fn=sides, circum=circum, realign=realign,_extrapt=true, bot_corner=bot_corner1),
         profile2 = teardrop2d(r=r2, ang=ang, cap_h=cap_h2, $fn=sides, circum=circum, realign=realign,_extrapt=true, bot_corner=bot_corner2),
-        tip_y1 = r1/cos(90-ang),
-        tip_y2 = r2/cos(90-ang),
-        _cap_h1 = min(default(cap_h1, tip_y1), tip_y1),
-        _cap_h2 = min(default(cap_h2, tip_y2), tip_y2),
-        capvec = unit([0, _cap_h1-_cap_h2, length]),
         dummy=
           assert(abs(chamfer1)+abs(chamfer2) <= length,"\nChamfers are too big to fit in the length.")
           assert(chamfer1<=r1 && chamfer2<=r2, "\nChamfers cannot be larger than radius.")
@@ -4681,11 +4684,6 @@ function teardrop(h, r, ang=45, cap_h, r1, r2, d, d1, d2, cap_h1, cap_h2,  chamf
         cprof2 = r2==chamfer2 ? repeat([0,0],len(profile2))
                               : teardrop2d(r=r2-chamfer2, ang=ang, cap_h=u_add(cap_h2,-chamfer2), bot_corner=bot_corner2==0?0:bot_corner2-chamfer2,
                                            $fn=sides, circum=circum, realign=realign,_extrapt=true),
-        anchors = [
-            named_anchor("cap",      [0,0,(_cap_h1+_cap_h2)/2], capvec),
-            named_anchor("cap_fwd",  [0,-length/2,_cap_h1],         unit((capvec+FWD)/2)),
-            named_anchor("cap_back", [0,+length/2,_cap_h2],         unit((capvec+BACK)/2), 180),
-        ],
         // Match a single bottom corner with the midpoint of the opposite flat edge.
         samples = max(len(profile1), len(profile2)),
         vnf = vnf_vertex_array(
@@ -4697,7 +4695,8 @@ function teardrop(h, r, ang=45, cap_h, r1, r2, d, d1, d2, cap_h1, cap_h2,  chamf
             ]) len(p)+1==samples && len(p)%2==0 ?
                 let(i=len(p)/2) list_insert(p,i,(p[i-1]+p[i])/2) : p],
             caps=true, col_wrap=true, reverse=true
-        )
+        ),
+        anchors = _teardrop_anchors(vnf[0],length,r1,r2,ang,cap_h1,cap_h2)
     ) reorient(anchor,spin,orient, r1=r1, r2=r2, l=length, axis=BACK, anchors=anchors, p=vnf);
 
 
@@ -5375,7 +5374,8 @@ function plot3d(f,x,y,zclip, zspan, base=1, anchor="origin", orient=UP, spin=0, 
 //   the form you specify, as angle or as arclength.  If you use `angle` then as the radius decreases, the
 //   function shrinks in the horizontal direction to fit.  If you use `arclength` distance is preserved for
 //   the function and as you move toward the top of a cone, the function occupies a larger amount
-//   of total angle so that the arc length stays the same.  
+//   of total angle so that the arc length stays the same.
+//   A full turn must close at every profile row. Its last sample repeats the first and is omitted.
 //   .
 //   If the computed value produces a radius smaller than zero, it is rounded up to 0.01.  You can
 //   specify a cylinder using the usual length and
@@ -5481,11 +5481,18 @@ function plot_revolution(f,angle,z,arclength, path, rclip, rspan, horiz=false,r1
                    rvals = add_scalar(add_scalar(z,-z[0]) / (last(z)-z[0]) * (r2-r1) ,r1)
               )
               hstack([rvals,z]),
+       span = last(thetarange)-thetarange[0],
+       turns = [for(pt=path) is_def(angle) ? span/360 : span/(2*PI*pt.x)],
+       closed = approx(min(turns),1),
+       checkspan = assert(max(turns)<=1 || approx(max(turns),1), "\nArclength span is more than 360°.")
+                   assert(closed || !approx(max(turns),1), "\nA full turn must close at every profile row.")
+                   assert(!closed || len(thetarange)>=4, "\nA full turn needs at least three distinct samples."),
+       samples = closed ? list_head(thetarange) : thetarange,
        normals = horiz ? repeat([1,0], len(path))
                : path_normals(path),
        rclip = default(rclip, [-INF,INF]),
        rdata = [for(pt=path)
-                  [for(theta=thetarange) min(max(f(theta,pt.y),rclip[0]),rclip[1])]],
+                  [for(theta=samples) min(max(f(theta,pt.y),rclip[0]),rclip[1])]],
        dummy2=assert(len(rdata[0])>1 && len(rdata)>1, "\nxrange and yrange must both provide at least 2 points."),
        minval = min(flatten(rdata)),
        maxval = max(flatten(rdata)),
@@ -5495,13 +5502,11 @@ function plot_revolution(f,angle,z,arclength, path, rclip, rspan, horiz=false,r1
                     scale = (rspan[1]-rspan[0])/(maxval-minval)
                )
                [for(row=rdata) [for (entry=row) scale*(entry-minval)+rspan[0]]],
-       closed = is_def(angle) && last(thetarange)-thetarange[0]==360,
        final = [for(i=idx(path))
                   let(
                       angscale = is_def(angle) ? 1
                                : 360/2/PI/path[i].x
                   )
-                  assert(angscale*(last(thetarange)-thetarange[0])<=360, str("\nArclength span is more than 360° at profile index ",i," with radius ",path[i].x,"."))
                   [
                    if (!closed) [0,0,path[i].y],
                    for(j=idx(sdata[0]))
@@ -5773,7 +5778,7 @@ function cylindrical_heightfield(
                     cylindrical_to_xyz(rr+rad2, a-arc/2, z),
                 cylindrical_to_xyz(rr-base, arc/2, z),
                 for (b = [1:1:bsteps-1]) let( a = arc/2-b*bstep )
-                    cylindrical_to_xyz((z>0?r2:r1)-base, a, l/2*(z>0?1:-1)),
+                    cylindrical_to_xyz(rr-base, a, z),
             ]
         ],
         vnf = vnf_vertex_array(verts, caps=true, col_wrap=true, reverse=true, style=style)

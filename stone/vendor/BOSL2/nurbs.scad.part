@@ -231,8 +231,8 @@ function nurbs_curve_breaks(control, degree, mult, type="clamped", knots) =
 //   guarantees is treated as differentiable.  At the domain endpoints of clamped and open curves
 //   only one side of the curve exists, and the one-sided derivative is returned as the derivative
 //   there (never NAN).  Closed curves are periodic, so both sides exist everywhere, including at
-//   the seam.  A clamped or open curve whose first and last control points coincide is also treated
-//   as periodic at its domain boundary — this is the case for a clamped curve built by gluing
+//   the seam.  A clamped or open curve whose first and last controls and evaluated endpoints coincide is treated
+//   as periodic at its domain boundary. This is the case for a clamped curve built by gluing
 //   segments end to end (as in the circle example below), and for the curve
 //   {{nurbs_interp()}}(`closed=true`, `corners=`) returns, whose corners force a "clamped" type
 //   NURBS that nonetheless starts and ends at the same corner point.  The `two_sided` parameter
@@ -414,8 +414,10 @@ function nurbs_curve(control,degree,splinesteps,u,  mult,weights,type="clamped",
                                       !approx(control[0],last(control)) ? undef :
                                    let(ends=nurbs_curve(hctrl,degree,type=type,u=[1,0],mult=mult,knots=knots,
                                               deriv=[for(k=[0:1:max_d]) k],two_sided=true))
-                                   [for(j=[0,1]) _rational_derivs_at_u(
-                                       [ends[0][j],for(k=[1:1:max_d]) ends[k][j][0]],dim,max_d)],
+                                   let(sides=[for(j=[0,1]) _rational_derivs_at_u(
+                                       [ends[0][j],for(k=[1:1:max_d]) ends[k][j][0]],dim,max_d)])
+                                   // Open splines need not interpolate their end controls.
+                                   approx(sides[0][0],sides[1][0]) ? sides : undef,
                                geo_lr  = [for(i=[0:1:n_u-1])
                                    is_def(seam) && (is_undef(u) ? i==0 || i==n_u-1 : u[i]==0 || u[i]==1)
                                    ? seam : let(
@@ -432,7 +434,9 @@ function nurbs_curve(control,degree,splinesteps,u,  mult,weights,type="clamped",
                                ]
                           )
                           is_list(deriv) ?
-                              [for(d=deriv) [for(i=[0:1:n_u-1]) _sided_out(geo_lr[i][0][d], geo_lr[i][1][d], d, two_sided)]]
+                              [for(d=deriv) [for(i=[0:1:n_u-1])
+                                  d==0 ? select(hderivs[0][i],0,-2)/last(hderivs[0][i])
+                                       : _sided_out(geo_lr[i][0][d], geo_lr[i][1][d], d, two_sided)]]
                           :
                               [for(i=[0:1:n_u-1]) _sided_out(geo_lr[i][0][deriv], geo_lr[i][1][deriv], deriv, two_sided)]
   :
@@ -656,7 +660,7 @@ function _calc_mult(knots) =
   let(
       ind=[ 0,
             for(i=[1:len(knots)-1])
-              if (!approx(knots[i],knots[i-1])) i,
+              if (knots[i]!=knots[i-1]) i,
             len(knots)
           ]
   )
