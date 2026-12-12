@@ -163,3 +163,36 @@ def test_aspect_uses_wall_perimeter(tmp_path, openscad, axis):
         assert(approx(max(angles),expected),[max(angles),expected]);
     """)
     assert result.returncode == 0 and "ERROR:" not in result.stderr, result.stderr
+
+
+def test_pixel_interval_mismatch(tmp_path, openscad):
+    result, _ = render(tmp_path, openscad, """
+        v=rotate_sweep([[1,0],[1,1]],texture=repeat([0,0,0,0],3),
+                       tex_reps=[1,1],caps=true,pixel_aspect=4*PI/3);
+        echo(vnf_volume(v));
+    """)
+    assert result.returncode != 0 and "pixel_aspect needs a wrap column" in result.stderr
+
+
+def test_pixel_interval_spacing(tmp_path, openscad):
+    result, _ = render(tmp_path, openscad, """
+        v=rotate_sweep([[1,0],[1,1]],texture=repeat([0,0,0,0],3),
+                       tex_reps=[1,1],caps=true,pixel_aspect=PI,tex_extra=[1,0]);
+        a=[for(p=v[0]) if(p.z==0 && norm(point2d(p))>.5) atan2(p.y,p.x)];
+        assert(approx(sort(unique([for(t=a) round(posmod(t,360))])),[0,90,180,270]));
+        assert(vnf_boundary(v)==[]);
+    """)
+    assert result.returncode == 0 and "ERROR:" not in result.stderr, result.stderr
+
+
+@pytest.mark.parametrize("texture", ['"ribs"', '[[0,0,0,0],[1,1,1,1],[1,1,1,1]]'])
+def test_single_tile_end_rings(tmp_path, openscad, texture):
+    result, _ = render(tmp_path, openscad, f"img={texture};" + """
+        v=rotate_sweep([[10,0],[10,5]], texture=img, tex_reps=[1,1],caps=true,
+                       tex_taper=is_string(img)?undef:.5);
+        assert(vnf_boundary(v)==[] && vnf_volume(v)>0);
+        assert(approx(min(column(v[0],2)),0) && approx(max(column(v[0],2)),5));
+        if(!is_string(img)) for(p=v[0]) if(p.z==5 && norm(p)>6)
+            assert(approx(norm(point2d(p)),10));
+    """)
+    assert result.returncode == 0 and "ERROR:" not in result.stderr, result.stderr

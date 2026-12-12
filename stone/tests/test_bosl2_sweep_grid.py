@@ -32,3 +32,18 @@ def test_uniform_wrapped_texture_depth(tmp_path, openscad):
         for(p=v[0]) assert(approx(norm(point2d(p)),1.25),p);
     """)
     assert result.returncode == 0 and "ERROR:" not in result.stderr, result.stderr
+
+
+@pytest.mark.parametrize("cols", [False, True])
+@pytest.mark.parametrize("rows", [False, True])
+def test_texture_size_counts_intervals(tmp_path, openscad, cols, rows):
+    flags = f"cw={str(cols).lower()}; rw={str(rows).lower()};"
+    result, _ = render(tmp_path, openscad, flags + """
+        x=cw ? [[0,0,0],[1,0,0],[1,1,0],[0,1,0]] : [[0,0,0],[1,0,0],[2,0,0]];
+        y=rw ? [[0,0,0],[0,0,1],[sqrt(3)/2,0,.5]] : [[0,0,0],[0,0,1],[0,0,2]];
+        grid=[for(r=y) [for(c=x) r+c]];
+        function mesh(size,reps) = vnf_vertex_array(grid,col_wrap=cw,row_wrap=rw,
+            texture=[[1,0],[0,1]],tex_size=size,tex_reps=reps,tex_depth=.1);
+        assert(mesh([1,1],undef)==mesh(undef,[cw?4:2,rw?3:2]));
+    """)
+    assert result.returncode == 0 and "ERROR:" not in result.stderr, result.stderr

@@ -4831,11 +4831,16 @@ function _textured_revolution(
     let(
         counts = is_undef(counts) ? undef : force_list(counts,2),
         tex_size = force_list(tex_size,2),
-        texture = _get_texture(texture, rot),
-        tex_extra_try = is_vnf(texture) ? [1,1]
-                      : is_def(tex_extra) ? force_list(tex_extra,2)
-                      : counts==[1,1] ? [0,0]
-                      : [1,1],
+        image = _get_texture(texture, rot),
+        // Two diametrically opposed samples alone would collapse a full turn.
+        texture = !is_vnf(image) && counts==[1,1] && len(image[0])==2 &&
+                  angle==360 && num_defined([tex_aspect,pixel_aspect])==0
+                  ? [for(row=image) [row[0],mean(row),row[1],mean(row)]] : image,
+        requested = is_vnf(texture) ? [1,1]
+                  : is_def(tex_extra) ? force_list(tex_extra,2)
+                  : counts==[1,1] ? [0,0] : [1,1],
+        tex_extra_try = !is_vnf(texture) && len(texture)==1 && is_def(counts) && counts.y==1
+                      ? [requested.x,1] : requested,
         // Checks a path to see if it has segments on the Y axis.  More than 1 is an error.  If no segments return
         // path unchanged with closed=true.  If there is 1 segment, delete that segment (by rotating the path so it's
         // at the end) and return closed=false.  This prevents textures from continuing into the inside of a shape.
@@ -4880,6 +4885,8 @@ function _textured_revolution(
                      ang = 360 * width / (2*PI*r)
                 )
                 assert(ang<=360 || approx(ang,360), str("\nAngle required for requested tile counts and aspect is ",ang, ", which exceeds 360°."))
+                assert(!is_def(pixel_aspect) || !approx(ang,360) || tex_extra_try.x==1,
+                       "\nFull-turn pixel_aspect needs a wrap column. Set tex_extra.x to 1 and use the wrapped spacing.")
                 approx(ang,360) ? 360 : ang,
         // A full revolution ends at the first sample even for a single image.
         tex_extra = angle==360 ? [1,tex_extra_try.y] : tex_extra_try,
@@ -4930,7 +4937,7 @@ function _textured_revolution(
                                  frac = part - ind,
                                  base = lerp(select(bases,ind), select(bases,ind+1), frac),
                                  norm = unit(lerp(select(norms,ind), select(norms,ind+1), frac)),
-                                 scale = tex_scale * taperfunc(1-tileind/counts_y) * base.x/maxx,
+                                 scale = tex_scale * taperfunc(1-part/(len(bases)-1)) * base.x/maxx,
                                  texh = scale<0 ? -(1-tilez - inset) * scale
                                                 :  (tilez - inset) * scale
                              )
@@ -5194,8 +5201,8 @@ function _textured_point_array(points, texture, tex_reps, tex_size, tex_samples,
         tex_reps = is_def(tex_reps) ? force_list(tex_reps,2)
                  : let(
                        tex_size = force_list(tex_size,2),
-                       xsize = norm(points[0][0]-points[0][1])*(ptsize.x+(col_wrap?1:0)),
-                       ysize = norm(points[0][0]-points[1][0])*(ptsize.y+(row_wrap?1:0))
+                       xsize = norm(points[0][0]-points[0][1])*(ptsize.x-(col_wrap?0:1)),
+                       ysize = norm(points[0][0]-points[1][0])*(ptsize.y-(row_wrap?0:1))
                    )
                    [max(1,round(xsize/tex_size.x)), max(1,round(ysize/tex_size.y))],
         normals = default(normals,surface_normals(points, col_wrap=col_wrap, row_wrap=row_wrap)),
