@@ -21,6 +21,9 @@ _BOSL2_STRUCTS = is_undef(_BOSL2_STD) && (is_undef(BOSL2_NO_STD_WARNING) || !BOS
 //
 // An empty list `[]` is an empty structure and can be used wherever a structure input is required.
 
+// A unique function value keeps ordinary strings, including _UNDEF, available as data.
+_STRUCT_VALUE_OMITTED = function() undef;
+
 // Function: struct_set()
 // Synopsis: Sets one or more key-value pairs in a struct.
 // Topics: Data Structures, Dictionaries
@@ -36,7 +39,7 @@ _BOSL2_STRUCTS = is_undef(_BOSL2_STD) && (is_undef(BOSL2_NO_STD_WARNING) || !BOS
 // Arguments:
 //   struct = input structure.
 //   key = Key to set, or a flat alternating list `[key1,value1,key2,value2,...]`.
-//   value = Value to store when giving a single key and value.
+//   value = Defined value to store for a single key. Omit this argument for the bulk form.
 //   ---
 //   grow = Set to true to allow structure to grow, or false for new keys to generate an error.  Default: true
 // Example: Create a struct containing just one key-value pair
@@ -48,8 +51,9 @@ _BOSL2_STRUCTS = is_undef(_BOSL2_STD) && (is_undef(BOSL2_NO_STD_WARNING) || !BOS
 //   // answer: 42
 //   // 2: two
 //   // quote: What a nice day
-function struct_set(struct, key, value, grow=true) =
-  is_def(value) ? struct_set(struct,[key,value],grow=grow)
+function struct_set(struct, key, value=_STRUCT_VALUE_OMITTED, grow=true) =
+  assert(is_def(value), "Undefined value for a single struct key")
+  value != _STRUCT_VALUE_OMITTED ? struct_set(struct,[key,value],grow=grow)
   :
   assert(is_list(key) && len(key)%2==0, "[key,value] pair list is not a list or has an odd length")
   let(

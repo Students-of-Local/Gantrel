@@ -50,6 +50,10 @@ import pytest
     assert(struct_set(pair,[1,2],3)==both && struct_val(both,[1,2])==3);
     assert(struct_remove(both,[[1,2]])==pair && struct_remove(both,1)==[[[1,2],3]]);
     assert(struct_set(both,[1,2],4,grow=false)==[[1,2],[[1,2],4]]);
+    assert(struct_val(struct_set(both,[1,99]),1)==99);
+    assert(struct_val(struct_set(both,[1,2],_UNDEF),[1,2])==_UNDEF);
+    // rounding.scad clears fields through the intentional bulk form.
+    assert(struct_set([["cut",1]],["cut",undef])==[["cut",undef]]);
     """,
     """
     a = hashmap(hashsize=1,items=[[1,2]]);
@@ -105,6 +109,8 @@ def test_bosl2_data(tmp_path, openscad, case):
     ("echo(for_n([1:0:3],42,function(i,x) x+1));", "Assertion"),
     ("bosl_required(2.01);", "BOSL 2.1.0 or better is required"),
     ("echo(hashmap(hashsize=0)());", "hashsize > 0"),
+    ('s=[[1,99],[[1,2],3]]; echo(struct_set(s,[1,2],struct_val(s,"missing")));',
+     "Undefined value for a single struct key"),
     ("echo(struct_set([], [[1,2],3,[1,2],4]));", "Duplicate key"),
     ("echo(struct_set([[1,2]], [1,2], 3, grow=false));", "Unknown or bad key"),
 ])
