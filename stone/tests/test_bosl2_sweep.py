@@ -104,6 +104,7 @@ def test_spiral_preview_turns(tmp_path, openscad, lead, expected):
 def test_textured_revolution_closure(tmp_path, openscad):
     result, _ = render(tmp_path, openscad, """
         module check(expected) {
+            echo("closure", $sweep_closed);
             assert($sweep_closed==expected, $sweep_closed);
             cube(1);
         }
@@ -118,6 +119,9 @@ def test_textured_revolution_closure(tmp_path, openscad):
     """)
     assert result.returncode == 0 and "ERROR:" not in result.stderr, result.stderr
 
+    assert result.stderr.count('ECHO: "closure", false') == 3
+    assert result.stderr.count('ECHO: "closure", true') == 1
+
 
 def test_rounded_profile_sweep(tmp_path, openscad):
     result, _ = render(tmp_path, openscad, """
@@ -130,5 +134,32 @@ def test_rounded_profile_sweep(tmp_path, openscad):
             assert(vnf_boundary(v)==[]);
             assert(abs(vnf_volume(v)-4*(56+PI))<.04);
         }
+    """)
+    assert result.returncode == 0 and "ERROR:" not in result.stderr, result.stderr
+
+
+def test_aspect_closes_unequal_texture_edges(tmp_path, openscad):
+    result, _ = render(tmp_path, openscad, """
+        profile=[[1,0],[1,1]];
+        img=[[0,0,0,0],[0,0,0,.1],[0,0,0,0]];
+        v=rotate_sweep(profile,texture=img,tex_reps=[1,1],caps=true,tex_aspect=2*PI);
+        assert(vnf_boundary(v)==[],vnf_boundary(v));
+        rotate_sweep(profile,texture=img,tex_reps=[1,1],caps=true,tex_aspect=2*PI)
+            echo("full", $sweep_closed);
+    """)
+    assert result.returncode == 0 and "ERROR:" not in result.stderr, result.stderr
+    assert 'ECHO: "full", true' in result.stderr
+
+
+@pytest.mark.parametrize("axis", [False, True])
+def test_aspect_uses_wall_perimeter(tmp_path, openscad, axis):
+    result, _ = render(tmp_path, openscad, f"axis={str(axis).lower()};" + """
+        profile=right(axis?1:10,square(2,center=true));
+        img=repeat([0,0,0,0],4);
+        v=rotate_sweep(profile,texture=img,tex_reps=[1,1],tex_aspect=1);
+        // Four corner samples. Opening the axis edge leaves three sides at mean radius 1.
+        expected=360*(axis ? 6 : 8)/(2*PI*(axis ? 1 : 10));
+        angles=[for(p=v[0]) if(norm(point2d(p))>0.01) posmod(atan2(p.y,p.x),360)];
+        assert(approx(max(angles),expected),[max(angles),expected]);
     """)
     assert result.returncode == 0 and "ERROR:" not in result.stderr, result.stderr

@@ -4836,7 +4836,18 @@ function _textured_revolution(
                       : is_def(tex_extra) ? force_list(tex_extra,2)
                       : counts==[1,1] ? [0,0]
                       : [1,1],
-        tex_extra = angle==360 && num_defined([tex_aspect,pixel_aspect])==0 ? [1,tex_extra_try.y] : tex_extra_try,
+        // Checks a path to see if it has segments on the Y axis.  More than 1 is an error.  If no segments return
+        // path unchanged with closed=true.  If there is 1 segment, delete that segment (by rotating the path so it's
+        // at the end) and return closed=false.  This prevents textures from continuing into the inside of a shape.
+        open_axis_paths = function(path,closed)
+                            !closed ? [path,closed]
+                          : let(
+                               axind = [for(i=[0:1:len(path)-1]) if (approx(path[i].x,0) && approx(select(path,i+1).x,0)) i],
+                               dummy = assert(len(axind)<=1, "\nFound path with more than 1 segment on the Y axis, which is not supported with texturing.")
+                            )
+                            len(axind)==0 ? [path,true]
+                          :
+                            [list_rotate(path, (axind[0]+1)%len(path)), false],
         dummy = assert(is_def(counts) || num_defined([pixel_aspect,tex_aspect])==0, "\nMust specify tex_counts (not tex_size) when using pixel_aspect or tex_aspect.")
                 assert(is_undef(pixel_aspect) || !is_vnf(texture), "\nCannot give pixel_aspect with a VNF texture.")
                 assert(is_undef(samples) || is_vnf(texture), "\nYou gave the tex_samples argument with a heightfield texture, which is not permitted.  Use the n= argument to texture() instead."),
@@ -4853,22 +4864,25 @@ function _textured_revolution(
         texcnt = is_vnf(texture) ? undef : [len(texture[0]), len(texture)],
         angle = num_defined([tex_aspect,pixel_aspect])==0 ? angle
               : let(
-                     paths = flatten(regions),
-                     lengths = [for(path=paths) path_length(path,closed=closed)],
-                     ind = max_index(lengths),
-                     rpath = resample_path(paths[ind], n=counts.y * samples + (closed?0:tex_extra.y), closed=closed),
-                     h = path_length(rpath), 
+                     paths = [for(path=flatten(regions)) open_axis_paths(path,closed)],
+                     lengths = [for(pair=paths) path_length(pair[0],closed=pair[1])],
+                     wall = paths[max_index(lengths)],
+                     rows = counts.y * samples + (wall[1]?0:tex_extra_try.y),
+                     rpath = resample_path(wall[0], n=rows, closed=wall[1]),
+                     h = path_length(rpath,closed=wall[1]),
                      r = mean(column(rpath,0)),
-                     pixel_width = is_def(pixel_aspect) ? texcnt.x*counts.x+tex_extra.x-1 : undef,
-                     pixel_height = is_def(pixel_aspect) ? texcnt.y*counts.y+(closed?0:tex_extra.y)-1 : undef,
+                     pixel_width = is_def(pixel_aspect) ? texcnt.x*counts.x+tex_extra_try.x-1 : undef,
+                     pixel_height = rows - (wall[1]?0:1),
                      aspect_check = assert(is_undef(pixel_aspect) || (is_finite(pixel_aspect) && pixel_aspect>0 && pixel_width>0 && pixel_height>0),
                                            "\npixel_aspect requires a positive ratio and at least two samples on each axis.")
                                     assert(is_undef(tex_aspect) || (is_finite(tex_aspect) && tex_aspect>0), "\ntex_aspect must be positive."),
                      width = (is_def(pixel_aspect) ? pixel_aspect*pixel_width/pixel_height : counts.x/counts.y*tex_aspect) * h,
                      ang = 360 * width / (2*PI*r)
                 )
-                assert(ang<=360, str("\nAngle required for requested tile counts and aspect is ",ang, ", which exceeds 360°."))
-                360 * width / (2*PI*r),
+                assert(ang<=360 || approx(ang,360), str("\nAngle required for requested tile counts and aspect is ",ang, ", which exceeds 360°."))
+                approx(ang,360) ? 360 : ang,
+        // A full revolution ends at the first sample even for a single image.
+        tex_extra = angle==360 ? [1,tex_extra_try.y] : tex_extra_try,
 
         tile = !is_vnf(texture) || samples==1 ? texture
              :
@@ -4909,18 +4923,6 @@ function _textured_revolution(
                          function(x) lookup(x,taper)
                   : is_function(taper) ? taper
                   : assert(false,"\ntex_taper must be a function, scalar, or list of pairs."),
-        // Checks a path to see if it has segments on the Y axis.  More than 1 is an error.  If no segments return
-        // path unchanged with closed=true.  If there is 1 segment, delete that segment (by rotating the path so it's
-        // at the end) and return closed=false.  This prevents textures from continuing into the inside of a shape.  
-        open_axis_paths = function(path,closed)
-                            !closed ? [path,closed]
-                          : let(
-                               axind = [for(i=[0:1:len(path)-1]) if (approx(path[i].x,0) && approx(select(path,i+1).x,0)) i],
-                               dummy = assert(len(axind)<=1, "\nFound path with more than 1 segment on the Y axis, which is not supported with texturing.")
-                            )
-                            len(axind)==0 ? [path,true]
-                          :
-                            [list_rotate(path, (axind[0]+1)%len(path)), false],
         transform_point = function(tileind, tilez, counts_y, bases, norms)
                              let(
                                  part = tileind * samples,
@@ -5347,15 +5349,14 @@ function _resample_point_array(data, size, col_wrap=false, row_wrap=false) =
       yL=len(data),
       lastx=xL-(col_wrap?0:1),
       lasty=yL-(row_wrap?0:1),
-      lastoutx = size.x - (col_wrap?0:1),
-      lastouty = size.y - (row_wrap?0:1),      
-      xscale = lastx/lastoutx,
-      yscale = lasty/lastouty
+      // Wrapped axes have one interval per sample, without repeating the seam.
+      xscale = lastx/(size.x - (col_wrap?0:1)),
+      yscale = lasty/(size.y - (row_wrap?0:1))
   )
   [
-    for(y=[0:1:lastouty])
+    for(y=[0:1:size.y-1])
       [
-        for(x=[0:1:lastoutx])
+        for(x=[0:1:size.x-1])
            let(
                 sx = xscale*x,
                 sy = yscale*y,

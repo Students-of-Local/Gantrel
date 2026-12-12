@@ -7,4 +7,5 @@ if not (Path(__file__).resolve().parents[1] / "vendor/BOSL2/std.scad").is_file()
         "test_bosl2_sweep.py",
         "test_bosl2_sweep_anchors.py",
         "test_bosl2_sweep_normals.py",
+        "test_bosl2_sweep_grid.py",
     ]
