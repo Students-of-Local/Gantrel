@@ -93,7 +93,8 @@ function _nurbs_param_info(control, degree, mult, type="clamped", knots) =
         bound = [knot2[degree], knot2[len(control2)]]
     )
     assert(bound[0]<bound[1], "Empty knot domain")
-    [control2, mult2, knot2, bound];
+    // Evaluate in public parameter units so rescaling knots cannot collapse short domains.
+    [control2, mult2, [for (t=knot2) (t-bound[0])/(bound[1]-bound[0])], [0,1]];
 
 
 
@@ -106,7 +107,7 @@ function _nurbs_breaks(degree, pinfo) =
         bound   = pinfo[3],
         tvals   = [
             for (i=[degree:1:len(control)-1])
-                if (!approx(knot[i],knot[i+1])) knot[i],
+                if (knot[i]<knot[i+1]) knot[i],
             knot[len(control)]
         ]
     )
@@ -407,11 +408,11 @@ function nurbs_curve(control,degree,splinesteps,u,  mult,weights,type="clamped",
                                                      mult=mult, knots=knots, type=type,
                                                      deriv=[for(k=[0:1:max_d]) k], two_sided=true, close_loop=close_loop),
                                n_u     = len(hderivs[0]),
-                               // A clamped loop can meet in Euclidean space with different endpoint
+                               // An open or clamped loop can meet in Euclidean space with different endpoint
                                // weights. Convert each side with its own homogeneous point.
-                               seam = type!="clamped" || weights[0]==last(weights) ||
+                               seam = type=="closed" || weights[0]==last(weights) ||
                                       !approx(control[0],last(control)) ? undef :
-                                   let(ends=nurbs_curve(hctrl,degree,u=[1,0],mult=mult,knots=knots,
+                                   let(ends=nurbs_curve(hctrl,degree,type=type,u=[1,0],mult=mult,knots=knots,
                                               deriv=[for(k=[0:1:max_d]) k],two_sided=true))
                                    [for(j=[0,1]) _rational_derivs_at_u(
                                        [ends[0][j],for(k=[1:1:max_d]) ends[k][j][0]],dim,max_d)],
@@ -451,7 +452,7 @@ function nurbs_curve(control,degree,splinesteps,u,  mult,weights,type="clamped",
          adjusted_u = !is_undef(splinesteps) ?
                               [for(i=[degree:1:len(control)-1])
                                 each
-                                  if (!approx(knot[i],knot[i+1]))
+                                  if (knot[i]<knot[i+1])
                                     lerpn(knot[i],knot[i+1],splinesteps, endpoint=false),
                                if (type!="closed" || close_loop) knot[len(control)]
                               ]
@@ -2085,39 +2086,41 @@ function nurbs_normals(patch, degree, splinesteps, u, v, weights, type=["clamped
 // (its v dependence enters through the C0-continuous v basis) and dS/dv only
 // across v-creases, so the two-sided curve derivative in each direction
 // supplies exactly the sector tangents needed at creases.  For rational
-// patches the collapse runs in homogeneous space and the geometric partials
-// come from the quotient rule at each point.
+// patches collapse in homogeneous space, then pass geometric control points
+// and weights to the curve evaluator. This lets it recognize coincident
+// endpoints and use each side's own weight when differentiating at a seam.
+
+function _nurbs_partial(ctrl, degree, steps, samples, type, mult, knots, rational) =
+    nurbs_curve(rational ? [for (h=ctrl) select(h,0,-2)/last(h)] : ctrl,
+                degree, splinesteps=steps, u=samples, type=type, mult=mult, knots=knots,
+                weights=rational ? [for (h=ctrl) last(h)] : undef, deriv=1, two_sided=true);
 
 function _nurbs_normals_grid(hpatch, degree, splinesteps, u, v, type, mult, knots, rational, two_sided) =
     let(
-        // collapse v, then differentiate in u (also yields the surface points)
+        // collapse v, then differentiate in u
         rowcurves = [for (r = idx(hpatch))
             nurbs_curve(hpatch[r], degree[1], splinesteps=splinesteps[1], u=v, type=type[1], mult=mult[1], knots=knots[1])],
         ures = [for (b = idx(rowcurves[0]))
-            nurbs_curve([for (r = idx(hpatch)) rowcurves[r][b]], degree[0], splinesteps=splinesteps[0], u=u,
-                        type=type[0], mult=mult[0], knots=knots[0], deriv=[0,1], two_sided=true)],
+            _nurbs_partial(column(rowcurves,b), degree[0], splinesteps[0], u,
+                           type[0], mult[0], knots[0], rational)],
         // collapse u, then differentiate in v
         colcurves = [for (c = idx(hpatch[0]))
             nurbs_curve(column(hpatch,c), degree[0], splinesteps=splinesteps[0], u=u, type=type[0], mult=mult[0], knots=knots[0])],
         vres = [for (a = idx(colcurves[0]))
-            nurbs_curve([for (c = idx(hpatch[0])) colcurves[c][a]], degree[1], splinesteps=splinesteps[1], u=v,
-                        type=type[1], mult=mult[1], knots=knots[1], deriv=1, two_sided=true)]
+            _nurbs_partial(column(colcurves,a), degree[1], splinesteps[1], v,
+                           type[1], mult[1], knots[1], rational)]
     )
     [for (a = idx(colcurves[0]))
         [for (b = idx(rowcurves[0]))
-            _nurbs_normal_at(ures[b][0][a], ures[b][1][a], vres[a][b], rational, two_sided)]];
+            _nurbs_normal_at(ures[b][a], vres[a][b], two_sided)]];
 
 
 // Assemble the normal entry at one sample point from the (possibly two-sided)
-// homogeneous partials.  hu and hv are singletons [t] or pairs [t_minus,t_plus]
+// geometric partials.  su and sv are singletons [t] or pairs [t_minus,t_plus]
 // as returned by nurbs_curve(two_sided=true).
 
-function _nurbs_normal_at(H, hu, hv, rational, two_sided) =
+function _nurbs_normal_at(su, sv, two_sided) =
     let(
-        S  = rational ? select(H,0,-2)/last(H) : H,
-        w  = rational ? last(H) : 1,
-        su = [for (h = hu) rational ? (select(h,0,-2) - last(h)*S)/w : h],
-        sv = [for (h = hv) rational ? (select(h,0,-2) - last(h)*S)/w : h],
         m  = [for (i = [0,1])
                  [for (j = [0,1])
                      let(
