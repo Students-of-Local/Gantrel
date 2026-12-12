@@ -328,13 +328,13 @@ function vector_axis(v1,v2=undef,v3=undef) =
         :   assert( is_vector(v1,zero=false) && is_vector(v2,zero=false) && is_consistent([v1,v2])
                     , "\nBad arguments.")  
             let(
-              eps = 1e-6,
               w1 = point3d(v1/norm(v1)),
               w2 = point3d(v2/norm(v2)),
-              w3 = (norm(w1-w2) > eps && norm(w1+w2) > eps) ? w2 
-                   : (norm(v_abs(w2)-UP) > eps)? UP 
-                   : RIGHT
-            ) unit(cross(w1,w3));
+              axis = cross(w1,w2),
+              size = norm(axis)
+            )
+            // Only fall back when the normalized directions are collinear to roundoff.
+            size > 1e-15 ? axis/size : unit(cross(w1,abs(w1.z)>0.999999 ? RIGHT : UP));
 
 
 // Function: vector_bisect()

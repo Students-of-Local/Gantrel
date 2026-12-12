@@ -566,9 +566,10 @@ function rot(a=0, v, cp, from, to, reverse=false, p=_NO_ARG) =
                         affine3d_rot_from_to(from,to) * affine3d_rot_by_axis(from,a)
                    : !is_undef(v)?
                         assert(is_num(a))
-                        affine3d_rot_by_axis(v,a)
+                        assert(len(v)==2 || len(v)==3)
+                        affine3d_rot_by_axis(point3d(v),a)
                    : is_num(a) ? affine3d_zrot(a)
-                   : affine3d_zrot(a.z) * affine3d_yrot(a.y) * affine3d_xrot(a.x),
+                   : let(a=point3d(a)) affine3d_zrot(a.z) * affine3d_yrot(a.y) * affine3d_xrot(a.x),
                 m2 = is_undef(cp)? m1 : (move(cp) * m1 * move(-cp)),
                 m3 = reverse? rot_inverse(m2) : m2
             ) m3
@@ -1472,7 +1473,7 @@ function skew(p=_NO_ARG, sxy, sxz, syx, syz, szx, szy, axy, axz, ayx, ayz, azx, 
 ///   b = is_2d_transform(scale([2,3,4]));  // Returns: true
 function is_2d_transform(t) =    // z-parameters are zero, except we allow t[2][2]!=1 so scale() works
   t[2][0]==0 && t[2][1]==0 && t[2][3]==0 && t[0][2] == 0 && t[1][2]==0 &&
-  (t[2][2]==1 || !(t[0][0]==1 && t[0][1]==0 && t[1][0]==0 && t[1][1]==1));   // But rule out zscale()
+  (t[2][2]==1 || t[0]!=[1,0,0,0] || t[1]!=[0,1,0,0]);  // Rule out Z scaling alone.
 
 
 
@@ -1558,13 +1559,13 @@ function _apply(transform,points) =
     )
     assert(len(transform)==tdim || len(transform)-1==tdim, "transform matrix height not compatible with width")
     assert(datadim==2 || datadim==3,"Data must be 2D or 3D")
-    let(
-        scale = len(transform)==tdim ? 1 : transform[tdim][tdim],
-        matrix = [for(i=[0:1:tdim]) [for(j=[0:1:datadim-1]) transform[j][i]]] / scale
-    )
+    let(scale = len(transform)==tdim ? 1 : transform[tdim][tdim])
+    assert(len(transform)==tdim || (is_finite(scale) && scale!=0 &&
+           transform[tdim]==[for(i=[0:1:tdim-1]) 0, scale]), "Invalid affine homogeneous row")
+    let(matrix = [for(i=[0:1:tdim]) [for(j=[0:1:datadim-1]) transform[j][i]]] / scale)
     tdim==datadim ? [for(p=points) concat(p,1)] * matrix
   : tdim == 3 && datadim == 2 ?
-            assert(is_2d_transform(transform), str("Transforms is 3D and acts on Z, but points are 2D"))
+            assert(is_2d_transform(transform/scale), str("Transforms is 3D and acts on Z, but points are 2D"))
             [for(p=points) concat(p,[0,1])]*matrix
   : assert(false, str("Unsupported combination: ",len(transform),"x",len(transform[0])," transform (dimension ",tdim,
                           "), data of dimension ",datadim));
@@ -1587,14 +1588,15 @@ module translate(v)
 
 module rotate(a,v)
 {
-  rot3 = is_finite(a) && is_vector(v) && (len(v)==2 || len(v)==3) ? affine3d_rot_by_axis(v,a)
+  axis = is_vector(v,2) ? point3d(v) : v;
+  rot3 = is_finite(a) && is_vector(axis,3) ? affine3d_rot_by_axis(axis,a)
        : is_finite(a) ? affine3d_zrot(a)
        : same_shape(a,[0]) ? affine3d_xrot(a.x)
        : same_shape(a,[0,0]) ? affine3d_yrot(a.y)*affine3d_xrot(a.x)
        : same_shape(a,[0,0,0])? affine3d_zrot(a.z)*affine3d_yrot(a.y)*affine3d_xrot(a.x)
        : IDENT;
   $transform = $transform * rot3;
-  _rotate(a=a,v=v) children();
+  _rotate(a=a,v=axis) children();
 }  
 
 module scale(v,cp=[0,0,0],dir)

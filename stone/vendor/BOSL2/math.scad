@@ -207,8 +207,8 @@ function slerp(v1, v2, u) =
     let(
         a = unit(v1),
         b = unit(v2),
-        theta = acos(max(-1, min(1, a*b))),
-        err = assert(abs(theta-180)>_EPSILON, "\nNo solution when vectors v1 and v2 are 180° apart."),
+        theta = assert(norm(a+b)>_EPSILON, "\nNo solution when vectors v1 and v2 are 180° apart.")
+                atan2(norm(cross(a,b)),a*b),
         sin_theta = sin(theta)
     )
     is_finite(u) ? (sin_theta < _EPSILON ? unit(a+b)
@@ -243,19 +243,8 @@ function slerpn(v1, v2, n, endpoint=true) =
     assert(n!=1 || !endpoint, "\nAt least two samples are required when endpoint=true.")
     n==0 ? [] :
     n==1 ? [unit(v1)] :
-    let(
-        a = unit(v1),
-        b = unit(v2),
-        theta = acos(max(-1, min(1, a*b))),
-        err = assert(abs(theta-180)>_EPSILON, "\nNo solution when vectors v1 and v2 are 180° apart."),
-        sin_theta = sin(theta),
-        d = n - (endpoint ? 1 : 0)
-    ) [
-    for(i=[0:1:n-1]) let(u=i/d)
-        sin_theta < _EPSILON ? unit(a+b) // fallback
-        : (a * sin((1 - u) * theta) + b * sin(u * theta)) / sin_theta
-];
-
+    let(d = n - (endpoint ? 1 : 0))
+    slerp(v1, v2, [for(i=[0:1:n-1]) i/d]);
 
 
 // Section: Miscellaneous Functions 
