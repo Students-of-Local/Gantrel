@@ -124,13 +124,18 @@ function is_matrix_symmetric(A,eps=1e-12) =
 //   dim = if set, specify dimension in which the transform operates (2 or 3)
 //   centered = if true then require rotation to be around the origin.  Default: false
 function is_rotation(A,dim,centered=false) =
+    _is_rigid_transform(A,dim) &&
+    (let(d=len(A)-1, t=[for(i=[0:d-1]) A[i][d]], R=submatrix(A,[0:d-1],[0:d-1]))
+        // A fixed point solves (I-R)p = t. Translation along any fixed axis prevents one.
+        all_zero(t) || (!centered && [for(axis=null_space(ident(d)-R)) if(!approx(axis*t,0)) 1]==[]));
+
+function _is_rigid_transform(A,dim) =
     is_matrix(A,square=true)
     && (let(n=len(A))
         (n==3 || n==4) && (is_undef(dim) || dim==n-1)
         && approx(A[n-1], [for(i=[0:1:n-2]) 0, 1])
         && (let(R=submatrix(A,[0:n-2],[0:n-2]))
-            approx(transpose(R)*R,ident(n-1)) && approx(determinant(R),1))
-        && (!centered || [for(i=[0:n-2]) if(!approx(A[i][n-1],0)) i]==[]));
+            approx(transpose(R)*R,ident(n-1)) && approx(determinant(R),1)));
   
 
 // Function&Module: echo_matrix()
@@ -670,8 +675,8 @@ function matrix_inverse(A) =
 // Usage:
 //   B = rot_inverse(A)
 // Description:
-//   Inverts a 2d (3x3) or 3d (4x4) rotation matrix.  The matrix can be a rotation around any center,
-//   so it may include a translation.  This is faster and likely to be more accurate than using `matrix_inverse()`.  
+//   Inverts a 2d (3x3) or 3d (4x4) rotation with an optional translation in any direction.
+//   This is faster and likely to be more accurate than using `matrix_inverse()`.
 function rot_inverse(T) =
     assert(is_matrix(T,square=true),"Matrix must be square")
     let( n = len(T))
@@ -680,7 +685,7 @@ function rot_inverse(T) =
         rotpart =  [for(i=[0:n-2]) [for(j=[0:n-2]) T[j][i]]],
         transpart = [for(row=[0:n-2]) T[row][n-1]]
     )
-    assert(is_rotation(T),"Matrix is not a rotation")
+    assert(_is_rigid_transform(T),"Expected a rotation with optional translation")
     concat(hstack(rotpart, -rotpart*transpart),[[for(i=[2:n]) 0, 1]]);
 
 
