@@ -14,18 +14,42 @@ def entries(name):
 
 
 def test_record_provenance():
+    local_rules = set("""
+        fan_air_speed warp_rule nozzle_tip weld_rule fan_reach strand_friction
+        bridge_rule droop_rule like tpu.set mat.tpu.modulus_vs_temp tpu.surface_tension
+        no_peel no_angle k2_air section_rule bond_rule thread_limit
+    """.split())
     seen = set()
-    for name in ("design", "filament", "fit", "materials", "standards"):
+    for name in ("design", "filament", "fit", "materials", "standards",
+                 "printer_settings", "slicer", "failsim"):
         for row in entries(name):
             key = row["id"]
             assert key and key not in seen, key
             seen.add(key)
-            link = urlsplit(row["url"])
-            assert link.scheme in {"https", "http"} and link.hostname, key
-            assert all(row[field].strip() for field in ("source", "cite", "quote")), key
+            assert row["source"].strip() and row["cite"].strip(), key
+            if name == "failsim" and not row["url"]:
+                assert key.removeprefix("failsim.") in local_rules and row["assumption"].strip(), key
+                if "range" in row:
+                    low, high = row["range"]
+                    assert low <= row["value"] <= high, key
+            else:
+                link = urlsplit(row["url"])
+                assert link.scheme in {"https", "http"} and link.hostname, key
+                if key == "failsim.pbd":
+                    assert row["unit"] == "method" and row["note"].strip()
+                elif key == "failsim.contamination":
+                    assert row["assumption"].strip()
+                    assert row["range"] == [round(4/231, 3), round(7.8/160, 3)]
+                    assert row["value"] == row["range"][1]
+                else:
+                    assert row["quote"].strip(), key
             assert date.fromisoformat(row["checked"]).isoformat() == row["checked"], key
-            assert row["value"] not in (None, ""), key
-    assert len(seen) >= 282
+            if key == "failsim.no_peel":
+                # Missing adhesion data must not become a numeric verdict.
+                assert row["value"] == "" and row["assumption"].strip(), key
+            else:
+                assert row["value"] not in (None, ""), key
+    assert len(seen) >= 605
 
 
 def test_temperatures_match_quoted_ranges():
@@ -82,6 +106,43 @@ def test_clearance_units_and_order():
             assert row["assumption"].strip() and "per side" in row["note"].lower(), row["id"]
 
 
+def test_printer_material_coverage():
+    materials = {"PLA", "PETG", "ABS", "ASA", "PC", "PA", "TPU", "PLA-CF", "PETG-CF"}
+    profiles = {}
+    for row in entries("printer_settings"):
+        printer, kind = row["id"].rsplit(".", 1)
+        profiles.setdefault(printer, {})[kind] = row["value"]
+    assert len(profiles) >= 21
+    k2 = profiles["orca.creality_k2"]["process"]
+    for printer, profile in profiles.items():
+        assert materials | {"process"} <= profile.keys(), printer
+        process = profile["process"]
+        for group in ("widths", "speeds", "accels", "shells"):
+            assert k2[group].keys() <= process[group].keys(), (printer, group)
+        assert process["layer"] > 0 and process["retract_mm"] >= 0, printer
+        for group in ("widths", "speeds", "accels"):
+            assert min(process[group].values()) > 0, (printer, group)
+        for kind in materials:
+            settings = profile[kind]
+            assert 0 <= settings["fan_min"] <= settings["fan_max"] <= 100, (printer, kind)
+            assert settings["fan_min_layer_s"] >= settings["fan_max_layer_s"] > 0, (printer, kind)
+            assert settings["max_flow"] > 0 and settings["diameter"] > 0, (printer, kind)
+            assert settings["nozzle"] > settings["bed"] >= 0, (printer, kind)
+
+
+def test_k2_slicer_matches_process():
+    printer = {r["id"]: r["value"] for r in entries("printer_settings")}
+    process = printer["orca.creality_k2.process"]
+    slicer = {r["id"]: r["value"] for r in entries("slicer")}
+    for group in ("shells", "speeds", "widths", "accels"):
+        expected = slicer["slicer.k2_" + group]
+        # Jerk is recorded separately in mm/s, outside the acceleration map.
+        assert process[group] == {k: v for k, v in expected.items() if not k.startswith("jerk_")}
+    limits = slicer["slicer.k2_machine"]
+    assert max(process["speeds"].values()) <= limits["max_speed_xy"]
+    assert max(process["accels"].values()) <= limits["max_accel"]
+
+
 def test_glass_transition_and_thermal_contraction():
     rows = {r["id"]: r for r in entries("materials")}
     for key, row in rows.items():
@@ -125,3 +186,25 @@ def test_clearances_match_drill_tables():
                 assert sizes[kind + "_drill"] == "#" + drill
                 assert sizes[kind + "_fit"] == float(inches)
                 assert sizes["value_mm"][kind + "_fit"] == round(float(inches) * 25.4, 3)
+
+
+
+def test_fallback_measurements_follow_source_records():
+    sources = {r["id"]: r for name in ("materials", "slicer") for r in entries(name)}
+    for row in entries("failsim"):
+        if "copy_of" in row:
+            original = sources[row["copy_of"]]
+            for field, value in original.items():
+                if field != "id":
+                    assert row[field] == value, (row["id"], field)
+
+
+def test_bond_includes_plate_factor_once():
+    rules = {r["id"]: r for r in entries("failsim")}
+    bond = rules["failsim.bond_rule"]
+    warp = rules["failsim.warp_rule"]["note"]
+    assert bond["value"].count("x plate factor") == 1
+    assert "failsim.bond_rule" in warp and "times the plate factor" not in warp
+    hold = dict(rules["failsim.hold_curve"]["value"])
+    tg = rules["failsim.mat.pla.tg"]["value"]
+    assert hold[80 - tg] / hold[50 - tg] == .75
