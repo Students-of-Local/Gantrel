@@ -65,7 +65,7 @@ class Motion(unittest.TestCase):
             data["checks"][2][0] = interval
             with self.assertRaisesRegex(ValueError, "missed"):
                 m.verify(data)
-        self.assertLess((ROOT / "format.md").stat().st_size, 768)
+        self.assertLessEqual((ROOT / "format.md").stat().st_size, 667)
 
     def test_bad_hold(self):
         data = study()
