@@ -41,6 +41,12 @@ def test_mesh_invariants(tmp_path, openscad, case):
 
 @pytest.mark.parametrize("case", [
     """
+    points=[[0,0,0],[.75,0,0],[1.5,0,0],[0,2,0]];
+    v=vnf_merge_points([points,[[0,2,3]]],eps=1);
+    assert(v==[[points[0],points[2],points[3]],[[0,1,2]]],v);
+    assert(approx(vnf_area(v),1.5));
+    """,
+    """
     ring=[[0,0,0],[1,0,0],[0,1,0]];
     tip=[[0,0,1]];
     for(r=[ring,concat(ring,[ring[0]])], swap=[false,true], rev=[false,true]) {

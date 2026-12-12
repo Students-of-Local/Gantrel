@@ -1839,7 +1839,7 @@ function projection(vnf,cut=false,z=0,eps=_EPSILON) =
    assert(is_vnf(vnf))
    cut ?
          let(
-              vnf_bdy = _vnf_halfspace([0,0,1,z],vnf,false,true,true),
+              vnf_bdy = vnf_halfspace([0,0,1,z],vnf,boundary=true),
               section = [for(path=vnf_bdy[1]) if(len(path)>=3)
                              path2d(select(vnf_bdy[0][0],path))],
               // A face in the plane is part of the section even when
@@ -1969,9 +1969,6 @@ function projection(vnf,cut=false,z=0,eps=_EPSILON) =
 //   vnf_polyhedron(cutvnf);
 //   stroke(boundary,color="red");
 function vnf_halfspace(plane, vnf, closed=true, boundary=false) =
-    _vnf_halfspace(plane,vnf,closed,boundary,false);
-
-function _vnf_halfspace(plane,vnf,closed,boundary,loops_only) =
     assert(_valid_plane(plane), "\nInvalid plane.")
     assert(is_vnf(vnf), "\nInvalid VNF.")
     let(
@@ -2003,7 +2000,7 @@ function _vnf_halfspace(plane,vnf,closed,boundary,loops_only) =
     )
     closed==false && !boundary ? [newvert, faces_edges_vertices[0]]
   : let(
-        allpaths = _assemble_paths(newvert, faces_edges_vertices[1],loops_only=loops_only),
+        allpaths = _assemble_paths(newvert, faces_edges_vertices[1]),
         // An open sheet may have a two-point cut path, but it cannot form a cap.
         newpaths = [for(p=allpaths) if (len(p)>=3) p]
     )
@@ -2028,10 +2025,9 @@ function _vnf_detached_sheets(vertices,faces,contact) =
     next==[] ? faces :
     _vnf_detached_sheets(vertices,[for(j=idx(faces)) if(!joined[j]) faces[j]],next);
 
-// Projection needs closed loops only. An open path can also have three or more vertices.
-function _assemble_paths(vertices, edges, paths=[],i=0,loops_only=false,loops=[]) =
-     i==len(edges) ? (loops_only ? loops : paths) :
-     norm(vertices[edges[i][0]]-vertices[edges[i][1]])<_EPSILON ? _assemble_paths(vertices,edges,paths,i+1,loops_only,loops) :
+function _assemble_paths(vertices, edges, paths=[],i=0) =
+     i==len(edges) ? paths :
+     norm(vertices[edges[i][0]]-vertices[edges[i][1]])<_EPSILON ? _assemble_paths(vertices,edges,paths,i+1) :
      let(    // Find paths that connects on left side and right side of the edges (if one exists)
          left = [for(j=idx(paths)) if (approx(vertices[last(paths[j])],vertices[edges[i][0]])) j],
          right = [for(j=idx(paths)) if (approx(vertices[edges[i][1]],vertices[paths[j][0]])) j]
@@ -2045,9 +2041,7 @@ function _assemble_paths(vertices, edges, paths=[],i=0,loops_only=false,loops=[]
                       : left != right ? concat(paths[left[0]], paths[right[0]])
                       : paths[left[0]]
      )
-     loops_only && left!=[] && left==right ?
-        _assemble_paths(vertices,edges,keep_path,i+1,true,concat(loops,[update_path])) :
-        _assemble_paths(vertices,edges,concat(keep_path,[update_path]),i+1,loops_only,loops);
+     _assemble_paths(vertices, edges, concat(keep_path, [update_path]), i+1);
 
 
 function _vnfcut(dist, vertices, vertexmap, inside, faces, vertcount, newfaces=[], newedges=[], newvertices=[], i=0) =

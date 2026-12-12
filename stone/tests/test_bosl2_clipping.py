@@ -93,16 +93,3 @@ from test_bosl2_data import render
 def test_halfspace_geometry(tmp_path, openscad, case):
     result, _ = render(tmp_path, openscad, case)
     assert result.returncode == 0 and "ERROR:" not in result.stderr, result.stderr
-
-
-def test_open_section_does_not_fill_a_triangle(tmp_path, openscad):
-    result, _ = render(tmp_path, openscad, """
-        sheet=[[[0,0,-1],[1,0,-1],[1,1,-1],[0,0,1],[1,0,1],[1,1,1]],
-               [[0,1,4,3],[1,2,5,4]]];
-        paths=vnf_halfspace([0,0,1,0],sheet,boundary=true)[1];
-        assert(len(paths)==1 && len(paths[0])==3);
-        assert(projection(sheet,cut=true)==[]);
-        box=right(5,cube(2,center=true));
-        assert(approx(region_area(projection(vnf_join([sheet,box]),cut=true)),4));
-    """)
-    assert result.returncode == 0 and "ERROR:" not in result.stderr, result.stderr

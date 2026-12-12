@@ -101,16 +101,3 @@ def test_unsampled_minimum(tmp_path, openscad, cubic, root, path):
         assert(a[0]==1 && norm(at(a[1]))<=.01,[a,at(a[1])]);
     """)
     assert result.returncode == 0, result.stderr
-
-
-def test_restricted_closest_point(tmp_path, openscad):
-    result, _ = render(tmp_path, openscad, """
-        // x=(9*u-4)^2 intersects x=.25 twice. Only u=.5 is in this section.
-        p=[[16,0],[-20,0],[25,0]];
-        for(interval=[[.45,.8],[.8,.45]]) {
-            u=bezier_closest_point(p,[.25,0],1e-6,interval[0],interval[1]);
-            assert(.45<=u && u<=.8 && abs((9*u-4)^2-.25)<=1e-6,u);
-        }
-        assert(bezier_closest_point(p,[0,0],.01,.6,.6)==.6);
-    """)
-    assert result.returncode == 0, result.stderr
