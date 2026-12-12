@@ -44,3 +44,25 @@ def test_open_normals(tmp_path, openscad):
 def test_invalid_normals(tmp_path, openscad, invalid):
     result, _ = render(tmp_path, openscad, _RING + f"echo(ring({invalid}));")
     assert "ERROR: Assertion" in result.stderr and "normals must" in result.stderr
+
+
+def test_quarter_turn_seam(tmp_path, openscad):
+    result, _ = render(tmp_path, openscad, """
+        for(twist=[90,-90]) {
+            shape=clockwise_polygon(square(2,center=true));
+            run=function(t) path_sweep(shape,circle(8,$fn=16),method="manual",
+                         normal=UP,relaxed=true,closed=true,symmetry=4,twist=twist,transforms=t,
+                         texture=[[1,1],[1,1]],tex_reps=[2,8],tex_depth=.2);
+            rows=[for(T=run(true)) apply(T,path3d(shape))];
+            v=run(false);
+            first=select(v[0],0,3);
+            seam=select(v[0],-4,-1);
+            k=twist>0 ? 3 : 1;
+            assert(approx(first,list_rotate(seam,k)),[first,seam]);
+            tangent=rows[1][0]-select(rows,-2)[k];
+            normal=unit(cross(tangent,rows[0][1]-rows[0][3]));
+            assert(approx(first[0],rows[0][0]+.2*normal));
+            assert(vnf_boundary(v)==[]);
+        }
+    """)
+    assert result.returncode == 0 and "ERROR:" not in result.stderr, result.stderr

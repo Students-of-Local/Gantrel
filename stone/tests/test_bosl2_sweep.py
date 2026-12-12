@@ -65,3 +65,20 @@ def test_closed_transition_across_seam(tmp_path, openscad, counts):
         echo(vnf_volume(v));
     """)
     assert result.returncode != 0 and "Profile length mismatch at method transition" in result.stderr
+
+
+def test_reindex_closing_slice(tmp_path, openscad):
+    result, _ = render(tmp_path, openscad, """
+        ring=[for(i=[0:3]) zrot(i*90,right(10,xrot(90,path3d(square(2,center=true)))))];
+        prof=[for(i=[0:3]) list_rotate(ring[i],i==3?1:0)];
+        function mesh(m)=skin(prof,slices=[0,0,0,1],closed=true,
+                               method=["direct","direct","direct",m])[0];
+        a=mesh("direct"); b=mesh("reindex");
+        assert(len(a)==24 && len(b)==24);
+        for(i=[0:3]) {
+            assert(approx(a[20+i],a[i]));
+            assert(approx(b[20+i],b[(i+1)%4]));
+            assert(approx(b[16+i],(b[12+i]+b[(i+1)%4])/2));
+        }
+    """)
+    assert result.returncode == 0, result.stderr

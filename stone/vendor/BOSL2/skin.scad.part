@@ -492,9 +492,10 @@ function skin(profiles, slices, refine=1, method="direct", sampling, caps, close
                                    ? method[i-1]=="direct" ? resampled[i] : reindex_polygon(prof,resampled[i])
                                    : undef)
                                prof],
-             sliced = slice_profiles(fixedprof, slices, closed)
+             seam = !closed ? [] : [last(method)=="reindex"
+                 ? reindex_polygon(last(fixedprof),fixedprof[0]) : fixedprof[0]]
             )
-            [!closed ? sliced : concat(sliced,[sliced[0]])]
+            [slice_profiles(concat(fixedprof,seam), slices, false)]
       :  // There are duplicators, so use approach where each pair is treated separately
       [for(i=[0:profcount-1])
         let(
@@ -2761,16 +2762,26 @@ function sweep(shape, transforms, closed=false, caps, style="min_edge",
     assert(len(shape)>=3, "\nshape must be a path of at least 3 non-collinear points.")
     let(
          points = [for(i=[0:len(transforms)-(closed?0:1)]) apply(transforms[i%len(transforms)],path3d(shape))],
+         // A symmetric twist can close the profile with a cyclic shift.
+         seam = !_closed_for_normals || is_undef(texture) ? 0 :
+                let(k=min_index([for(p=points[0]) norm(p-last(points)[0])]))
+                approx(list_rotate(points[0],k),last(points)) ? k : 0,
          normals = is_def(normals) ?
                    assert(is_matrix(normals,shape=[len(transforms),len(shape),3]),
                           "\nnormals must provide one 3-vector per shape point per transform.")
                    (closed ? [each normals,normals[0]] : normals)
                  : (!(is_def(texture) && (closed || _closed_for_normals))) ? undef
                  : let(
-                        n = surface_normals(select(points,0,-2), col_wrap=true, row_wrap=true)
+                        // Align the previous profile with the first one. The final
+                        // profile already has the right order for its predecessor.
+                        n = seam==0 ? surface_normals(select(points,0,-2), col_wrap=true, row_wrap=true)
+                          : select(surface_normals([list_rotate(select(points,-2),-seam),each points],
+                                                   col_wrap=true),1,-2)
                    )
-                   [each n, n[0]],
+                   [each n, list_rotate(n[0],seam)],
          vva_result = vnf_vertex_array(points, normals=normals, 
+                               // One-sided seam spacings can differ despite matching normals.
+                               tex_scaling=seam==0 ? "default" : "const",
                                cap1=flatcaps[0],cap2=flatcaps[1],col_wrap=true,style=style, return_edges=fancycaps!=[false,false],
                                texture=texture, tex_reps=tex_reps, tex_size=tex_size, tex_samples=tex_samples,
                                tex_inset=tex_inset, tex_rot=tex_rot, tex_depth=tex_depth, tex_extra=tex_extra, tex_skip=tex_skip),
