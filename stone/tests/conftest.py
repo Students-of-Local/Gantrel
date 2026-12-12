@@ -11,4 +11,6 @@ if not (Path(__file__).resolve().parents[1] / "vendor/BOSL2/std.scad").is_file()
         "test_bosl2_sweep_rounding.py",
         "test_bosl2_sweep_bore.py",
         "test_bosl2_joinery.py",
+        "test_bosl2_joinery_contour.py",
+        "test_bosl2_joinery_metaballs.py",
     ]

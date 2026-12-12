@@ -33,7 +33,7 @@ def check(donor, work):
         (lib / name).write_bytes(data)
     tests = work / "tests"
     tests.mkdir()
-    names = [*sorted(HERE.glob("test_bosl2_sweep*.py")), HERE / "test_bosl2_joinery.py"]
+    names = [*sorted(HERE.glob("test_bosl2_sweep*.py")), *sorted(HERE.glob("test_bosl2_joinery*.py"))]
     for path in [HERE / "test_bosl2_data.py", *names]:
         shutil.copyfile(path, tests / path.name)
     (tests / "conftest.py").write_text(

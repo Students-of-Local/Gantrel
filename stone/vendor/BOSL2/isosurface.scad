@@ -1043,7 +1043,7 @@ function _isosurface_triangles(bbox0, cubelist, voxsize, isovalmin, isovalmax, r
                     vi0 = edge[0],
                     vi1 = edge[1],
                     denom = f[vi1] - f[vi0],
-                    u = abs(denom)<0.00001 ? 0.5 : (isovalmin-f[vi0]) / denom
+                    u = denom==0 ? 0.5 : (isovalmin-f[vi0]) / denom
                 ) u<_interp_tol0 ? vcube[vi0]
                 : u>_interp_tol1 ? vcube[vi1]
                 : vcube[vi0] + u*(vcube[vi1]-vcube[vi0]),
@@ -1053,7 +1053,7 @@ function _isosurface_triangles(bbox0, cubelist, voxsize, isovalmin, isovalmax, r
                     vi0 = edge[0],
                     vi1 = edge[1],
                     denom = f[vi1] - f[vi0],
-                    u = abs(denom)<0.00001 ? 0.5 : (isovalmax-f[vi0]) / denom
+                    u = denom==0 ? 0.5 : (isovalmax-f[vi0]) / denom
                 ) u<_interp_tol0 ? vcube[vi0]
                 : u>_interp_tol1 ? vcube[vi1]
                 : vcube[vi0] + u*(vcube[vi1]-vcube[vi0]),
@@ -1084,7 +1084,7 @@ function _clipfacevertices(vcube, fld, bbface, isovalmin, isovalmax, facetable) 
                         v0 = e,
                         v1 = (e+1)%4,
                         denom = f[v1]-f[v0],
-                        u = abs(denom)<0.00001 ? 0.5 : (iso-f[v0]) / denom
+                        u = denom==0 ? 0.5 : (iso-f[v0]) / denom
                     ) u<_interp_tol0 ? vface[v0]
                     : u>_interp_tol1 ? vface[v1]
                     : vface[v0] + u*(vface[v1]-vface[v0])
@@ -1372,7 +1372,7 @@ function _contour_vertices(pxlist, pxsize, isovalmin, isovalmax, segtablemin, se
                         vi0 = edge[0],
                         vi1 = edge[1],
                         denom = f[vi1] - f[vi0],
-                        u = abs(denom)<0.00001 ? 0.5 : (isovalmin-f[vi0]) / denom
+                        u = denom==0 ? 0.5 : (isovalmin-f[vi0]) / denom
                       ) vpix[vi0] + u*(vpix[vi1]-vpix[vi0])
             ],
         for(sp=segtablemax[idxmax]) // max contour
@@ -1383,7 +1383,7 @@ function _contour_vertices(pxlist, pxsize, isovalmin, isovalmax, segtablemin, se
                         vi0 = edge[0],
                         vi1 = edge[1],
                         denom = f[vi1] - f[vi0],
-                        u = abs(denom)<0.00001 ? 0.5 : (isovalmax-f[vi0]) / denom
+                        u = denom==0 ? 0.5 : (isovalmax-f[vi0]) / denom
                       ) vpix[vi0] + u*(vpix[vi1]-vpix[vi0])
             ],
         if(len(bbsides)>0) for(b = bbsides)
@@ -1401,8 +1401,8 @@ function _contour_vertices(pxlist, pxsize, isovalmin, isovalmax, segtablemin, se
                 ie = _MTEdgeVertexIndices_interp[b],
                 a0 = ie[0], a1 = ie[1],
                 dn = f[a1] - f[a0],
-                umin = abs(dn)<0.00001 ? 0.5 : max(-1e9, min(1e9, isovalmin-f[a0])) / dn,
-                umax = abs(dn)<0.00001 ? 0.5 : max(-1e9, min(1e9, isovalmax-f[a0])) / dn,
+                umin = dn==0 ? 0.5 : max(-1e9, min(1e9, isovalmin-f[a0])) / dn,
+                umax = dn==0 ? 0.5 : max(-1e9, min(1e9, isovalmax-f[a0])) / dn,
                 midptmin = vpix[a0] + umin*(vpix[a1]-vpix[a0]),
                 midptmax = vpix[a0] + umax*(vpix[a1]-vpix[a0])
             )
@@ -2002,8 +2002,8 @@ function debug_tetra(r) = let(size=r/norm([1,1,1])) [
 //   [BelfrySCAD](https://github.com/BelfrySCAD/BelfrySCAD) rather than OpenSCAD, because the
 //   built-in module
 //   [levelset()](https://github.com/BelfrySCAD/BelfrySCAD/wiki/Language-Extensions#levelset) is
-//   used to compute the isosurfaces, provided the parameters `closed=true` and `show_stats=false`
-//   (defaults). Otherwise the library falls back to computing isosurfaces using OpenSCAD code.
+//   used for closed, unreversed function fields with uniform spacing, default placement,
+//   no children and statistics off. Other requests use the OpenSCAD implementation.
 //   .
 //   ***Metaball functions and user defined functions***
 //   .
@@ -2677,19 +2677,18 @@ module metaballs(spec, bounding_box, voxel_size, voxel_count, isovalue=1, closed
     isoval = sfc[1];
     newbbox = sfc[2];
     voxsize = sfc[3];
-    $metaball_vnf = sfc; // for possible use with children
+    $metaball_vnf = isosurface(fieldarray, isoval, newbbox, voxsize, closed=closed, exact_bounds=true, show_stats=show_stats, _mball=true);
+    if (show_box) %translate(newbbox[0]) cube(newbbox[1]-newbbox[0]);
     if(debug) {
         // display debug polyhedrons
         for(a=datalist[1])
             color(a[0]==0 ? "gray" : a[0]>0 ? "#3399FF" : "#FF9933")
                 vnf_polyhedron(a[1]);
         // display metaball surface as transparent
-//        %vnf_polyhedron(sfc, convexity=convexity, cp=cp, anchor=anchor, spin=spin, orient=orient, atype=atype)
-        %isosurface(fieldarray, isoval, newbbox, voxsize, closed=closed, exact_bounds=true, convexity=convexity, cp=cp, anchor=anchor, spin=spin, orient=orient, atype=atype, show_stats=show_stats, show_box=show_box, _mball=true)
+        %vnf_polyhedron($metaball_vnf, convexity=convexity, cp=cp, anchor=anchor, spin=spin, orient=orient, atype=atype)
             children();
     } else { // debug==false, just display the metaball surface
-//        vnf_polyhedron(datalist, convexity=convexity, cp=cp, anchor=anchor, spin=spin, orient=orient, atype=atype)
-        isosurface(fieldarray, isoval, newbbox, voxsize, closed=closed, exact_bounds=true, convexity=convexity, cp=cp, anchor=anchor, spin=spin, orient=orient, atype=atype, show_stats=show_stats, show_box=show_box, _mball=true)
+        vnf_polyhedron($metaball_vnf, convexity=convexity, cp=cp, anchor=anchor, spin=spin, orient=orient, atype=atype)
             children();
     }
 }
@@ -2819,7 +2818,7 @@ function mb_rect(size, squareness=0.5, cutoff=INF, influence=1, negative=false, 
        xp = _squircle_se_exponent(squareness),
        neg = negative ? -1 : 1,
        inv_size = is_num(size) ? 2/size
-                : [[2/size.x,0,0],[0,2/size.y,0]],
+                : [[2/size.x,0],[0,2/size.y]],
         poly=[neg, hide_debug ? square(0.02,true) : squircle(size,squareness, $fn=20)]
    )
    [function (point) _mb_squircle_full(point, inv_size, xp, 1/influence, cutoff, neg), poly];
@@ -2935,7 +2934,7 @@ function mb_connector2d(p1, p2, r, cutoff=INF, influence=1, negative=false, hide
         dc = p2-p1, // center-to-center distance
         h = norm(dc)/2, // center-to-center length (cylinder height)
         //transform = submatrix(down(h)*rot(from=dc,to=UP)*move(-p1), [0:2], [0:3]),
-        transform = submatrix(back(h)*rot(from=dc,to=FWD)*move(-p1), [0:2], [0:3]),
+        transform = submatrix(back(h)*rot(from=dc,to=FWD)*move(-p1), [0:1], [0,1,3]),
         poly=[neg, move(p1, rot(from=BACK,to=dc,p=hide_debug ? square(0.2,true) : back(h, rect([2*r,2*(r+h)],rounding=0.999*r,$fn=20))))]
    )
    [function (dv)
@@ -3231,11 +3230,8 @@ module metaballs2d(spec, bounding_box, pixel_size, pixel_count, isovalue=1, use_
         }
     } else { // debug==false, just display the metaball polygons
         assert(len(regionlist)>0, "\nNo metaball polygons found! Check your isovalue.")
-            attachable(anchor, spin, two_d=true, region=regionlist, extent=atype=="hull", cp=cp) {
-                if(len(regionlist)>0)
-                    region(regionlist, anchor=anchor, spin=spin, cp=cp, atype=atype);
+            region(regionlist, anchor=anchor, spin=spin, cp=cp, atype=atype)
                 children();
-            }
     }
     if(show_box)
         let(
@@ -3268,7 +3264,7 @@ function metaballs2d(spec, bounding_box, pixel_size, pixel_count, isovalue=1, cl
         transmatrix = [
             for(i=[0:nballs-1])
                 let(j=2*i)
-                transpose(select(matrix_inverse(funclist[j]), 0,2))
+                transpose(select(matrix_inverse(funclist[j]), 0,1))
         ],
 
         // new pixel or bounding box centered around original, to fit whole pixels
@@ -3396,8 +3392,8 @@ function _metaballs2dfield(funclist, transmatrix, bbox, pixsize, nballs) = let(
 //   [BelfrySCAD](https://github.com/BelfrySCAD/BelfrySCAD) rather than OpenSCAD, because the
 //   built-in module
 //   [levelset()](https://github.com/BelfrySCAD/BelfrySCAD/wiki/Language-Extensions#levelset) is
-//   used to compute the isosurfaces, provided the parameters `closed=true` and `show_stats=false`
-//   (defaults). Otherwise the library falls back to computing isosurfaces using OpenSCAD code.
+//   used for closed, unreversed function fields with uniform spacing, default placement,
+//   no children and statistics off. Other requests use the OpenSCAD implementation.
 
 
 // Function&Module: isosurface()
@@ -3606,9 +3602,12 @@ function _metaballs2dfield(funclist, transmatrix, bbox, pixsize, nballs) = let(
 //          voxel_size=10);
 
 module isosurface(f, isovalue, bounding_box, voxel_size, voxel_count=undef, reverse=false, closed=true, exact_bounds=false, convexity=6, cp="centroid", anchor="origin", spin=0, orient=UP, atype="hull", show_stats=false, show_box=false, _mball=false) {
-    levset = closed && !reverse && !show_stats && !is_undef($_SUPPORTED_FEATURE) && supported_feature("levelset");
-    if (levset) {
-        chk = _isochecks(f, isovalue, bounding_box, voxel_size, voxel_count, exact_bounds, _mball);
+    // levelset accepts a single edge length and cannot provide attachment geometry.
+    candidate = closed && !reverse && !show_stats && is_function(f) && !$children
+        && anchor=="origin" && spin==0 && orient==UP
+        && !is_undef($_SUPPORTED_FEATURE) && supported_feature("levelset");
+    chk = candidate ? _isochecks(f, isovalue, bounding_box, voxel_size, voxel_count, exact_bounds, _mball) : undef;
+    if (candidate && min(chk[3])==max(chk[3])) {
         levelset(f, bounds=chk[2], isovalue=[chk[0],chk[1]], edge=chk[3][0])
             children();
     } else {
@@ -3746,7 +3745,7 @@ function _showstats_isosurface(voxsize, bbox, isoval, cubes, triangles, faces) =
             zmax = max(z)+voxsize.z
         ) [[xmin,ymin,zmin], [xmax,ymax,zmax]] : "N/A",
         nvox = len(cubes),
-        ntri = len(triangles),
+        ntri = len(faces),
         tribounds = ntri>0 ? pointlist_bounds(triangles) : "N/A"
     ) echo(str("\nIsosurface statistics:\n   Isovalue = ", isoval, "\n   Voxel size = ", voxsize,
         "\n   Voxels intersected by the surface = ", nvox,
@@ -3922,19 +3921,28 @@ module contour(f, isovalue, bounding_box, pixel_size, pixel_count=undef, use_cen
     pathlist = contour(f, isovalue, bounding_box, pixel_size, pixel_count, use_centers, smoothing, true, exact_bounds, show_stats, _mball);
     assert(len(pathlist)>0, "\nNo contour lines found! Cannot generate polygon. Check your isovalue.")
         attachable(anchor, spin, two_d=true, region=pathlist, extent=atype=="hull", cp=cp) {
-            region(pathlist, anchor=anchor, spin=spin, cp=cp, atype=atype);
+            region(pathlist, atype=atype);
             children();
         }
     if(show_box)
-        let(
-            bbox0 = is_num(bounding_box)
-            ? let(hb=0.5*bounding_box) [[-hb,-hb],[hb,hb]]
-            : bounding_box,
-            autopixsize = is_def(pixel_size) ? pixel_size : _getautopixsize(bbox0, default(pixel_count,32^2)),
-            pixsize = _mball ? pixel_size : _getpixsize(autopixsize, bbox0, exact_bounds),
-            bbox = _mball ? bounding_box : _getbbox2d(pixsize, bbox0, exact_bounds, f)
-        ) %translate([bbox[0][0],bbox[0][1],-0.05]) linear_extrude(0.1) square(bbox[1]-bbox[0]);
+        let(bbox = _contour_grid(f, bounding_box, pixel_size, pixel_count, exact_bounds, _mball)[1])
+            %translate([bbox[0][0],bbox[0][1],-0.05]) linear_extrude(0.1) square(bbox[1]-bbox[0]);
 }
+
+
+// Array samples fix the number of cells. Never round their spacing to a target count.
+function _contour_grid(f, bounds, size, count, exact, mball) =
+    mball ? [size,bounds] :
+    let(box = is_num(bounds) ? [[-1,-1],[1,1]]*(bounds/2) : bounds)
+    is_list(f) ?
+        assert(len(f)>1 && len(f[0])>1, "Contour arrays need at least two samples on each axis.")
+        is_def(box) ? [v_div(box[1]-box[0], [len(f)-1,len(f[0])-1]),box] :
+        let(step = is_num(size) ? [size,size] : size)
+        [step,_getbbox2d(step, undef, true, f)] :
+    let(target = is_def(size) ? size : _getautopixsize(box, default(count,32^2)),
+        step = _getpixsize(target, box, exact))
+    [step,_getbbox2d(step, box, exact)];
+
 
 function contour(f, isovalue, bounding_box, pixel_size, pixel_count=undef, use_centers=true, smoothing=undef, closed=true, exact_bounds=false, show_stats=false, _mball=false) =
     assert(all_defined([f, isovalue]), "\nThe parameters f and isovalue must both be defined.")
@@ -3955,13 +3963,8 @@ function contour(f, isovalue, bounding_box, pixel_size, pixel_count=undef, use_c
         dumiso2 = assert(isovalmin != -INF || isovalmax != INF, "\nIsovalue range must be finite on one end."),
         exactbounds = is_def(exact_bounds) ? exact_bounds : is_list(f),
         smoothpasses = is_undef(smoothing) ? ((is_list(use_centers) || use_centers==true) ? 2 : 0) : abs(smoothing),
-        // new pixel or bounding box centered around original, to fit whole pixels
-        bbox0 = is_num(bounding_box)
-            ? let(hb=0.5*bounding_box) [[-hb,-hb],[hb,hb]]
-            : bounding_box,
-        autopixsize = is_def(pixel_size) ? pixel_size : _getautopixsize(bbox0, default(pixel_count,32^2)),
-        pixsize = _mball ? pixel_size : _getpixsize(autopixsize, bbox0, exactbounds),
-        bbox = _mball ? bounding_box : _getbbox2d(pixsize, bbox0, exactbounds, f),
+        grid = _contour_grid(f, bounding_box, pixel_size, pixel_count, exactbounds, _mball),
+        pixsize = grid[0], bbox = grid[1],
         bbcheck = assert(all_positive(bbox[1]-bbox[0]), "\nbounding_box must be a vector range [[xmin,ymin],[xmax,ymax]]."),
         // proceed with isosurface computations
         pixels = _contour_pixels(pixsize, bbox,
