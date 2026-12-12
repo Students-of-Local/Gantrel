@@ -133,3 +133,48 @@ def test_k2_slicer_matches_process():
     limits = slicer["slicer.k2_machine"]
     assert max(process["speeds"].values()) <= limits["max_speed_xy"]
     assert max(process["accels"].values()) <= limits["max_accel"]
+
+
+def test_glass_transition_and_thermal_contraction():
+    rows = {r["id"]: r for r in entries("materials")}
+    for key, row in rows.items():
+        if row["key"] != "tg":
+            continue
+        grade = key.split(".")[0]
+        readings = [row, *row.get("others", [])]
+        for reading in readings:
+            assert float(re.search(r"([\d.]+)\s*°C$", reading["quote"])[1]) == reading["value"], key
+        lowest = min(r["value"] for r in readings)
+        assert row["value"] == lowest, key
+        cte = rows[grade + ".cte"]["value"]
+        assert rows[grade + ".shrink"]["value"] == round(cte * (lowest - 25) / 10000, 2), key
+
+
+def test_z_strength_range_uses_only_tensile_tests():
+    for row in entries("materials"):
+        if row["key"] == "tensile_z" and "range" in row:
+            values = [row["value"]] + [r["value"] for r in row["others"]
+                                       if "interlayer adhesion" not in r["quote"].lower()]
+            assert row["range"] == [min(values), max(values)], row["id"]
+
+
+def test_fragment_floor():
+    row = next(r for r in entries("fit") if r["id"] == "fit.fragments")
+    assert "$fn>=3?$fn:3" in row["quote"]
+    assert row["value"].startswith("n = max(3, $fn) if $fn > 0,")
+
+
+def test_clearances_match_drill_tables():
+    for row in entries("standards"):
+        key, sizes = row["id"], row["value"]
+        if key.startswith("iso273.m"):
+            cols = row["quote"].split()[-8:]
+            assert cols[0].lower() == key.split(".", 1)[1]
+            assert [sizes[k] for k in ("fine", "medium", "coarse")] == list(map(float, cols[2::2]))
+        if key.startswith("us_clearance."):
+            screw, close, a, free, b = row["quote"].split(" (")[0].split(" | ")
+            assert screw == "#" + key.split(".no")[1]
+            for kind, drill, inches in (("close", close, a), ("free", free, b)):
+                assert sizes[kind + "_drill"] == "#" + drill
+                assert sizes[kind + "_fit"] == float(inches)
+                assert sizes["value_mm"][kind + "_fit"] == round(float(inches) * 25.4, 3)

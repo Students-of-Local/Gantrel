@@ -98,14 +98,14 @@
    "key": "tensile_z",
    "value": 31,
    "unit": "MPa",
-   "note": "tensile strength across layers (Z, between layers), printed specimen. Value used: the sheet with the lowest Z strength, so X-Y and Z come from one test series.",
+   "note": "tensile strength across layers (Z, between layers), printed specimen. Value used: the sheet with the lowest Z strength, so X-Y and Z come from one test series. The range excludes the separate in-house adhesion test.",
    "quote": "Tensile Strength (Z) ISO 527, GB/T 1040 31 ± 3 MPa",
    "source": "Bambu Lab PLA Basic technical data sheet",
    "cite": "Bambu PLA Basic datasheet",
    "url": "https://store.bblcdn.com/s1/default/58b85d0f3db94878854a28fdb8a0006e/Bambu_PLA_Basic_Technical_Data_Sheet.pdf",
    "checked": "2026-11-24",
    "range": [
-    17,
+    31,
     40.5
    ],
    "others": [
@@ -220,14 +220,14 @@
    "key": "tensile_z",
    "value": 23,
    "unit": "MPa",
-   "note": "tensile strength across layers (Z, between layers), printed specimen. Value used: the sheet with the lowest Z strength, so X-Y and Z come from one test series.",
+   "note": "tensile strength across layers (Z, between layers), printed specimen. Value used: the sheet with the lowest Z strength, so X-Y and Z come from one test series. The range excludes the separate in-house adhesion test.",
    "quote": "Tensile Strength (Z) ISO 527, GB/T 1040 23 ± 4 MPa",
    "source": "Bambu Lab PETG HF technical data sheet V1.0",
    "cite": "Bambu PETG HF datasheet",
    "url": "https://store.bblcdn.com/3a230e260a3a47c2b0db0156e07eef91.pdf",
    "checked": "2026-11-24",
    "range": [
-    18,
+    23,
     42.8
    ],
    "others": [
@@ -446,14 +446,14 @@
    "key": "tensile_z",
    "value": 31,
    "unit": "MPa",
-   "note": "tensile strength across layers (Z, between layers), printed specimen. Value used: the sheet with the lowest Z strength, so X-Y and Z come from one test series.",
+   "note": "tensile strength across layers (Z, between layers), printed specimen. Value used: the sheet with the lowest Z strength, so X-Y and Z come from one test series. The range excludes the separate in-house adhesion test.",
    "quote": "Tensile Strength (Z) ISO 527, GB/T 1040 31 ± 4 MPa",
    "source": "Bambu Lab ASA technical data sheet V3.0",
    "cite": "Bambu ASA datasheet",
    "url": "https://store.bblcdn.com/ad7b08230c164e72856cffbe06bb7dc9.pdf",
    "checked": "2026-11-24",
    "range": [
-    11,
+    31,
     32
    ],
    "others": [
@@ -568,14 +568,14 @@
    "key": "tensile_z",
    "value": 52.8,
    "unit": "MPa",
-   "note": "tensile strength across layers (Z, between layers), printed specimen. Value used: the sheet with the lowest Z strength, so X-Y and Z come from one test series.",
+   "note": "tensile strength across layers (Z, between layers), printed specimen. Value used: the sheet with the lowest Z strength, so X-Y and Z come from one test series. The range excludes the separate in-house adhesion test.",
    "quote": "Tensile strength (Z) 52.8 ± 1.7 MPa",
    "source": "Polymaker PolyLite PC technical data sheet V5.4",
    "cite": "Polymaker PolyLite PC datasheet",
    "url": "https://cdn.shopify.com/s/files/1/0548/7299/7945/files/PolyLite_PC_TDS_EN_V5.4.pdf",
    "checked": "2026-11-24",
    "range": [
-    21,
+    52.8,
     56
    ],
    "others": [
@@ -898,7 +898,7 @@
    "key": "tensile_z",
    "value": 13.7,
    "unit": "MPa",
-   "note": "tensile strength across layers (Z, between layers), printed specimen. Value used: the sheet with the lowest Z strength, so X-Y and Z come from one test series. Nylon takes up water from the air and softens: the sheet's wet (conditioned) values are what a part in a room has after a while, so stone uses them; dry values are in others.",
+   "note": "tensile strength across layers (Z, between layers), printed specimen. Value used: the sheet with the lowest Z strength, so X-Y and Z come from one test series. Nylon takes up water from the air and softens: the sheet's wet (conditioned) values are what a part in a room has after a while, so stone uses them; dry values are in others. The range excludes the separate in-house adhesion test.",
    "quote": "MECHANICAL PROPERTIES (Wet Status) Tensile strength (Z) 13.7 ± 1.2 MPa",
    "source": "Polymaker PolyMide CoPA technical data sheet V5.4",
    "cite": "Polymaker PolyMide CoPA datasheet",
@@ -1097,7 +1097,7 @@
    "key": "density",
    "value": 1.22,
    "unit": "g/cm3",
-   "note": "Same sheet as the strength numbers. Sheet gives 1.20 to 1.24; the middle is used.",
+   "note": "The midpoint of the PolyFlex TPU95 density range of 1.20 to 1.24 is 1.22 g/cm3.",
    "quote": "Density ISO1183, GB/T1033 1.20-1.24 g/cm3 at 23 °C",
    "source": "Polymaker PolyFlex TPU95 technical data sheet V5.4",
    "cite": "Polymaker PolyFlex TPU95 datasheet",
@@ -1169,20 +1169,20 @@
    "topic": "materials",
    "material": "PLA",
    "key": "tg",
-   "value": 61,
+   "value": 60,
    "unit": "C",
    "note": "Glass transition by DSC. Value used: the lowest maker value.",
-   "quote": "Glass transition temperature DSC, 10°C/min 61 °C",
-   "source": "Polymaker PolyLite PLA technical data sheet V5.4",
-   "cite": "Polymaker PolyLite PLA datasheet",
-   "url": "https://cdn.shopify.com/s/files/1/0548/7299/7945/files/PolyLite_PLA_TDS_EN_V5.4.pdf",
+   "quote": "Glass Transition Temperature DSC, 10 °C/min 60 °C",
+   "source": "Bambu Lab PLA Basic technical data sheet",
+   "cite": "Bambu PLA Basic datasheet",
+   "url": "https://store.bblcdn.com/s1/default/58b85d0f3db94878854a28fdb8a0006e/Bambu_PLA_Basic_Technical_Data_Sheet.pdf",
    "checked": "2026-11-24",
    "others": [
     {
-     "value": 60,
-     "cite": "Bambu PLA Basic datasheet",
-     "url": "https://store.bblcdn.com/s1/default/58b85d0f3db94878854a28fdb8a0006e/Bambu_PLA_Basic_Technical_Data_Sheet.pdf",
-     "quote": "Glass Transition Temperature DSC, 10 °C/min 60 °C"
+     "value": 61,
+     "cite": "Polymaker PolyLite PLA datasheet",
+     "url": "https://cdn.shopify.com/s/files/1/0548/7299/7945/files/PolyLite_PLA_TDS_EN_V5.4.pdf",
+     "quote": "Glass transition temperature DSC, 10°C/min 61 °C"
     }
    ]
   },
@@ -1302,20 +1302,20 @@
    "topic": "materials",
    "material": "PETG-CF",
    "key": "tg",
-   "value": 69.7,
+   "value": 68,
    "unit": "C",
    "note": "Glass transition by DSC. Value used: the lowest maker value.",
-   "quote": "Glass transition temp. DSC, 10°C/min 69.7 °C",
-   "source": "Polymaker Fiberon PETG-rCF08 technical data sheet V1.0",
-   "cite": "Polymaker Fiberon PETG-rCF08 datasheet",
-   "url": "https://fiberon.polymaker.com/wp-content/uploads/TDS_FIBERON-PETG-rCF08_V1.0_EN.pdf",
+   "quote": "Glass Transition Temperature DSC, 10 °C/min 68 °C",
+   "source": "Bambu Lab PETG-CF technical data sheet V3.0",
+   "cite": "Bambu PETG-CF datasheet",
+   "url": "https://store.bblcdn.com/626e4f424bf345ae965ad0ddfcaf2459.pdf",
    "checked": "2026-11-24",
    "others": [
     {
-     "value": 68,
-     "cite": "Bambu PETG-CF datasheet",
-     "url": "https://store.bblcdn.com/626e4f424bf345ae965ad0ddfcaf2459.pdf",
-     "quote": "Glass Transition Temperature DSC, 10 °C/min 68 °C"
+     "value": 69.7,
+     "cite": "Polymaker Fiberon PETG-rCF08 datasheet",
+     "url": "https://fiberon.polymaker.com/wp-content/uploads/TDS_FIBERON-PETG-rCF08_V1.0_EN.pdf",
+     "quote": "Glass transition temp. DSC, 10°C/min 69.7 °C"
     }
    ]
   },
@@ -2318,9 +2318,9 @@
    "topic": "materials",
    "material": "PLA",
    "key": "shrink",
-   "value": 0.35,
+   "value": 0.34,
    "unit": "%",
-   "note": "cte x (tg - 25 C) = 96e-6 x (61 - 25) = 0.35 %.",
+   "note": "cte x (tg - 25 C) = 96e-6 x (60 - 25) = 0.34 %.",
    "quote": "In neat amorphous polymers such as ABS, residual stress is governed primarily by constrained thermal contraction below the glass transition temperature",
    "source": "Residual Stresses and Distortion in Material Extrusion Additive Manufacturing of Reinforced Thermoplastic Composites, Polymers 2026, 18(15), 1796",
    "cite": "Polymers 2026 18:1796 residual stress review",
@@ -2423,9 +2423,9 @@
    "topic": "materials",
    "material": "PETG-CF",
    "key": "shrink",
-   "value": 0.27,
+   "value": 0.26,
    "unit": "%",
-   "note": "cte x (tg - 25 C) = 59.4e-6 x (69.7 - 25) = 0.27 %.",
+   "note": "cte x (tg - 25 C) = 59.4e-6 x (68 - 25) = 0.26 %.",
    "quote": "In neat amorphous polymers such as ABS, residual stress is governed primarily by constrained thermal contraction below the glass transition temperature",
    "source": "Residual Stresses and Distortion in Material Extrusion Additive Manufacturing of Reinforced Thermoplastic Composites, Polymers 2026, 18(15), 1796",
    "cite": "Polymers 2026 18:1796 residual stress review",
