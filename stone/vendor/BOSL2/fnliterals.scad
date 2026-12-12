@@ -237,13 +237,11 @@ function while(init, cond, func) =
 //       function(i,x) x? [x[1], x[0]+x[1]] : [0,1]
 //   )[1];
 function for_n(n,init,func) =
-    assert(is_finite(n))
+    assert(is_finite(n) || valid_range(n))
     assert(is_function(func))
-    let(
-        n = is_num(n)? [0:1:n-1] : n,
-        a = function(x,i) i <= n[2]? a(func(i,x), i+n[1]) : x
-    )
-    a(init, n[0]);
+    !is_num(n)? reduce(function(x,i) func(i,x), [each n], init) :
+    let(a = function(x,i) i <= n-1? a(func(i,x), i+1) : x)
+    a(init, 0);
 
 
 // Function: find_all()
@@ -329,7 +327,7 @@ function find_first(func, list, start=0) =
 //   key = The key to look for.
 //   list = The list of items to search through.
 //   idx = If given, the index of the item sublists to use as the item key.
-//   cmp = The comparator function literal to use.  Default: `f_cmp()`
+//   cmp = The comparator function literal to use.  Defaults to compare_vals() as in sort().
 // Example:
 //   items = unique(rands(0,100,10000));
 //   idx = binsearch(44, items);
@@ -339,7 +337,7 @@ function find_first(func, list, start=0) =
 // Example:
 //   items = [for (i=[32:126]) [chr(i), i]];
 //   idx = binsearch("G", items, idx=0);
-function binsearch(key, list, idx, cmp=f_cmp()) =
+function binsearch(key, list, idx, cmp=function(a,b) compare_vals(a,b)) =
     let(
         a = function(s,e)
             let(
@@ -422,34 +420,36 @@ function simple_hash(x) =
 //      echo(key=kv[0], val=kv[1]);
 //   }
 function hashmap(hashsize=127,items,table) =
+    assert(is_int(hashsize) && hashsize > 0)
     let(
         table = !is_undef(table)? table : [for (i=[0:1:hashsize-1]) []]
     )
     items != undef? hashmap(hashsize=hashsize, table=table)(additems=items) :
     function(k,v,del,additems)
+        additems==[]? hashmap(hashsize=hashsize, table=table) :
         additems!=undef? let(
-            hashes = [for (item = additems) simple_hash(item[0]) % hashsize],
+            hashes = [for (item = additems) posmod(simple_hash(item[0]),hashsize)],
             grouped = list_pad(group_data(hashes, additems), hashsize, []),
             table = [for (i=idx(table)) concat(table[i],grouped[i])]
         ) hashmap(hashsize=hashsize, table=table) :
         del!=undef? let(
-            bnum = simple_hash(del) % hashsize,
+            bnum = posmod(simple_hash(del),hashsize),
             bucket = [for (item=table[bnum]) if (item[0]!=del) item],
             table = [for (i=idx(table)) i==bnum? bucket : table[i]]
         ) hashmap(hashsize=hashsize, table=table) :
         k==undef && v==undef? [for (bucket=table, item=bucket) item] :
         let(
-            bnum = simple_hash(k) % hashsize,
+            bnum = posmod(simple_hash(k),hashsize),
             bucket = table[bnum],
-            fnd = search([k], bucket)
+            fnd = _set_search(k, column(bucket,0))
         )
-        k!=undef && v==undef? (fnd==[]? undef : bucket[fnd[0]][1]) :
+        k!=undef && v==undef? (fnd==[]? undef : bucket[fnd][1]) :
         let(
             newtable = [
                 for (i=idx(table))
                 i!=bnum? table[i] :
-                !fnd? [[k,v], each bucket] :
-                [[k,v], for (j=idx(bucket)) if (j!=fnd[0]) bucket[i]]
+                fnd==[]? [[k,v], each bucket] :
+                [[k,v], for (j=idx(bucket)) if (j!=fnd) bucket[j]]
             ]
         ) hashmap(hashsize=hashsize, table=newtable);
 

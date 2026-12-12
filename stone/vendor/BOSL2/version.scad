@@ -114,7 +114,8 @@ function _version_split_str(x, _i=0, _out=[], _num=0) =
 function version_to_list(version) =
     is_list(version)? [default(version[0],0), default(version[1],0), default(version[2],0)] :
     is_string(version)? _version_split_str(version) :
-    is_num(version)? [floor(version), floor(version*100%100), floor(version*1000000%10000+0.5)] :
+    is_num(version)? let(packed=round(version*1000000))
+        [floor(packed/1000000), floor(packed/10000)%100, packed%10000] :
     assert(is_num(version) || is_vector(version) || is_string(version)) 0;
 
 
@@ -194,7 +195,7 @@ function version_cmp(a,b) =
 // Example:
 //   assert(supports("simplify-op"), "simplify() not supported in this OpenSCAD interpreter");
 function supports(feature, minlev=1) =
-    !is_undef($_SUPPORTED_FEATURE) && supported_feature(feature) > minlev;
+    !is_undef($_SUPPORTED_FEATURE) && supported_feature(feature) >= minlev;
 
 
 // Function: assert_supported()

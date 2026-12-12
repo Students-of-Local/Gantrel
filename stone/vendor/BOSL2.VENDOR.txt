@@ -1,1 +1,8 @@
 BOSL2 vendored from https://github.com/BelfrySCAD/BOSL2 at ca677d0cf7a70fdd302dcbdb622e074ac2eaa5b3 (2026-11-14), BSD-2-Clause, see LICENSE. Tests, examples, images and tutorials removed.
+
+Local Gantrel changes to the pinned source
+- fnliterals.scad preserves other keys on collision, puts signed hashes in valid buckets, requires a positive integer bucket count, accepts empty additions and iterates OpenSCAD ranges in order. Default binary search uses the sort order for mixed values.
+- structs.scad and fnliterals.scad distinguish list keys from entire key-value pairs.
+- version.scad decodes rounded millionths and includes the requested minimum feature level.
+
+After importing the complete library and Stone test suite, run PYTHONPATH=src scripts/heavy pytest -q tests/test_bosl2_data.py from stone with OpenSCAD on PATH.
