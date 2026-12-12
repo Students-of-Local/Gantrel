@@ -33,11 +33,24 @@ op_r = op_d / 2;
 sp = hole_spacing > 0 ? hole_spacing : std_spacing(size);
 hd = hole_d > 0 ? hole_d : (size <= 60 ? 3.4 : 4.3);
 hub = hub_d >= 0 ? hub_d : (style == "spiral" ? op_d * 0.22 : style == "rings" ? 0 : op_d * 0.16);
+// A grid or hexagon leaves a central cell. Omit the automatic hub if it cannot reach a bar.
+hub_connected = (style != "grid" && style != "honeycomb") || hub * cos(180 / quality) > cell;
+assert(hub_d <= 0 || hub_connected, "hub_d must span the central cell or be zero");
 pitch = ring_pitch > 0 ? ring_pitch : round(op_r / (rings + 0.7));
 inner_edge = min(edge, thickness / 3);
+hole_chamfer = 0.5;
+
+// Beyond the straight edges the closest point lies on the corner diagonal.
+// Allow for faceted corners and leave a 0.4 mm web after both edge treatments.
+margin = (size - sp) / 2;
+rr = max(min(corner_r, size / 2 - 0.01), 0.01);
+clearance = margin - max(rr - margin, 0) * (sqrt(2) - 1) - rr * (1 - cos(180 / quality));
+function mounting_web(rounding) = hd / 2 + max(hole_chamfer + rounding, 2 * 0.4) + 0.4;
 
 assert(op_d < size - 2, "opening must be smaller than the fan size");
-assert(sp / 2 * sqrt(2) - hd / 2 > op_r + 0.8, "the screw holes cut into the opening: make opening smaller");
+assert(sp / 2 * sqrt(2) - op_r >= mounting_web(inner_edge), "the screw holes cut into the opening: make opening smaller");
+assert(clearance >= mounting_web(min(edge, thickness / 2)), "the screw holes need more room inside the rounded frame");
+assert(style != "rings" || spokes >= 1, "rings need at least one connection: increase spokes");
 
 module hexagon(af) { circle(d = af / cos(30), $fn = 6); }
 
@@ -50,7 +63,7 @@ module grille2d(r_out) {
                     circle(r = i * pitch + ring_w / 2);
                     circle(r = i * pitch - ring_w / 2);
                 }
-                for (i = [0:max(spokes, 1) - 1]) if (spokes > 0)
+                for (i = [0:spokes - 1])
                     rotate(i * 360 / spokes) translate([0, -spoke_w / 2]) square([op_r + 2, spoke_w]);
             }
             if (style == "honeycomb") difference() {
@@ -78,7 +91,7 @@ module grille2d(r_out) {
                     }
                 difference() { circle(r = op_r * 0.62 + blade_w * 0.4); circle(r = op_r * 0.62 - blade_w * 0.4); }
             }
-            if (hub > 0) circle(d = hub);
+            if (hub > 0 && hub_connected) circle(d = hub);
         }
     }
 }
@@ -98,7 +111,7 @@ bed_chamfer() union() {
         translate([0, 0, thickness - inner_edge])
             cylinder(r1 = op_r, r2 = op_r + inner_edge + 0.01, h = inner_edge + 0.01);
         for (sx = [-1, 1], sy = [-1, 1])
-            translate([sx * sp / 2, sy * sp / 2, 0]) hole(hd, thickness, 0.5);
+            translate([sx * sp / 2, sy * sp / 2, 0]) hole(hd, thickness, hole_chamfer);
     }
     // bars inside the opening get the rounded top; where they reach into the frame they stop
     // below the opening chamfer, so no sliver pokes through it

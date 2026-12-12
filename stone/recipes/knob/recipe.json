@@ -10,7 +10,7 @@
    "help": "the exact part the knob goes on, from the catalog (stone show reads it from the request)"},
   {"name": "material", "type": "choice", "default": "PLA", "choices": ["PLA", "PETG"],
    "help": "PLA is stiffer, so a small press holds better"},
-  {"name": "diameter", "type": "number", "default": 18, "min": 12, "max": 50, "unit": "mm", "help": "knob outside diameter"},
+  {"name": "diameter", "type": "number", "default": 18, "min": 16, "max": 50, "unit": "mm", "help": "knob outside diameter"},
   {"name": "press", "type": "number", "default": 0.06, "min": 0.02, "max": 0.1, "unit": "mm",
    "help": "how much smaller the bore is than the shaft, per side"},
   {"name": "quality", "type": "int", "default": 144, "min": 48, "max": 192, "help": "circle smoothness"}
