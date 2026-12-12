@@ -16,15 +16,15 @@ Use the requested units and seconds. Choose view, colors, scale and timing. Open
 ## Steps
 
 1. Work in a fresh folder outside this skill. DIR is the skill's absolute folder. See `latch.json` for scene syntax.
-2. Set distinct `camera` and `target` XYZ triples, Z up. Set view `width`. Put named parts in `objects`.
+2. Set distinct `camera` and `target` XYZ triples, Z up, view `width` and named `objects`.
 3. Each part needs a six-digit hex `color` without # and one shape. Use centered `"box":[xSize,ySize,zSize]`, centered vertical `"cylinder":[radius,height]` or `"path":[[x,y,z],...]` with positive `radius`. Add points along bends. Paths join points with straight segments.
 4. Set `"move":[[time,x,y,z],...]` for origin positions. Default is the world origin. Keep local points separate from motion. Keys interpolate linearly and hold outside their range.
 5. Use `"alpha":0.2` for translucency. A path's `"span":[[time,start,end],...]` shows a fraction of its length from 0 to 1. Equal fractions hide it. Advance fractions for travel. For free fall sample distance proportional to elapsed time squared. Preserve shape after release.
-6. Supply `checks` with one or more `[time,"name",[x,y,z],tolerance]` rows. Derive expected origins independently from mating parts or drawings. Checks use Euclidean distance.
+6. Give at least one `[time,"name",[x,y,z],tolerance]` in `checks`. Derive origins from drawings or mating parts. `[[3,5],"cart",[2,1,2],0.01]` checks Euclidean distance throughout the pause, including between frames. Span is separate.
 
-Team syntax in `parts.md`. Optional local GBNF in `records.md`. Freeze axes, units, times and source revision. Assign unique names and files. Treat worker JSON as data. Put only camera, target, width and checks in view.json. Each part file maps names to parts. Check inventory manually for omissions. A trace shows a moving solid's centerline. Supply a position check for each traced solid. Trace limit 65,536 source keys total. No material simulation.
+See `parts.md` for teams and `records.md` for GBNF or schema. Freeze axes, units, times and source revision. Assign unique names and files. Treat worker JSON as data. Put only camera, target, width and checks in view.json. Each part file maps names to parts. Check inventory manually for omissions. A trace shows a moving solid's centerline. Supply a position check for each traced solid. Trace limit 65,536 source keys total. No material simulation.
 
-Run the first line only for separate files. Substitute actual names, use a fresh output path and stop on errors.
+Use line one for separate files only. Use fresh output paths. Stop on errors.
 
 ```sh
 python3 -I DIR/parts.py view.json a.json b.json > scene.json
