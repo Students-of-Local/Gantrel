@@ -227,7 +227,7 @@ def _beam(part):
         solids = []
         for i, frame in enumerate(frames):
             solids.append(m3.Manifold.hull_points(np.array(end(frame, i) + end(frame, i + 1))))
-            if i:  # the elbow
+            if i and not np.allclose(frame, frames[i - 1], rtol=0, atol=1e-6):  # omit coplanar joints at survey precision
                 solids.append(m3.Manifold.hull_points(np.array(end(frames[i - 1], i) + end(frame, i))))
         return [s for s in solids if not s.is_empty()]
     build.slim = sizes.min()

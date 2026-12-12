@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 import subprocess
+import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -74,6 +75,17 @@ def build_stl(binary: str, recipe: Recipe, params: dict, out_stl: Path, defines:
     from the OFF, float32 rounding can merge distinct vertices and leave non-manifold edges that a
     slicer reports even though the float64 mesh was closed. `defines` (name -> OpenSCAD value) are
     passed with -D after the params: a job's own products reach the catalog tables this way."""
+    # Only files produced by this invocation can establish build success.
+    with tempfile.TemporaryDirectory(dir=out_stl.parent) as work:
+        staged = Path(work).absolute() / "part.stl"
+        result = _build_stl(binary, recipe, params, staged, defines)
+        if result.ok:
+            staged.with_suffix(".off").replace(out_stl.with_suffix(".off"))
+            staged.replace(out_stl)
+        return result
+
+
+def _build_stl(binary: str, recipe: Recipe, params: dict, out_stl: Path, defines: dict[str, str] | None) -> ScadRun:
     out_off = out_stl.with_suffix(".off")
     extra = [a for k, v in (defines or {}).items() for a in ("-D", f"{k}={v}")]
     cmd = _base_cmd(binary) + ["-o", str(out_off)] + d_flags(recipe, params) + extra + [str(recipe.scad)]

@@ -182,7 +182,7 @@ function mask2d_roundover(r, inset=0, mask_angle, excess=0.01, clip_angle, flat_
                               : h/(sin(mask_angle)/tan(mask_angle/2)-1+sin(clip_angle))
                          )
                       [r/tan(mask_angle/2), r, clip_angle]
-            : num_defined([rcalc,h])==2 ? let( a=-sin(mask_angle)/tan(mask_angle/2)+1)
+            : num_defined([rcalc,h])==2 ? let(a=quarter_round ? 0 : -cos(mask_angle))
                                            assert(h/rcalc + a <= 1,str("\nheight cannot be larger than ", rcalc*(1-a)))
                                           [rcalc/tan(mask_angle/2) ,rcalc, asin(h/rcalc + a)]
             : is_def(rcalc) ? [rcalc/tan(mask_angle/2), rcalc, 90]
@@ -787,7 +787,7 @@ function mask2d_chamfer(edge, angle, inset=0, excess=0.01, mask_angle, flat_top=
                          let(
                              angle=default(angle,mask_angle/2),
                              y = is_def(y) ? y
-                               : w/tan(angle)
+                               : w/(tan(angle)*sin(mask_angle))
                          )                               
                          [w+y*cos(mask_angle),y]
            : is_def(x) ? assert(num_defined([y,edge,angle])<=1, "Conflicting values of x, y, height, edge and angle given")
@@ -1589,6 +1589,9 @@ module edge_profile_asym(
              assert(is_undef(size) || (is_num(size) && size>0) || (is_vector(size,2) && all_positive(size)),
                     "size must be a positive number of 2-vector");
     size = is_undef(size) ? [0,0] : force_list(size,2);
+    // The centered corner tools must reach the full profile on either side.
+    // Retain the original minimum for oversized children with no size hint.
+    coverage = 2*max(50,max($parent_size),norm(size)+abs(excess));
     
     edges = _edges(edges, except=except);
     vecs = [
@@ -1630,7 +1633,7 @@ module edge_profile_asym(
                                     fn = $fn;
                                     move(size) {
                                         rotate_extrude(angle=90, $fn=4)
-                                            left_half(planar=true, $fn=fn)
+                                            left_half(s=coverage, planar=true, $fn=fn)
                                                 zrot(-90) fwd(size.y) children();
                                     }
                                     difference() {
@@ -1643,7 +1646,7 @@ module edge_profile_asym(
                                 } else if (corner_type=="round") {
                                     move(size) {
                                         rotate_extrude(angle=90)
-                                            left_half(planar=true)
+                                            left_half(s=coverage, planar=true)
                                                 zrot(-90) fwd(size.y) children();
                                     }
                                     difference() {
@@ -1659,22 +1662,22 @@ module edge_profile_asym(
                             if (corner_type=="chamfer") {
                                 fn = $fn;
                                 rotate_extrude(angle=90, $fn=4)
-                                    right_half(planar=true, $fn=fn)
+                                    right_half(s=coverage, planar=true, $fn=fn)
                                         children();
                                 rotate_extrude(angle=90, $fn=4)
-                                    left_half(planar=true, $fn=fn)
+                                    left_half(s=coverage, planar=true, $fn=fn)
                                         children();
                             } else if (corner_type=="round") {
                                 rotate_extrude(angle=90)
-                                    right_half(planar=true)
+                                    right_half(s=coverage, planar=true)
                                         children();
                                 rotate_extrude(angle=90)
-                                    left_half(planar=true)
+                                    left_half(s=coverage, planar=true)
                                         children();
                             } else { //corner_type == "sharp"
                                 intersection() {
-                                    rot([90,0, 0]) linear_extrude(height=100,center=true,convexity=convexity) children();
-                                    rot([90,0,90]) linear_extrude(height=100,center=true,convexity=convexity) children();
+                                    rot([90,0, 0]) linear_extrude(height=coverage,center=true,convexity=convexity) children();
+                                    rot([90,0,90]) linear_extrude(height=coverage,center=true,convexity=convexity) children();
                                 }
                             }
                         }

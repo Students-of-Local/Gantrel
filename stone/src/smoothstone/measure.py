@@ -52,8 +52,12 @@ def parse_known(text: str) -> float:
     v = float(m.group(1))
     unit = m.group(2) or "mm"
     v *= {"mm": 1.0, "cm": 10.0, "m": 1000.0, "in": INCH, "inch": INCH, "inches": INCH, '"': INCH}[unit]
-    if v <= 0:
-        raise MeasureProblem("the known length must be more than 0")
+    return _known_length(v)
+
+
+def _known_length(v: float) -> float:
+    if isinstance(v, bool) or not math.isfinite(v) or v <= 0:
+        raise MeasureProblem("the known length must be finite and more than 0")
     return v
 
 
@@ -681,6 +685,8 @@ def measure(path, ref: str | None = None, known_mm: float | None = None) -> dict
         raise ImageProblem(f"no file at {path}")
     if ref is not None and ref not in REFS:
         raise MeasureProblem(f'unknown reference "{ref}"; use {" or ".join(REFS)}')
+    if known_mm is not None:
+        _known_length(known_mm)
     rgb, scale, (ow, oh) = _load(path)
     gray = _gray(rgb)
     notes: list[str] = []
