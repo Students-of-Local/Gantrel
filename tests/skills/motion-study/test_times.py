@@ -90,13 +90,13 @@ class Times(unittest.TestCase):
 
     def test_explicit_holds(self):
         times = [-1, {"hold": 0}, {"hold": .5}, 1, {"hold": 3}]
-        reply = {"1": dict(x=5, y=2, z=3), "-1": dict(x=1, y=2, z=3)}
+        reply = {"1": dict(x=5, y=-4, z=8), "-1": dict(x=1, y=2, z=3)}
         self.assertEqual(self.cli("schema", times), self.cli("schema", [-1, 1]))
         move = self.cli("convert", times, reply)
-        self.assertEqual(move, [[-1,1,2,3], [0,1,2,3], [.5,1,2,3], [1,5,2,3], [3,5,2,3]])
+        self.assertEqual(move, [[-1,1,2,3], [0,1,2,3], [.5,1,2,3], [1,5,-4,8], [3,5,-4,8]])
         scene = dict(camera=[8,5,9], target=[0,0,0], width=20,
                      objects={"cart": dict(box=[2,1,1], color="cc8833", move=move)},
-                     checks=[[[1,3], "cart", [5,2,3], 0]])
+                     checks=[[[1,3], "cart", [5,-4,8], 0]])
         self.assertEqual(self.cli("verify", scene)["position_checks"], 1)
         reply["1"]["x"] = 4
         scene["objects"]["cart"]["move"] = self.cli("convert", times, reply)
