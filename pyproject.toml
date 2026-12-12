@@ -21,6 +21,7 @@ dependencies = [
 ]
 
 [project.scripts]
+gantrel-pcb = "gantrel_printer.plan.pcb_verify:main"
 gantrel-printer = "gantrel_printer.cli:main"
 gantrel-studio = "gantrel_studio.cli:main"
 gantrel-mcp = "gantrel_mcp.server:main"
