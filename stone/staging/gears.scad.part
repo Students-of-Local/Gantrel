@@ -3967,6 +3967,10 @@ module worm_gear(
         chamfer=chamfer,
         anchor=CENTER, spin=0, orient=UP
     );
+    // Test the side triangles, including the chords between sampled root points.
+    // Flat end caps span the axis and do not constrain the bore.
+    assert(shaft_diam==0 || shaft_diam < 2*_wormgear_min_radius(vnf),
+           "\nshaft_diam must keep the bore below the tooth roots");
     // Uniform-height sections are ordered top to bottom.
     h = 2*vnf[0][0].z;
     pr = _wormgear_reference(m=cp/PI,teeth=teeth,d=worm_diam,starts=worm_starts,pa=pa,ps=ps)[0];
@@ -5234,6 +5238,14 @@ function _wormgear_cap(nf,nt,nr) =
     [for(i=[0:nf-2]) each [[i,i+1,rr-i-1],[i,rr-i-1,rr-i]],
      if(nt>1)for(i=[1:nt-1]) [nf-1,nf-1+i,nf+i],
      [-1,0,rr],for(i=[rr:nc-1])[-1,i,i+1]];
+function _wormgear_min_radius(vnf) =
+    let(xy=[for(v=vnf[0]) point2d(v)])
+    min([for(f=vnf[1])
+        if(vnf[0][f[0]].z!=vnf[0][f[1]].z || vnf[0][f[0]].z!=vnf[0][f[2]].z)
+        for(i=[0:2])
+        let(a=xy[f[i]], d=xy[f[(i+1)%3]]-a, dd=d*d)
+        norm(dd==0 ? a : a-d*min(1,max(0,(a*d)/dd)))]);
+
 function _wormgear_mesh(rows,teeth,nprofile,narc) =
     let(nr=len(rows),nc=len(rows[0]),per=nc/teeth,
         v=[for(row=rows)each row],nv=len(v),
@@ -7299,7 +7311,8 @@ function _stepped_planetary_interval_counts(cfg,g,v,best) = [
     let(vl=g[7],vh=g[8],
         qlo=max(g[5],_stepped_planetary_ceil(g[3]/vh)),
         qhi=min(g[6],_stepped_planetary_floor(g[4]/vl)))
-    if(vl<=vh && qlo<=qhi)
+    // Groups already passed the tolerant interval check. Test exact ratios below.
+    if(qlo<=qhi)
     for(q=[qlo:qhi])
         let(b=_stepped_planetary_ring_bounds(cfg,v,q))
         if(!is_undef(b))

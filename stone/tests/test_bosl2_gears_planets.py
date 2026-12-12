@@ -55,3 +55,48 @@ def test_drive(tmp_path, openscad, family, mode, simple, stepped):
     """)
     subprocess.run([openscad, "--hardwarnings", "-o", out, src], timeout=40, check=True)
     assert out.read_text().splitlines() == ["ECHO: -72", "ECHO: 115"]
+
+
+@pytest.mark.parametrize("n,limit,low,high,s,p,q", [
+    (3, 28, 2.7, 2.8, 9, 9, 10),
+    (1, 29, 1, 2.61, 10, 9, 10),
+])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_interval_endpoint(tmp_path, openscad, n, limit, low, high, s, p, q, reverse):
+    lib = Path(__file__).resolve().parents[1] / "vendor/BOSL2"
+    src, out = tmp_path / "endpoint.scad", tmp_path / "endpoint.echo"
+    bounds = [high, low] if reverse else [low, high]
+    src.write_text(f"""include <{lib}/std.scad>
+        include <{lib}/gears.scad>
+        a = stepped_planetary({n},{limit},mod=1,min_teeth=9,uniform={str(n > 1).lower()},
+                              sun_ring={bounds});
+        assert([a[0][1],a[2][1],a[1][1]]==[{s},[{p},{q}],{limit}]);
+        assert(approx(a[3][1],{high}));
+        echo(true);
+    """)
+    subprocess.run([openscad, "--hardwarnings", "-o", out, src], timeout=40, check=True)
+    assert out.read_text().strip() == "ECHO: true"
+
+
+def test_initial_mesh(tmp_path, openscad):
+    lib = Path(__file__).resolve().parents[1] / "vendor/BOSL2"
+    src, out = tmp_path / "phase.scad", tmp_path / "phase.echo"
+    src.write_text(f"include <{lib}/std.scad>\ninclude <{lib}/gears.scad>\n" + """
+        uneven = stepped_planetary(4,28,mod=1,min_teeth=9,sun_ring=2.8,exact=true);
+        assert(!approx(uneven[2][5][1],90));
+        for (a=[planetary_gears(3,60,mod=1,sun_ring=-3,uniform=true),
+                stepped_planetary(3,60,mod=1,sun_ring=-4,uniform=true), uneven]) {
+            s=a[0]; r=a[1]; planets=a[2];
+            pair=planets[1]; p=is_list(pair)?pair[0]:pair; q=is_list(pair)?pair[1]:pair;
+            for (i=idx(planets[4])) {
+                c=planets[4][i]; spin=planets[3][i];
+                bearing=atan2(c.y,c.x)-90;  // Tooth zero points along +Y.
+                external=s[1]*(bearing-s[3])+p*(bearing+180-spin);
+                internal=r[1]*(bearing-r[3])-q*(bearing-spin);
+                assert(approx(cos(external),-1) && approx(cos(internal),1));
+            }
+        }
+        echo(true);
+    """)
+    subprocess.run([openscad, "--hardwarnings", "-o", out, src], timeout=40, check=True)
+    assert out.read_text().strip() == "ECHO: true"
