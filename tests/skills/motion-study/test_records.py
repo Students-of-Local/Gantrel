@@ -49,6 +49,7 @@ class Records(unittest.TestCase):
         self.assertIn("root ::=", grammar)
         quote = json.dumps('"')
         self.assertIn(f"hexcolor ::= {quote} [0-9a-fA-F]{{6}} {quote}", grammar.splitlines())
+        self.assertIn(json.dumps('"follows":') + " solid ", grammar.splitlines()[0])
         offsets = [grammar.index(name) for name in self.inventory]
         self.assertEqual(offsets, sorted(offsets))
         # The trace target alternatives must include each solid, never the trace itself.
@@ -115,6 +116,18 @@ class Records(unittest.TestCase):
                 dict(radius=True), dict(radius=0), dict(color="blue"), dict(keyframes=[])]:
             with self.subTest(change=change):
                 self.cli("convert", self.inventory, dict(self.reply, wake=self.wake | change), fail=True)
+
+    def test_stationary_track_with_distinct_times(self):
+        still = dict(self.box, keyframes=[self.first, dict(self.first, time=1)])
+        self.cli("convert", self.inventory, self.reply | {"raft_2": still}, fail=True)
+
+    def test_shared_track_counts_once_per_trace(self):
+        inventory = self.inventory | {"echo": "trace"}
+        keys = [dict(self.first, time=i, x=i) for i in range(32768)]
+        reply = self.reply | {"echo": self.wake, "raft_2": dict(self.box, keyframes=keys)}
+        self.cli("convert", inventory, reply)
+        keys.append(dict(self.first, time=len(keys), x=0))
+        self.cli("convert", inventory, reply, fail=True)
 
     def test_card_sizes(self):
         self.assertLessEqual((ROOT / "SKILL.md").stat().st_size, 3501)
