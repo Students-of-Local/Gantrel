@@ -8,7 +8,7 @@ body:
       value: |
         `stone doctor share` fills this in; stone itself sends nothing. Attach the photo.jpg it names,
         read every field, and submit it yourself. A maintainer reads it and adds the case to
-        failures/community in a pull request. Everything here, the photo included, becomes public under
+        stone/failures/community in a pull request. Everything here, the photo included, becomes public under
         smoothstone's MIT license.
   - type: input
     id: failure

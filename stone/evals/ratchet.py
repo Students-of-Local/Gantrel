@@ -138,7 +138,7 @@ def check_git(base: str, root: Path = ROOT) -> int:
     """Violations of the ratchet in the working tree against `base`; 0 when there are none."""
     rel = "evals/floor.json"
     try:
-        old = json.loads(_git(root, "show", f"{base}:{rel}"))
+        old = json.loads(_git(root, "show", f"{base}:./{rel}"))
     except subprocess.CalledProcessError:
         old = {}
     p = root / rel
@@ -154,7 +154,7 @@ def check_git(base: str, root: Path = ROOT) -> int:
                 found.append((key, f"floor {key} {field} lowered from {f[field]} to {g.get(field)}"))
         for s in sorted(set(f.get("passing", [])) - set(g.get("passing", []))):
             found.append((s, f"floor {key} no longer lists {s} as passing"))
-    gone = _git(root, "diff", "--name-only", "--diff-filter=D", base, "--", *GUARDED).split()
+    gone = _git(root, "diff", "--relative", "--name-only", "--diff-filter=D", base, "--", *GUARDED).split()
     for path in gone:
         found.append((Path(path).stem, f"spec {path} deleted"))
     added = [ln[1:] for ln in _git(root, "diff", base, "--", "LOG.md").splitlines()

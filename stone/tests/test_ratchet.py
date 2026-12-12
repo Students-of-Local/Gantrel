@@ -63,13 +63,13 @@ def _git(root, *a):
 
 
 def _repo(tmp: Path) -> Path:
-    root = tmp / "repo"
+    root = tmp / "repo" / "stone"
     (root / "evals" / "tuning").mkdir(parents=True)
     (root / "evals" / "tuning" / "t1.json").write_text("{}")
     (root / "evals" / "floor.json").write_text(json.dumps({"tuning/S": {"rate": 1.0, "judge": 8.0, "total": 1,
                                                                         "passing": ["t1"]}}))
     (root / "LOG.md").write_text("# Log\n")
-    _git(root, "init", "-q", "-b", "main")
+    _git(root.parent, "init", "-q", "-b", "main")
     _git(root, "add", ".")
     _git(root, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "base")
     return root

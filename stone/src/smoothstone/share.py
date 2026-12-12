@@ -3,7 +3,7 @@
 Never forced and never silent, and stone itself sends nothing: `stone doctor fixed` asks the person first,
 `stone doctor share` writes the scrubbed bundle, prints exactly what would go public and a prefilled print-fix
 issue link, and the person opens the link, attaches the photo and submits it on GitHub themselves. A maintainer
-reads the issue and adds failures/community/<folder>/ in a pull request. Private details are scrubbed first.
+reads the issue and adds stone/failures/community/<folder>/ in a pull request. Private details are scrubbed first.
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from pathlib import Path
 
 from . import config, doctor, printers
 
-REPO = "Students-of-Local/smoothstone"
+REPO = "Students-of-Local/Gantrel"
 COMMUNITY_DIR = "failures/community"
 PX = 1024
 LICENSE_LINE = "The photo and the words become public on GitHub under smoothstone's MIT license."
