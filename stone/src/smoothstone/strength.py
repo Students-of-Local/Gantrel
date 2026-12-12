@@ -368,7 +368,12 @@ def _grown(model: fea.Model, fixed: np.ndarray, point, radius: float, mm: float)
     return fea.Grid(ndimage.binary_dilation(solid, iterations=steps, mask=free | solid), g.pitch, big.origin), pad
 
 
-def setup(mesh, case: Case, props: Props, voxels: int | None = None, grow: tuple | None = None) -> Setup:
+@dataclass
+class ResolutionLimit:
+    problem: str
+
+
+def setup(mesh, case: Case, props: Props, voxels: int | None = None, grow: tuple | None = None) -> Setup | ResolutionLimit:
     """The voxel model of the part under the case. grow=(point, radius, mm) thickens it near a point; the hold and
     the load stay where they are on the part as it is."""
     from scipy import ndimage
@@ -380,7 +385,14 @@ def setup(mesh, case: Case, props: Props, voxels: int | None = None, grow: tuple
         wall, weight = fea.shell(grid, case.walls * LINE, case.infill / 100, props.exponent, caps, case.build)
         return wall, fea.Model(grid, weight, fea.stiffness(props.e_xy, props.e_z, NU, case.build))
 
-    wall, model = build(fea.voxelize(mesh, pitch_for(mesh, voxels or VOXELS)))
+    pitch = pitch_for(mesh, voxels or VOXELS)
+    shape = [max(1, math.ceil(d / pitch - 1e-6)) for d in mesh.extents]
+    nodes = math.prod(n + 1 for n in shape)
+    # Bound dense nodes to two per supported cell, including both faces of a one-cell sheet.
+    if nodes > 2 * MOST:
+        return ResolutionLimit(f"resolution {shape} could need {nodes * 27 * 9 * 8:,} bytes for stiffness blocks "
+                               "alone. Reduce voxels or analyze a smaller section of the thin part.")
+    wall, model = build(fea.voxelize(mesh, pitch))
     grid = model.grid
     gone = lost(mesh, grid)
     fixed, held, empty = held_nodes(model, case.fixed)
@@ -466,7 +478,16 @@ def buckling(st: Setup, props: Props, case: Case) -> float:
     if end - base < 2 * st.grid.pitch:
         return math.inf  # the load does not push along the part toward the hold
     full = np.zeros(st.grid.shape)
-    full[st.grid.solid] = st.model.weight * column
+    # Follow compressive paths toward the hold, never back up a second free column.
+    seeds = np.zeros(st.grid.shape, bool)
+    seeds[st.grid.solid] = loaded & column
+    steps = ndimage.generate_binary_structure(3, 1)
+    np.moveaxis(steps, axis, 0)[1 - sign] = False
+    path = ndimage.binary_propagation(seeds, structure=steps, mask=st.grid.solid)
+    if not np.isin(st.model.elem[path[st.grid.solid]], supports).any():
+        st.lost = True  # No resolved compressive path to a support. Suppress a passing verdict.
+        return math.inf
+    full[st.grid.solid] = st.model.weight * path[st.grid.solid]
     h, soft, total = st.grid.pitch, 0.0, 0.0
     for i, w in enumerate(np.moveaxis(full, axis, 0)):
         x = st.grid.origin[axis] + (i + 0.5) * h
@@ -517,7 +538,7 @@ def judge(st: Setup, props: Props, case: Case, u: np.ndarray, info: dict) -> Res
     return Result(sf, mode, st.grid.centers()[i], defl, float(np.linalg.norm(u, axis=1).max()), limit, ratio, stress, info, thin, buckle)
 
 
-def solve(mesh, case: Case, props: Props, voxels: int | None = None, grow=None) -> tuple[Setup, Result | None]:
+def solve(mesh, case: Case, props: Props, voxels: int | None = None, grow=None) -> tuple[Setup | ResolutionLimit, Result | None]:
     """The part under the case; no result when st.problem says why not."""
     st = setup(mesh, case, props, voxels, grow)
     if st.problem:
@@ -633,6 +654,9 @@ def report(job, items: list[str], out, plan_material: str = "") -> None:
         st, res = solve(mesh, case, props, REFINE)
     if res is None:
         out.fix(st.problem)
+        if isinstance(st, ResolutionLimit):
+            out.next = st.problem
+            return
         out.next = (f"ask the person: what holds the part still ({HELP['fixed']}), and where does the load go? "
                     f"Then: {case.again('at', 'fixed')}")
         return

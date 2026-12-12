@@ -341,7 +341,8 @@ def slice_mesh(mesh, name: str = "", layer: float = LAYER, nozzle: float = NOZZL
         prev, sup_prev, free_prev = kept, sup, free
     floating = []
     for pc in pieces:
-        pc["rise"] = round(pc.get("joined", zmm) - pc["z"], 2)
+        end = pc["layers"][-1][0] + layer
+        pc["rise"] = round(pc["joined"] - pc["z"] if "joined" in pc else end - pc["bottom"], 6)
         if pc["area"] >= ISLAND or (pc["peak"] >= ISLAND and pc["rise"] >= 2 * layer - 1e-6):
             floating.append(pc)
             problems.append(Problem("floating", round(pc["bottom"], 2), round(pc["peak"], 2), pc["where"],

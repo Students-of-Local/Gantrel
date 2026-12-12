@@ -240,6 +240,7 @@ def analyze(mesh, layer: float = LAYER, material: str = "PLA", px: float | None 
     first = None
     mass = []  # per layer: area mm2, x, y, top z
     cols: list[tuple] = []
+    spans, tips = {}, {}
     for i, mask in enumerate(layers):
         zb, zt = i * layer, (i + 1) * layer
         if mask.any():
@@ -252,7 +253,7 @@ def analyze(mesh, layer: float = LAYER, material: str = "PLA", px: float | None 
             win = (slice(max(0, rows[0] - pad), rows[-1] + pad + 1), slice(max(0, cs[0] - pad), cs[-1] + pad + 1))
             lm, lp = mask[win], prev[win]
             d = ndimage.distance_transform_edt(~lp) if lp.any() else np.full(lm.shape, np.inf)
-            far = lm & (d > lo_px)
+            far = lm & ~lp & (d > lo_px)
             nxt = np.zeros(lm.shape, np.int32)
             found = []
             if far.any():
@@ -262,12 +263,27 @@ def analyze(mesh, layer: float = LAYER, material: str = "PLA", px: float | None 
                     yy, xx = yy + box[0].start, xx + box[1].start
                     if d[yy, xx].max() > hi_px or steep.near(grid.x(xx + win[1].start), grid.y(yy + win[0].start), grid.z(i)):
                         found.append((yy, xx))
-            if found:
+            if found or tips:
                 ulab, _ = ndimage.label(lm & ~lp, eight)
                 mlab, mk = ndimage.label(lm, eight)
                 held = np.zeros(mk + 1, bool)
                 held[np.unique(mlab[lm & ndimage.binary_dilation(lp, eight)])] = True
                 held[0] = False
+                if tips:  # Follow small floating components until they land, disappear or grow.
+                    standing = prev.copy()
+                    for points in tips.values():
+                        standing[points] = False
+                    landed = np.unique(mlab[ndimage.binary_dilation(standing[win], eight)])
+                    for pid, points in list(tips.items()):
+                        labels = mlab[points[0] - win[0].start, points[1] - win[1].start]
+                        floating = np.setdiff1d(labels, np.r_[0, landed])
+                        del tips[pid]
+                        if len(floating):
+                            y, x = np.nonzero(np.isin(mlab, floating))
+                            if len(y) * px2 >= slicer.ISLAND:
+                                pieces[pid]["grew"] = True
+                            else:
+                                tips[pid] = y + win[0].start, x + win[1].start
                 below = ndimage.grey_dilation(hang[win], footprint=slicer._disk(link)) if hang[win].any() else hang[win]
                 uboxes = ndimage.find_objects(ulab)
                 for yy, xx in found:
@@ -280,6 +296,10 @@ def analyze(mesh, layer: float = LAYER, material: str = "PLA", px: float | None 
                         got = bridge_span(ulab[ub] == ulab[at], (lm & lp)[ub], px)
                         if got:
                             span = round(got[0], 2)
+                            if columns and got[0] <= limit:
+                                y, x = np.nonzero(ulab[ub] == ulab[at])
+                                spans.setdefault(i, []).append((got[1], y + ub[0].start + win[0].start,
+                                                               x + ub[1].start + win[1].start))
                             kind = "bridge" if got[0] <= limit else "long bridge"
                     gr, gc = yy + win[0].start, xx + win[1].start
                     need = kind != "bridge"
@@ -290,6 +310,8 @@ def analyze(mesh, layer: float = LAYER, material: str = "PLA", px: float | None 
                     if not keep.any():
                         keep[0] = True
                     pid = uf.add()
+                    if kind == "island" and len(yy) * px2 < slicer.ISLAND:
+                        tips[pid] = gr, gc
                     pieces.append({"i": i, "z": (grid.z(i), grid.z(i + 1)), "area": len(yy) * px2, "kind": kind,
                                    "span": span, "need": need, "mm3": vol, "lean": lean,
                                    "x": float(grid.x(gc).mean()), "y": float(grid.y(gr).mean()),
@@ -304,6 +326,7 @@ def analyze(mesh, layer: float = LAYER, material: str = "PLA", px: float | None 
             hang[win] = nxt
         else:
             hang[:] = 0
+            tips.clear()
         top[mask] = zt
         prev = mask
     rep = _report(mesh, grid, pieces, uf, first, mass, material)
@@ -312,6 +335,7 @@ def analyze(mesh, layer: float = LAYER, material: str = "PLA", px: float | None 
         rep["_columns"] = [(root, i, r, c, base) for pid, i, r, c, base in cols
                            if (root := uf.root(pid)) in retained]
         rep["_grid"] = grid
+        rep["_spans"] = spans
     return rep
 
 
@@ -325,7 +349,7 @@ def _regions(pieces: list[dict], uf: _Union) -> list[dict]:
         kinds = sorted({p["kind"] for p in ps}, key=["island", "long bridge", "ledge", "bridge"].index)
         need = ps[0]["need"]
         small = slicer.ISLAND if "island" in kinds else slicer.LEDGE_AREA
-        if need and area < small:
+        if need and area < small and not any(p.get("grew") for p in ps):
             continue
         spans = [p["span"] for p in ps if p["span"] is not None]
         out.append({"root": root, "need": need, "z": [round(min(p["z"][0] for p in ps), 2), round(max(p["z"][1] for p in ps), 2)],
@@ -554,7 +578,7 @@ def cmd(args, job, out):
     mesh = load(f)
     bed = config.bed(job.root)
     size = [round(float(v), 1) for v in mesh.extents]
-    if any(size[k] > bed[k] + 1e-6 for k in range(3)):  # as stone slice: nothing else matters until it fits
+    if any(mesh.extents[k] > bed[k] + 1e-6 for k in range(3)):  # as stone slice: nothing else matters until it fits
         out.fix(f"{f.name} is {size[0]:g} x {size[1]:g} x {size[2]:g} mm and does not fit the "
                 f"{bed[0]:g} x {bed[1]:g} x {bed[2]:g} mm bed; if it is in the wrong units (inches, "
                 "microns), export it again in mm")

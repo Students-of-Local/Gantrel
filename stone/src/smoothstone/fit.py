@@ -224,7 +224,8 @@ def find_features(mesh, axes=("z", "x", "y")) -> list[Feature]:
             mask = (zmin < z) & (zmax > z)
             if not mask.any():
                 continue
-            seg, keys = slicer._segments(tris[mask], z, faces[mask], big)
+            slab = tris[mask]
+            seg, keys = slicer._segments(slab, z, faces[mask], big)
             if not len(seg):
                 continue
             lab = _components(keys)
@@ -254,8 +255,13 @@ def find_features(mesh, axes=("z", "x", "y")) -> list[Feature]:
                     continue
                 if kind == "peg" and 2 * r >= 0.8 * span:
                     continue  # the part's own round outline
+                # A round midpoint can be a cone. The cross product gives each
+                # facet's exact slope over the slab, including between samples.
+                a, b, c = slab[idx].transpose(1, 0, 2)
+                normal = np.cross(b - a, c - a)
+                tapered = np.any(abs(normal[:, 2]) > 1e-6 * np.hypot(normal[:, 0], normal[:, 1]))
                 for ln in lines:
-                    if (ln["hi"] == za and ln["kind"] == kind and ln["shape"] == shape
+                    if (not tapered and not ln["tapered"] and ln["hi"] == za and ln["kind"] == kind and ln["shape"] == shape
                             and ln["n"] == n and abs(ln["d"] - 2 * r) <= SAME_D
                             and math.hypot(ln["cx"] - cx, ln["cy"] - cy) <= SAME_AXIS):
                         ln["hi"] = zb
@@ -263,9 +269,9 @@ def find_features(mesh, axes=("z", "x", "y")) -> list[Feature]:
                         break
                 else:
                     lines.append({"kind": kind, "cx": cx, "cy": cy, "d": 2 * r, "n": n, "lo": za, "hi": zb, "w": zb - za,
-                                  "shape": shape})
+                                  "shape": shape, "tapered": tapered})
         for ln in lines:
-            if ln["w"] < MIN_DEPTH:
+            if ln["tapered"] or ln["w"] < MIN_DEPTH:  # keep tapers only as evidence of a bed flare
                 continue
             f = Feature(ln["kind"], axis, (round(ln["cx"], 3), round(ln["cy"], 3)), ln["d"], ln["n"], ln["lo"], ln["hi"],
                         shape=ln["shape"])
@@ -704,7 +710,7 @@ def cmd_check(items: list[str], job, Out):
     head, lines, info = report(job, path)
     out.add(*head)
     if not lines:
-        out.add("No round holes, pegs or fit settings found: nothing here has to fit another part.")
+        out.add("No cylindrical fits or fit settings found. Check tapered and irregular features separately.")
     limit = 12 if path is None else len(lines)
     for i, ln in enumerate(lines[:limit], 1):
         out.add(f"{i} {ln.text}")
@@ -854,6 +860,15 @@ def parse_calibration(items: list[str], steps: int, step: float) -> dict:
             got[key] = float(m[1])
             text = text[:m.start()] + " " + text[m.end():]
 
+    # The caliper readings are gone. A remaining number must be one
+    # unambiguous success, not a failed attempt or a choice of labels.
+    readings = re.findall(number, text)
+    if len(readings) + ("slide" in got) > 1:
+        return {}
+    if (readings or "slide" in got) and re.search(
+            r"n['’]t\b|\b(?:doesnt|didnt|wont|cant|isnt|wouldnt|couldnt|not|never|no|none|cannot|"
+            r"tight|stuck|jammed|fails?|failed|unsure|maybe)\b", text):
+        return {}
     labels = re.findall(r"\blabel\s*([\d.]+)", text)
     if labels:
         label = labels[0]

@@ -251,8 +251,15 @@ def generate(mesh, prof: dict, layer: float = 0.2, sup: dict | None = None, plac
         solid = core & (bottom | top)
         sparse = core & ~solid
         deg = 45.0 if i % 2 == 0 else 135.0
-        for region, feat in ((gap, "solid infill"), (solid, None)):
-            for s in _scan(region, deg, spacing(ws, layer) / px):
+        fills = []
+        for angle, rows_, cols_ in (sup or {}).get("_spans", {}).get(i, []):
+            bridge = np.zeros_like(M)
+            bridge[rows_, cols_] = True
+            bridge = ndimage.binary_dilation(bridge, iterations=math.ceil(ws / px)) & (solid | sparse)
+            solid[bridge] = sparse[bridge] = False
+            fills.append((bridge, None, angle))
+        for region, feat, angle in [*fills, (gap, "solid infill", deg), (solid, None, deg)]:
+            for s in _scan(region, angle, spacing(ws, layer) / px):
                 mid = np.rint(s.mean(0)).astype(int)[::-1]
                 if feat is None:
                     at = tuple(np.clip(mid, 0, np.array(M.shape) - 1))

@@ -58,12 +58,17 @@ def test_nonjob_collision(tmp_path, monkeypatch):
     assert "empty" in out.lines[0] and notes.read_text() == "notes"
 
 
-def test_decimal_commas(tmp_path, monkeypatch):
+@pytest.mark.parametrize("answer", [
+    "slide=0,2 square=20,12 hole=9,78", "2 doesn't slide, 3 slides",
+    "label 2 doesn't slide, 3 does", "label 2 doesn’t slide", "2 did not slide",
+    "label 2 or 3", "label 2 is too tight", "2 slides but 3 also slides",
+])
+def test_ambiguous_calibration(tmp_path, monkeypatch, answer):
     monkeypatch.setattr(fit.config, "user_config_dir", lambda: tmp_path)
     monkeypatch.setattr(fit, "_continue", lambda j: "new")
     config = tmp_path / "stone.toml"
     config.write_text("[fit]\nslide = 0.3\n")
-    fit.cmd_calibrate(["slide=0,2 square=20,12 hole=9,78"], Job(tmp_path), Output)
+    fit.cmd_calibrate([answer], Job(tmp_path), Output)
     assert config.read_text() == "[fit]\nslide = 0.3\n"
 
 
@@ -88,6 +93,8 @@ def test_report_length(tmp_path, monkeypatch, count, explicit, existing):
 
 
 @pytest.mark.parametrize("cut,depths", [
+    ("cylinder(d1=8,d2=4,h=20,$fn=32);", []),
+    ("translate([0,0,10]) cylinder(d1=4,d2=8,h=10,$fn=32);", []),
     ("bore(-1,5); bore(16,5);", [4, 4]),
     ("bore(-1,22);", [20]),
     ("bore(-1,22); bore(16,5,8);", [4, 16]),

@@ -40,13 +40,17 @@ def test_heat_reuses_only_same_mesh(part, monkeypatch):
     grid = fea.Grid(np.ones((4, 8, 40), bool), 1., np.array([-2., -4., -20.]))
     monkeypatch.setattr(fea, "voxelize", lambda *a: grid)
     monkeypatch.setattr(strength, "advise", lambda *a: [])
-    strength.report(Job(part.parent), [str(part), "load=2", "material=PETG", "voxels=5000"], Mock())
+    job = Job(part.parent / "job")
+    job.create("plate")
+    job.build_dir.mkdir()
+    part = part.rename(job.build_dir / "part.stl")
+    strength.report(job, [str(part), "load=2", "material=PETG", "voxels=5000"], Mock())
     prev = read_json(part.parent / "strength.json")
     assert prev["sha256"] == hashlib.sha256(part.read_bytes()).hexdigest()
     solve = Mock(return_value=(Mock(problem="no support"), None))
     monkeypatch.setattr(strength, "solve", solve)
     for expected in ("PETG", "PLA"):
-        heat.report(Job(part.parent), [str(part), "where=30C"], Mock())
+        heat.report(job, [str(part), "where=30C"], Mock(), plan_material="PLA")
         assert read_json(part.parent / "heat.json")["material"] == expected
         trimesh.creation.box((6, 10, 20)).export(part)
     assert solve.call_count == 1
@@ -72,6 +76,8 @@ def test_sealed_void_is_not_a_mount():
 def column(monkeypatch, at, extra=False):
     cells = np.zeros((20, 10, 40), bool)
     cells[:4, :4, :] = True
+    if extra == "base":
+        cells[:, :, 0] = True
     if extra:
         cells[10:, :, :] = True
     grid = fea.Grid(cells, 1., np.zeros(3))
@@ -92,3 +98,13 @@ def test_unloaded_column_cannot_resist_buckling(monkeypatch):
     alone, together = [strength.buckling(*column(monkeypatch, "2,2,40", extra)) for extra in (False, True)]
     assert alone == pytest.approx(np.pi**2 * strength.material("PLA").e_z * (4**4 / 12) / (4 * 40**2 * 10))
     assert together == pytest.approx(alone)
+    # A single stiff bottom layer changes the root, not the 39 free layers.
+    assert strength.buckling(*column(monkeypatch, "2,2,40", "base")) == pytest.approx(alone, rel=.06)
+
+
+@pytest.mark.parametrize("voxels", [5000, 100000])
+def test_sheet_rejected_before_allocation(monkeypatch, voxels):
+    monkeypatch.setattr(fea, "voxelize", lambda *a: pytest.fail("oversized grid reached voxelization"))
+    mesh = trimesh.creation.box((200, 200, .1))
+    st, result = strength.solve(mesh, strength.Case(load=1), strength.material("PLA"), voxels)
+    assert result is None and "resolution" in st.problem

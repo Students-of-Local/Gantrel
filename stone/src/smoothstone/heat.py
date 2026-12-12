@@ -238,7 +238,7 @@ def report(job, items: list[str], out, plan_material: str = "") -> None:
     mesh, digest = strength.load_stl(f)
     prev = read_json(bd / "strength.json") or {}
     prev = prev.get("inputs", {}) if prev.get("file") == str(f) and prev.get("sha256") == digest else {}
-    name = mat or pick or (prev.get("material") if not extra else "") or "PLA"
+    name = mat or (prev.get("material") if not extra else "") or pick or "PLA"
     p = reftool.props(name)
     hdt, tg = (float(p[k]["value"]) if k in p else None for k in ("hdt_045", "tg"))
     soft, test = (hdt, "HDT at 0.45 MPa") if hdt is not None else (float(p["vicat"]["value"]), "Vicat")
@@ -284,7 +284,9 @@ def report(job, items: list[str], out, plan_material: str = "") -> None:
             flag = "close" if flag == "fine" else flag
             why = why or f"the load could not be checked ({problem})"
             cure = None
-            if st is not None:
+            if isinstance(st, strength.ResolutionLimit):
+                redo = st.problem
+            elif st is not None:
                 redo = (f"what holds the part still ({strength.HELP['fixed']}), and where does the load go? "
                         f"Then: {again('at', 'fixed', words=given)}")
             lines.append(f"Load not checked: {problem}.")
