@@ -23,5 +23,4 @@ For other tiers, follow the card and each complete NEXT command in the foregroun
 Stop at questions. Never run a command with an unfilled placeholder.
 After a successful build and its checks, run `gantrel-studio --job ./stone-job --detach` once
 from the same absolute directory if available. Return its Open Gantrel Studio link as printed.
-If stone is missing, point to https://github.com/Students-of-Local/Gantrel#local-studio-plugin
-(Smoothstone commit `@SHA@`). Never install it yourself.
+If stone is missing, point to https://github.com/Students-of-Local/Gantrel#local-studio-plugin. Never install it yourself.
