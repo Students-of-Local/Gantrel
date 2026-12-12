@@ -29,6 +29,10 @@ def test_subdivided_base(tmp_path, openscad, hole):
         region=hole ? [outer,square([2,2],center=true)] : [outer];
         v=linear_sweep(region,height=3,maxseg=2);
         assert(approx(vnf_volume(v),hole?60:72));
+        for(z=[0,3]) {
+            rim=unique([for(pt=v[0]) if(approx(pt.z,z)) pt]);
+            assert(len(rim)==(hole?14:10));
+        }
         assert(vnf_boundary(v)==[]);
     """)
     assert result.returncode == 0, result.stderr
@@ -51,3 +55,13 @@ def test_subdivided_cut(tmp_path, openscad):
     mesh = trimesh.load(out)
     assert mesh.is_volume and mesh.volume == pytest.approx(69)
     assert mesh.euler_number == 0
+
+
+@pytest.mark.parametrize("counts", [[5,5,4,4], [4,4,5,5]])
+def test_closed_transition_across_seam(tmp_path, openscad, counts):
+    result, _ = render(tmp_path, openscad, f"counts={counts};" + """
+        profiles=[for(i=[0:3]) zrot(i*90,right(10,xrot(90,path3d(circle(r=1,$fn=counts[i])))))];
+        v=skin(profiles,slices=0,closed=true,method=["distance","distance","distance","direct"]);
+        echo(vnf_volume(v));
+    """)
+    assert result.returncode != 0 and "Profile length mismatch at method transition" in result.stderr
