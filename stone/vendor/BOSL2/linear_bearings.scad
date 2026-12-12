@@ -44,15 +44,19 @@ module linear_bearing_housing(d=15, l=24, tab=8, gap=5, wall=3, tabwall=5, screw
 {
     od = d+2*wall;
     ogap = gap+2*tabwall;
-    tabh = tab/2+od/2*sqrt(2)-ogap/2-1;
-    h = od+tab/2;
+    // At either side of the gap the 45 degree roof falls by gap/2.
+    roof = max(od/2, od/2*sqrt(2)-gap/2);
+    tabh = roof + tab/2;
+    top = roof + tab;
+    h = od/2 + top;
+    offset = h/2 - od/2;
     anchors = [
-        named_anchor("axis", [0,0,-tab/2/2]),
-        named_anchor("screw", [0,2-ogap/2,tabh-tab/2/2],FWD),
-        named_anchor("nut", [0,ogap/2-2,tabh-tab/2/2],FWD)
+        named_anchor("axis", [0,0,-offset]),
+        named_anchor("screw", [0,2-ogap/2,tabh-offset],FWD),
+        named_anchor("nut", [0,ogap/2-2,tabh-offset],FWD)
     ];
-    attachable(anchor,spin,orient, size=[l, od, h], anchors=anchors) {
-        down(tab/2/2)
+    attachable(anchor,spin,orient, size=[l, max(od,ogap), h], anchors=anchors) {
+        down(offset)
         difference() {
             union() {
                 // Housing
@@ -62,14 +66,14 @@ module linear_bearing_housing(d=15, l=24, tab=8, gap=5, wall=3, tabwall=5, screw
                 cube([l,od,od/2], anchor=TOP);
 
                 // Tabs
-                cube([l,ogap,od/2+tab/2], anchor=BOTTOM);
+                cube([l,ogap,top], anchor=BOTTOM);
             }
 
             // Clear bearing space
             zrot(90) teardrop(r=d/2,h=l+0.05);
 
             // Clear gap
-            cube([l+0.05,gap,od], anchor=BOTTOM);
+            cube([l+0.05,gap,top+0.05], anchor=BOTTOM);
 
             up(tabh) {
                 screwsize = is_string(screwsize)? screwsize : str("M",screwsize);
@@ -80,7 +84,7 @@ module linear_bearing_housing(d=15, l=24, tab=8, gap=5, wall=3, tabwall=5, screw
 
                 // Nut holder
                 back(ogap/2-2+0.01)
-                    nut_trap_inline(tabwall, screwsize, orient=BACK);
+                    nut_trap_inline(tabwall, screwsize, anchor=BOTTOM, orient=BACK);
             }
         }
         children();
@@ -114,7 +118,7 @@ module linear_bearing(l, od=15, id=8, length, anchor=CTR, spin=0, orient=UP) {
             tube(id=id, od=od, l=l-1);
             tube(id=od-1, od=od, l=l);
             tube(id=id, od=id+1, l=l);
-            tube(id=id+2, od=od-2, l=l);
+            if (od-id > 4) tube(id=id+2, od=od-2, l=l);
         }
         children();
     }
