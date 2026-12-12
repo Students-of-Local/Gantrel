@@ -87,3 +87,29 @@ class Times(unittest.TestCase):
                 self.assertEqual(self.cli("verify", scene)["position_checks"], 1)
             else:
                 self.assertIn("cart at 2.5 missed by", self.cli("verify", scene, fail=True))
+
+    def test_explicit_holds(self):
+        times = [-1, {"hold": 0}, {"hold": .5}, 1, {"hold": 3}]
+        reply = {"1": dict(x=5, y=2, z=3), "-1": dict(x=1, y=2, z=3)}
+        self.assertEqual(self.cli("schema", times), self.cli("schema", [-1, 1]))
+        move = self.cli("convert", times, reply)
+        self.assertEqual(move, [[-1,1,2,3], [0,1,2,3], [.5,1,2,3], [1,5,2,3], [3,5,2,3]])
+        scene = dict(camera=[8,5,9], target=[0,0,0], width=20,
+                     objects={"cart": dict(box=[2,1,1], color="cc8833", move=move)},
+                     checks=[[[1,3], "cart", [5,2,3], 0]])
+        self.assertEqual(self.cli("verify", scene)["position_checks"], 1)
+        reply["1"]["x"] = 4
+        scene["objects"]["cart"]["move"] = self.cli("convert", times, reply)
+        self.assertIn("missed by", self.cli("verify", scene, fail=True))
+        self.cli("convert", times, {**reply, "3": reply["1"]}, fail=True)
+        self.cli("convert", times, {"-1": reply["-1"]}, fail=True)
+
+    def test_hold_validation(self):
+        for times in [[{"hold": 1}], [0, {"hold": 2}, 1], [0, {"hold": 1}, 1],
+                      [0, {"hold": 0}], [0, {"hold": 1, "x": 2}], [0, {"wait": 1}],
+                      [0, {"hold": True}], [0, {"hold": 1000001}], [0, {"hold": [2]}]]:
+            with self.subTest(times=times):
+                self.cli("schema", times, fail=True)
+        limit = [0, *({"hold": i} for i in range(1, 128))]
+        self.assertEqual(len(self.cli("convert", limit, {"0": dict(x=1, y=2, z=3)})), 128)
+        self.cli("schema", [*limit, {"hold": 128}], fail=True)
