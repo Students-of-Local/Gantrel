@@ -84,6 +84,7 @@ class Toolpath:
     infill: float | None = None  # %
     material: str = ""
     fil_mm: float = 1.75  # the filament's diameter
+    trailing_dwell: float = 0.0  # seconds after the last motion
 
     @property
     def n(self) -> int:
@@ -98,7 +99,7 @@ class Toolpath:
         return self.extruding() & ~np.isin(self.feature, not_it)
 
     def total_s(self) -> float:
-        return float(self.t1[-1]) if self.t1 is not None and self.n else 0.0
+        return self.trailing_dwell + (float(self.t1[-1]) if self.t1 is not None and self.n else 0.0)
 
 
 _TIME = (re.compile(r";\s*estimated printing time \(normal mode\)\s*=\s*(.+)"),
@@ -126,6 +127,28 @@ def slicer_estimate(text: str) -> float | None:
             if got is not None:
                 return got
     return None
+
+
+def _arc_offset(dx, dy, words, scale, cw):
+    """XY center relative to the start. Negative R selects the longer sweep."""
+    if "K" in words or ("R" in words) == ("I" in words or "J" in words):
+        raise ValueError("XY arc needs either R or I/J")
+    if "R" not in words:
+        i, j = words.get("I", 0) * scale, words.get("J", 0) * scale
+        radius = math.hypot(i, j)
+        # Slicers round coordinates and center offsets independently to 0.001 mm.
+        if not radius or abs(math.hypot(dx - i, dy - j) - radius) > .005:
+            raise ValueError("inconsistent arc center and endpoint")
+        return i, j
+    r = words["R"] * scale
+    chord = math.hypot(dx, dy)
+    if not chord or not r or chord > 2 * abs(r) + 1e-9:
+        raise ValueError("arc radius cannot connect these endpoints")
+    # Choose the center on the perpendicular bisector of the chord.
+    factor = math.sqrt(max(0, r * r - (chord / 2) ** 2)) / chord
+    if cw != (r < 0):
+        factor = -factor
+    return dx / 2 - dy * factor, dy / 2 + dx * factor
 
 
 def _arc(x0, y0, x1, y1, i, j, cw: bool, turns: int = 0):
@@ -173,6 +196,7 @@ def parse(source, limits: Limits | None = None) -> Toolpath:
     lim = deepcopy(limits) if limits else Limits()
     pos = [0.0, 0.0, 0.0, 0.0]
     absolute, e_abs = True, True
+    plane = "G17"
     scale = 1.0
     feed = 25.0
     layer, feature, width, height = -1, FEATURES.index("other"), 0.0, 0.0
@@ -291,15 +315,21 @@ def parse(source, limits: Limits | None = None) -> Toolpath:
             if layer >= 0 and pending_z and target[3] > pos[3] and math.isnan(layer_z[layer]):
                 layer_z[layer] = target[2]  # Cura names no height: the first extrusion's z is the layer's
                 pending_z = False
-            arc = cmd in ("G2", "G3", "G02", "G03") and ("I" in words or "J" in words)
+            arc = cmd in ("G2", "G3", "G02", "G03")
             if target == pos and not arc:
                 continue
             if arc:
-                move(target, feed, cw=cmd in ("G2", "G02"), ij=(words.get("I", 0.0) * scale, words.get("J", 0.0) * scale),
-                     turns=int(words.get("P", 1)) - 1 if "P" in words else 0)
+                turns = words.get("P", 1.0)
+                if plane != "G17" or not turns.is_integer() or turns < 1:
+                    raise ValueError("only XY arcs with positive integer turn counts are supported")
+                cw = cmd in ("G2", "G02")
+                ij = _arc_offset(target[0] - pos[0], target[1] - pos[1], words, scale, cw)
+                move(target, feed, cw=cw, ij=ij, turns=int(turns) - 1)
             else:
                 move(target, feed)
-        elif cmd == "G4":
+        elif cmd in ("G17", "G18", "G19"):
+            plane = cmd
+        elif cmd in ("G4", "G04"):
             dwell += words.get("P", 0.0) / 1000.0 + words.get("S", 0.0)
         elif cmd == "G90":
             absolute = True
@@ -364,7 +394,7 @@ def parse(source, limits: Limits | None = None) -> Toolpath:
     held = np.array(sets, float).reshape(-1, 17)[a[:, 15].astype(int)]  # each move's own limits
     tp = Toolpath(a[:, 0:4], a[:, 4:8], a[:, 8], a[:, 9], a[:, 10].astype(int), a[:, 11].astype(int),
                   a[:, 12], a[:, 13], a[:, 14], layer_z, held[:, 0:4], held[:, 4:8], held[:, 8:12], "gcode", slicer,
-                  slicer_estimate(text), header_layers, run=held[:, 12:], fil_mm=fil_mm)
+                  slicer_estimate(text), header_layers, run=held[:, 12:], fil_mm=fil_mm, trailing_dwell=dwell)
     m = re.search(r"^;\s*(?:sparse_infill_density|fill_density)\s*=\s*([\d.]+)", text, re.M)
     tp.infill = float(m.group(1)) if m else None
     m = re.search(r"^;\s*filament_type\s*=\s*(.+)", text, re.M)

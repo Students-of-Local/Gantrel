@@ -308,7 +308,9 @@ def analyze(mesh, layer: float = LAYER, material: str = "PLA", px: float | None 
         prev = mask
     rep = _report(mesh, grid, pieces, uf, first, mass, material)
     if columns:
-        rep["_columns"] = [(uf.root(pid), i, r, c, base) for pid, i, r, c, base in cols]
+        retained = {region["root"] for region in rep["regions"]}
+        rep["_columns"] = [(root, i, r, c, base) for pid, i, r, c, base in cols
+                           if (root := uf.root(pid)) in retained]
         rep["_grid"] = grid
     return rep
 

@@ -13,7 +13,6 @@ from pathlib import Path
 
 import numpy as np
 
-from . import printers
 from . import refs as reftool
 from . import strength
 
@@ -164,7 +163,13 @@ def _pieces(loops: list[np.ndarray], h: float = 0.2) -> list[tuple[float, float]
 
 def printer_enclosed(job) -> tuple[bool | None, str]:
     """`enclosed` from the printer profile stone.toml names (stone printer), for the job or the machine."""
-    p = printers.current(job.root if job.exists() else None)
+    try:
+        from .printers import current
+    except ModuleNotFoundError as exc:
+        if exc.name != f"{__package__}.printers":
+            raise
+        return None, ""
+    p = current(job.root if job.exists() else None)
     if not p or "enclosed" not in p:
         return None, ""
     return bool(p["enclosed"]), f"printer profile {p.get('name', p.get('id', ''))}"
@@ -179,7 +184,9 @@ def report(job, items: list[str], out, plan_material: str = "") -> None:
     where, mat, enclosed, bed, rest, bad = None, "", None, None, [], []
     for it in items:
         k, _, v = it.partition("=")
-        k = k.lower()
+        k = k.strip().lower()
+        if k in strength.LOAD_KEYS:
+            it = f"load={v}"
         try:
             if k == "where":
                 where = service(v)
@@ -228,11 +235,11 @@ def report(job, items: list[str], out, plan_material: str = "") -> None:
         out.next = f"ask the person: which of these is closest to {plan_material}? Then: {again('material')}"
         return
     bd = job.build_dir if own else f.parent
+    mesh, digest = strength.load_stl(f)
     prev = read_json(bd / "strength.json") or {}
-    prev = prev.get("inputs", {}) if prev.get("file") == str(f) else {}  # the last load on this very part
+    prev = prev.get("inputs", {}) if prev.get("file") == str(f) and prev.get("sha256") == digest else {}
     name = mat or pick or (prev.get("material") if not extra else "") or "PLA"
     p = reftool.props(name)
-    mesh = trimesh.load(f, force="mesh")
     hdt, tg = (float(p[k]["value"]) if k in p else None for k in ("hdt_045", "tg"))
     soft, test = (hdt, "HDT at 0.45 MPa") if hdt is not None else (float(p["vicat"]["value"]), "Vicat")
     keep = retention(name, temp), strength_left(name, temp)
@@ -257,9 +264,14 @@ def report(job, items: list[str], out, plan_material: str = "") -> None:
     cure = plain = _cure(name, temp)  # a plastic that takes the heat
     redo = weak = ""  # a load that has to be told another way; a part too weak even cold
     if case_words:
-        case, given = strength.parse(case_words)[0], [] if extra else [w for w in case_words if not w.startswith("material=")]
+        case, _, errors = strength.parse(case_words)
+        if errors:
+            out.fix("; ".join(errors))
+            out.next = again("load")
+            return
+        given = [] if extra else [w for w in case_words if not w.startswith("material=")]
         problem = ""
-        if not mesh.is_watertight:
+        if not strength.loadable(mesh):
             problem, redo = f"{f.name} is not a closed shape", f"is there a closed STL of it? Then: {again(words=given, file='<the STL file>')}"
         elif keep[0] is None:
             problem, redo = f"no softening curve for {name}", f"which plastic instead? Then: {again('material', words=given)}"
@@ -308,6 +320,10 @@ def report(job, items: list[str], out, plan_material: str = "") -> None:
     held = "" if k is None else (f"; held tight at both ends it {'pushes' if grow >= 0 else 'pulls'} with {clamp:.1f} MPa" + (
         f", {clamp / (float(p['tensile_xy']['value']) * k):.0%} of its strength there" if k >= 0.1 else "; this soft it bends instead"))
     lines.append(f"Expansion: it {'grows' if grow >= 0 else 'shrinks'} {abs(grow):.2f} mm over its {longest:.0f} mm{held}.")
+    if case_words and case.build != 2:
+        # Map the positive build axis to +Z for both first-layer checks.
+        axis = [0, -1, 0] if case.build == 0 else [1, 0, 0]
+        mesh = mesh.copy().apply_transform(trimesh.transformations.rotation_matrix(np.pi / 2, axis))
     risk = warp(name, mesh, enclosed, bed)
     lines.append(f"Warp risk on the bed: {risk['level']} ({'; '.join(risk['why'])}). Fix: {risk['fix']}.")
     write_json(bd / "heat.json", {

@@ -18,7 +18,7 @@ import math
 
 import numpy as np
 
-from . import gcode, printers, refs, supports
+from . import gcode, refs, supports
 
 FIL_AREA = math.pi * (1.75 / 2) ** 2  # mm2, 1.75 mm filament
 # outline smoothing and simplifying, pixels (assumption: about a slicer's 0.0125 to 0.05 mm resolution
@@ -39,9 +39,15 @@ def profile(prof: dict | None = None, material: str | None = None) -> dict:
     accelerations are capped for a slower printer (assumption: same proportions). max_flow: mm3/s of the plastic the
     printer's hotend melts, None where its profile does not say."""
     prof = prof or {}
-    melts = ((printers.settings(prof, material) if material and "id" in prof else None) or {}).get("max_flow")
+    own = melts = None
+    if "id" in prof:
+        from . import printers
+
+        own = printers.process(prof)
+        if material:
+            melts = (printers.settings(prof, material) or {}).get("max_flow")
     v = lambda k: refs.get(k)["value"]  # noqa: E731
-    if own := printers.process(prof) if "id" in prof else None:
+    if own:
         ac = {**own["accels"], **{k: own["accels"]["default"] for k in ("sparse_infill", "solid_infill")}}
         return {**{k: own[k] for k in ("layer", "widths", "speeds", "shells")}, "accels": ac, "support": v("slicer.support_spacing"),
                 "jerk": v("slicer.k2_accels")["jerk_walls"], "max_flow": melts,

@@ -167,9 +167,23 @@ def slice_mesh(mesh, name: str = "", layer: float = LAYER, nozzle: float = NOZZL
                bed=None) -> Report:
     from scipy import ndimage
 
-    bed = bed or config.DEFAULT_BED
+    bed = config.DEFAULT_BED if bed is None else bed
+    if len(bed) != 3 or not all(math.isfinite(v) and v > 0 for v in (*bed, layer, nozzle)):
+        raise ValueError("expected three positive bed dimensions, a positive layer and a positive nozzle")
     lo, hi = mesh.bounds
-    size = [round(float(v), 2) for v in hi - lo]
+    extents = hi - lo
+    if not np.isfinite(extents).all():
+        raise ValueError("mesh dimensions must be finite")
+    size = [round(float(v), 2) for v in extents]
+    problems: list[Problem] = []
+    if any(v > limit + 1e-6 for v, limit in zip(extents, bed)):
+        problems.append(Problem("size", 0.0, 0.0, note=f"{extents.tolist()} mm does not fit the {list(bed)} mm bed"))
+        # a part in the wrong units can be a thousand times too big; its layers would not fit in
+        # memory, and nothing else matters until it fits the bed
+        rep = Report(name, 0, layer, nozzle, size, 0.0, 0.0, problems)
+        rep.floating = []
+        return rep
+
     tris = np.asarray(mesh.triangles, float) - [lo[0], lo[1], lo[2]]
     faces = np.asarray(mesh.faces)
     margin = 4 * PIXEL
@@ -193,15 +207,6 @@ def slice_mesh(mesh, name: str = "", layer: float = LAYER, nozzle: float = NOZZL
     order = np.argsort(layer_of, kind="stable")
     tri_of = tri_of[order]
     bounds = np.r_[0, np.cumsum(np.bincount(layer_of, minlength=n))]
-
-    problems: list[Problem] = []
-    if any(size[i] > bed[i] + 1e-6 for i in range(3)):
-        problems.append(Problem("size", 0.0, 0.0, note=f"{size} mm does not fit the {list(bed)} mm bed"))
-        # a part in the wrong units can be a thousand times too big; its layers would not fit in
-        # memory, and nothing else matters until it fits the bed
-        rep = Report(name, 0, layer, nozzle, size, 0.0, 0.0, problems)
-        rep.floating = []
-        return rep
 
     def spot(mask, rows_cols=None):
         ys, xs = np.nonzero(mask) if rows_cols is None else rows_cols

@@ -10,6 +10,8 @@ Numbers come from recipes/lib/refs/materials.json; modeling choices are marked "
 
 from __future__ import annotations
 
+import hashlib
+import io
 import math
 import re
 import shlex
@@ -113,9 +115,12 @@ def parse(items: list[str]) -> tuple[Case, Path | None, list[str]]:
         k, v = (s.strip() for s in it.split("=", 1))
         k = k.lower()
         try:
-            if k in ("load", "force", "weight"):
+            if k in LOAD_KEYS:
+                k = "load"
                 m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(n|kg|g|lb|lbs|kgf)?", v.lower())
                 n = float(m.group(1)) * {"n": 1, None: 1, "kg": G, "kgf": G, "g": G / 1000, "lb": 4.44822, "lbs": 4.44822}[m.group(2)]
+                if not math.isfinite(n) or n <= 0:
+                    raise ValueError
                 case.load = n
             elif k == "at":
                 case.at = v.lower()
@@ -171,11 +176,25 @@ def parse(items: list[str]) -> tuple[Case, Path | None, list[str]]:
     return case, file, bad
 
 
+LOAD_KEYS = ("load", "force", "weight")
 HELP = {"load": "a weight like 20N, 2kg, 500g or 5lb", "at": "tip, top, center, a face (bottom back front left right top) or x,y,z in mm",
         "dir": "down up left right front back, or an axis like -y", "fixed": "a face, holes, x,y,z, or a box x0,y0,z0,x1,y1,z1; join with +",
         "material": "one of " + " ".join(reftool.STRENGTH), "infill": "a percent, 1 to 100", "walls": "a count, 1 to 20",
         "orient": "as-printed, or the part axis that points up on the bed: x, y or z", "sag": "a deflection limit in mm",
         "voxels": "a cell count, 5000 to 400000"}
+
+
+
+def load_stl(path):
+    """Hash the exact bytes being analyzed, even if a rebuild replaces the file."""
+    import trimesh
+
+    data = path.read_bytes()
+    return trimesh.load(io.BytesIO(data), file_type="stl", force="mesh"), hashlib.sha256(data).hexdigest()
+
+
+def loadable(mesh):
+    return mesh.is_watertight and math.isfinite(mesh.volume) and mesh.volume > 0
 
 
 # geometry: where it is held and where the load goes
@@ -217,6 +236,8 @@ def hole_cells(grid: fea.Grid) -> np.ndarray:
     for a in range(3):
         solid = np.moveaxis(grid.solid, a, 0)
         cav = np.array([ndimage.binary_fill_holes(s) for s in solid]) & ~solid
+        # A screw needs a straight path from one end. Exclude sealed voids and hidden undercuts.
+        cav &= ~(np.logical_or.accumulate(solid) & np.logical_or.accumulate(solid[::-1])[::-1])
         for i in range(len(cav)):
             lab, _ = ndimage.label(cav[i])
             for k, box in enumerate(ndimage.find_objects(lab), 1):
@@ -365,7 +386,10 @@ def setup(mesh, case: Case, props: Props, voxels: int | None = None, grow: tuple
     fixed, held, empty = held_nodes(model, case.fixed)
     spot = load_spot(model, case.at, fixed) if len(fixed) else model.coords[0]
     patch = _near(model, spot, max(PATCH, 2 * grid.pitch))
-    patch = _one_side(model, patch[~np.isin(patch, fixed)], spot)
+    if np.any(np.all(model.coords[fixed] == spot, axis=1)):
+        patch = patch[:0]
+    else:
+        patch = _one_side(model, patch[~np.isin(patch, fixed)], spot)
     problem = ""
     if empty:
         problem = f"found nothing to hold at fixed={'+'.join(empty)}"
@@ -431,12 +455,18 @@ def buckling(st: Setup, props: Props, case: Case) -> float:
     from scipy import ndimage
 
     axis, sign = case.dir
-    hold = st.model.coords[st.fixed, axis]
+    labels, _ = ndimage.label(st.grid.solid)
+    components = labels[st.grid.solid]
+    loaded = np.isin(st.model.elem, st.patch).any(axis=1)
+    column = components == components[loaded][0]
+    attached = np.bincount(st.model.elem[column].ravel(), minlength=len(st.model.nodes)) > 0
+    supports = st.fixed[attached[st.fixed]]
+    hold = st.model.coords[supports, axis]
     base, end = (hold.max(), st.spot[axis]) if sign < 0 else (st.spot[axis], hold.min())
     if end - base < 2 * st.grid.pitch:
         return math.inf  # the load does not push along the part toward the hold
     full = np.zeros(st.grid.shape)
-    full[st.grid.solid] = st.model.weight
+    full[st.grid.solid] = st.model.weight * column
     h, soft, total = st.grid.pitch, 0.0, 0.0
     for i, w in enumerate(np.moveaxis(full, axis, 0)):
         x = st.grid.origin[axis] + (i + 0.5) * h
@@ -571,8 +601,6 @@ def verdict(st: Setup, res: Result, case: Case, props: Props) -> list[str]:
 
 def report(job, items: list[str], out, plan_material: str = "") -> None:
     """stone strength: fill `out` (a cli.Out) with the verdict lines and one NEXT."""
-    import trimesh
-
     from .job import write_json
     from .strengthview import picture
 
@@ -595,8 +623,8 @@ def report(job, items: list[str], out, plan_material: str = "") -> None:
     usual = pick if own and plan_material else "PLA"
     case.material = case.material or pick or "PLA"
     props = material(case.material)
-    mesh = trimesh.load(f, force="mesh")
-    if not mesh.is_watertight or mesh.volume <= 0:
+    mesh, digest = load_stl(f)
+    if not loadable(mesh):
         out.fix(f"{f.name} is not a closed shape, so it has no inside to load; repair it first")
         out.next = "stone build" if own else f"ask the person for a closed STL. Then: {case.command()}"
         return
@@ -613,7 +641,7 @@ def report(job, items: list[str], out, plan_material: str = "") -> None:
     bd.mkdir(parents=True, exist_ok=True)
     axis, sign = case.dir
     write_json(bd / "strength.json", {
-        "file": str(f),
+        "file": str(f), "sha256": digest,
         "inputs": {"load_n": round(case.load, 3), "at": case.at, "at_mm": [round(float(v), 2) for v in st.spot],
                    "dir": ("-" if sign < 0 else "+") + "xyz"[axis], "fixed": case.fixed, "material": props.name,
                    "infill_pct": case.infill, "walls": case.walls, "build_axis": "xyz"[case.build], "words": case.words},
