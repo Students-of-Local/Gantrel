@@ -25,10 +25,18 @@ def check(donor, work):
         digest.update(name.encode() + b"\0" + hashlib.sha256(data).digest())
     if digest.hexdigest() != PIN:
         raise SystemExit("missing or changed BOSL2 donor files")
+    # The first gear layer ends just before worm_gear. Complete it only
+    # in the isolated test directory, using the pinned donor suffix.
+    gears = extras.pop("gears.scad")
+    boundary = 243824
+    if not gears[boundary:].startswith(b"// Function&Module: worm_gear()"):
+        raise SystemExit("unexpected gear boundary")
     lib = work / "vendor/BOSL2"
     lib.mkdir(parents=True)
     for source in LIB.glob("*.scad"):
         shutil.copyfile(source, lib / source.name)
+    prefix = (HERE.parent / "staging/gears.scad.part").read_bytes()
+    (lib / "gears.scad").write_bytes(prefix + gears[boundary:])
     for name, data in extras.items():
         (lib / name).write_bytes(data)
     tests = work / "tests"
@@ -37,6 +45,7 @@ def check(donor, work):
     names.extend(sorted(HERE.glob("test_bosl2_partition*.py")))
     names.extend(sorted(HERE.glob("test_bosl2_threads*.py")))
     names.extend(sorted(HERE.glob("test_bosl2_bearings*.py")))
+    names.extend(sorted(HERE.glob("test_bosl2_gears*.py")))
     for path in [HERE / "test_bosl2_data.py", *names]:
         shutil.copyfile(path, tests / path.name)
     (tests / "conftest.py").write_text(
