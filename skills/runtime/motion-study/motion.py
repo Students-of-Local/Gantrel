@@ -45,7 +45,9 @@ def track(keys, t, n):
     if t <= rows[0][0]:
         return rows[0][1:]
     for a, b in zip(rows, rows[1:]):
-        if t <= b[0]:
+        if t == b[0]:
+            return b[1:]
+        if t < b[0]:
             return mix(a[1:], b[1:], (t-a[0]) / (b[0]-a[0]))
     return rows[-1][1:]
 
@@ -119,6 +121,7 @@ def publish(source, output):
 def scene_at(data, t):
     import bpy
     from mathutils import Vector
+    require(bpy.app.background, "use a fresh background process")
     states = sample(data, t)
     bpy.ops.wm.read_factory_settings(use_empty=True)
     scene = bpy.context.scene
@@ -135,6 +138,7 @@ def scene_at(data, t):
     cam.data.ortho_scale = w = data["width"]
     center = Vector(data["target"])
     cam.rotation_euler = (center-cam.location).to_track_quat("-Z", "Y").to_euler()
+    cam.data.clip_start = min(0.01, w / 1000, (center-cam.location).length / 1000)
     cam.data.clip_end = (center-cam.location).length + 5*w
     for x, y, z, energy in [(-0.6, -0.6, 1, 18), (0.4, 0.7, 0.5, 9)]:
         bpy.ops.object.light_add(type="AREA", location=center+Vector((x,y,z))*w)
@@ -149,8 +153,6 @@ def scene_at(data, t):
             node = bpy.context.object
             node.dimensions = obj["box"]
             bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
-            bevel = node.modifiers.new("Edge", "BEVEL")
-            bevel.width, bevel.segments = min(obj["box"])*0.075, 3
         elif "cylinder" in obj:
             r, h = obj["cylinder"]
             bpy.ops.mesh.primitive_cylinder_add(vertices=64, radius=r, depth=h)

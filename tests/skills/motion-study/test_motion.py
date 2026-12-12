@@ -36,9 +36,10 @@ class Motion(unittest.TestCase):
             contact[2] = point
             with self.assertRaisesRegex(ValueError, "miss"):
                 m.verify(data)
-        for tolerance in [float("inf"), -1, False]:
+        contact[2] = [1,1,1]
+        for tolerance in [float("inf"), float("nan"), -1, False]:
             contact[3] = tolerance
-            with self.assertRaises(ValueError):
+            with self.assertRaisesRegex(ValueError, "finite|tolerance"):
                 m.verify(data)
 
     def test_bad_inputs(self):
@@ -54,6 +55,8 @@ class Motion(unittest.TestCase):
             change(data)
             with self.assertRaises(ValueError):
                 m.verify(data)
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            m.parse('{"abc":0,"abc":2}')
         for raw in ['{"x": 3, "x": 4}', '[[', '{}', 'null']:
             with self.assertRaises(ValueError):
                 m.verify(m.parse(raw))
@@ -75,4 +78,35 @@ class Motion(unittest.TestCase):
 
             with concurrent.futures.ThreadPoolExecutor(2) as pool:
                 self.assertEqual(sum(pool.map(save, range(2))), 1)
+            source.unlink()
+            source.write_bytes(b"different")
+            self.assertEqual(save(None), 0)
             self.assertEqual(dest.read_bytes(), b"ok")
+
+    def test_exact_keys(self):
+        data = study()
+        data["objects"]["latch"]["move"] = [[0,1,0,0], [1,0.1,0,0], [2,0.4,0,0]]
+        data["checks"] = [[1,"latch",[0.1,0,0],0], [2,"latch",[0.4,0,0],0]]
+        self.assertEqual(m.verify(data), 2)
+        data["objects"]["stroke"]["span"] = [[0,0.01,1], [1,0.1,0.1]]
+        self.assertEqual(m.sample(data, 1)["stroke"]["points"], [])
+
+
+if __name__ == "__main__":
+    import bpy
+
+    data = study()
+    data["objects"] = {"a": {"color": "cabaca", "box": [1,1,1]},
+                       "b": {"color": "ffeecc", "box": [1,1,1], "move": [[0,1,1,0]]}}
+    data.update(camera=[0,0,0.05], target=[0,0,0], width=.04)
+    scene, parts = m.scene_at(data, 0)
+    bpy.context.view_layer.update()
+
+    def corners(node):
+        obj = node.evaluated_get(bpy.context.evaluated_depsgraph_get())
+        return {tuple(obj.matrix_world @ v.co) for v in obj.data.vertices}
+
+    shared = corners(parts["a"]) & corners(parts["b"])
+    if shared != {(.5,.5,-.5), (.5,.5,.5)} or not 0 < scene.camera.data.clip_start < .045:
+        raise ValueError("Expected edge contact and a visible near plane")
+    print("Checked common box edge and near plane")
