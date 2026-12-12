@@ -31,7 +31,7 @@ blender -b -t 2 --factory-startup --python-exit-code 1 -P DIR/motion.py -- scene
 
 ## Rules and checks
 
-Inspect before, at and after each transition. For a movie sample time as frame index divided by fps. Use consecutive unique names. Encode with the same fps. Verify the decoded frame count and duration. Keep a still for reduced motion.
+Center the scene near zero. Blender rounds coordinates to single precision. If the smallest gap is below one millionth of the largest coordinate, rebase near the contact and inspect the rendered geometry. A sampled origin cannot certify contact. Inspect before, at and after each transition. For a movie sample time as frame index divided by fps. Use consecutive unique names. Encode with the same fps. Verify the decoded frame count and duration. Keep a still for reduced motion.
 
 Give a separate reader the request and frames. Have them name the sequence without cues. Check contacts, depth, occlusion, event order, visibility at delivery size and the final state. Fix one discrepancy and compare again. Never infer success from a file or a position check. This tool has fixed orientations and no collision, force or manufacturing analysis. Use a new background process for each render. Never run in an open Blender project.
 

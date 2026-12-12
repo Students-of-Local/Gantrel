@@ -96,6 +96,15 @@ if __name__ == "__main__":
     import bpy
 
     data = study()
+    for time, y in enumerate([None, 1, 3, 1, None]):
+        _, parts = m.scene_at(data, time)
+        if tuple(parts["latch"].location) != (1, min(time, 2), 1):
+            raise ValueError("Solid did not follow its track")
+        if y is None:
+            if "stroke" in parts:
+                raise ValueError("Zero extent should be invisible")
+        elif tuple(parts["stroke"].data.splines[0].points[-1].co) != (1, y, 1, 1):
+            raise ValueError("Curve endpoint did not follow the sampled path")
     data["objects"] = {"a": {"color": "cabaca", "box": [1,1,1]},
                        "b": {"color": "ffeecc", "box": [1,1,1], "move": [[0,1,1,0]]}}
     data.update(camera=[0,0,0.05], target=[0,0,0], width=.04)
