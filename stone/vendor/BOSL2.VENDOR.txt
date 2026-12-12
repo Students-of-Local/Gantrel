@@ -13,5 +13,7 @@ Local Gantrel changes to the pinned source
 - geometry.scad carries centroid tolerances through all components and accepts exact planarity at zero tolerance. Rotation decoding uses the scalar quaternion component near identity. Reconstructing translations around a very distant rotation center loses precision.
 - Convex collision and distance use an altitude tolerance for triangles. A failure to reduce distance now stops with an error instead of recurring indefinitely.
 - paths.scad and regions.scad split at shallow crossings and deduplicate in path units. Region nesting and three-point planes use caller tolerances. Tetrahedron reduction compares the triangle altitude with the length tolerance.
+- attachments.scad transforms the anchor search origin with each extrusion section. Oblique extrusion alignment quantizes Z for both extent and intersection anchors. Restoring a parent clears pending attachment and alignment.
+- distributors.scad keeps explicit distance order, centers open copies, starts closed spacing at the first vertex and normalizes distribution axes. It pads 2D start points for Z copies. Generated copies cannot repeat the closed seam. Explicit distance lists can repeat positions.
 
 After importing the complete library and Stone test suite, run PYTHONPATH=src scripts/heavy pytest -q tests/test_bosl2_*.py from stone with OpenSCAD on PATH.
