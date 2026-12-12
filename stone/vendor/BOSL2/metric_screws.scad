@@ -323,22 +323,11 @@ function get_metric_jis_thread_pitch(size) = lookup(size, [
 // Function: get_metric_nut_size()
 // Synopsis: Returns the flat-to-flat diameter of a metric nut.
 // Description: Returns the typical metric nut flat-to-flat diameter for a given bolt `size`.
-function get_metric_nut_size(size) = lookup(size, [
-        [ 2.0,  4.0],
-        [ 2.5,  5.0],
-        [ 3.0,  5.5],
-        [ 4.0,  7.0],
-        [ 5.0,  8.0],
-        [ 6.0, 10.0],
-        [ 7.0, 11.0],
-        [ 8.0, 13.0],
-        [10.0, 17.0],
-        [12.0, 19.0],
-        [14.0, 22.0],
-        [16.0, 24.0],
-        [18.0, 27.0],
-        [20.0, 30.0]
-    ]);
+function get_metric_nut_size(size) =
+    assert(is_finite(size) && size>=1.6 && size<=64, "Metric nut size must be M1.6 through M64")
+    // The legacy hex bolt and nut tables share wrench sizes from M3 up.
+    size>=3 ? get_metric_bolt_head_size(size) :
+    lookup(size, [[1.6,3.2],[2,4],[2.5,5],[3,5.5]]);
 
 
 // Function: get_metric_nut_thickness()
@@ -528,7 +517,10 @@ module metric_bolt(
         (headtype == "oval")? ((D-size)/2 + D/2/3) :
         H
     );
-    base = l/2 - headlen/2;
+    flange_d = D+2*flange;
+    outer_d = flange>0 ? max(flange_d,headtype=="hex" ? tcirc : D) : size;
+    top = headlen + (headtype=="countersunk" && flange>0 ? H/4 : 0);
+    base = l/2 - top/2;
     sunklen = (
         (headtype == "oval")? (D-size)/2 :
         headlen-0.001
@@ -541,7 +533,7 @@ module metric_bolt(
     ];
 
     //color("silver")
-    attachable(anchor,spin,orient, d=size, l=headlen+l, anchors=anchors) {
+    attachable(anchor,spin,orient, d=outer_d, l=top+l, anchors=anchors) {
         up(base) {
             difference() {
                 union() {
@@ -588,8 +580,8 @@ module metric_bolt(
                     // Flange
                     if (flange>0) {
                         up(headtype == "countersunk" || headtype == "oval"? (D-size)/2 : 0) {
-                            cylinder(d=D+flange, h=H/8, center=false);
-                            up(H/8) cylinder(d1=D+flange, d2=D, h=H/8, center=false);
+                            cylinder(d=flange_d, h=H/8, center=false);
+                            up(H/8) cylinder(d1=flange_d, d2=D, h=H/8, center=false);
                         }
                     }
 
@@ -624,9 +616,7 @@ module metric_bolt(
 
                 // Phillips drive hole
                 if (headtype != "socket" && phillips != undef) {
-                    down(headtype != "hex"? H/6 : 0) {
-                        phillips_mask(size=phillips); //, shaft=D);
-                    }
+                    up(top+0.01) phillips_mask(size=phillips,anchor=TOP);
                 }
 
                 // Torx drive hole
@@ -686,7 +676,8 @@ module metric_nut(
 
     //color("silver")
     anchor = get_anchor(anchor,center,BOT,CENTER);
-    attachable(anchor,spin,orient, d=dcirc+flange, l=H) {
+    flange_d = D+2*flange;
+    attachable(anchor,spin,orient, d=max(dcirc,flange_d), l=H) {
         difference() {
             union() {
                 difference() {
@@ -710,8 +701,8 @@ module metric_nut(
                 }
                 if (flange>0) {
                     down(H/2) {
-                        cylinder(d=D+flange, h=H/8, center=false);
-                        up(H/8) cylinder(d1=D+flange, d2=D, h=H/8, center=false);
+                        cylinder(d=flange_d, h=H/8, center=false);
+                        up(H/8) cylinder(d1=flange_d, d2=D, h=H/8, center=false);
                     }
                 }
             }
