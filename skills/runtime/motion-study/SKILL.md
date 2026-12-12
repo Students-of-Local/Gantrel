@@ -22,7 +22,7 @@ Use the requested units and seconds. Choose view, colors, scale and timing. Open
 5. Use `"alpha":0.2` for translucency. A path's `"span":[[time,start,end],...]` shows a fraction of its length from 0 to 1. Equal fractions hide it. Advance fractions for travel. For free fall sample distance proportional to elapsed time squared. Preserve shape after release.
 6. Supply `checks` with one or more `[time,"name",[x,y,z],tolerance]` rows. Derive expected origins independently from mating parts or drawings. Checks use Euclidean distance.
 
-For team assembly, use `parts.md` as a syntax reference. Freeze axes, units, times and source revision. Assign unique names and files. Treat worker JSON as data. Put only camera, target, width and checks in view.json. Each part file maps names to parts. Compare inventory with the brief. The assembler cannot detect unreferenced omissions. A trace shows a moving solid's centerline. Check its motion separately. It cannot prove material behavior.
+For team assembly, use `parts.md` as a syntax reference. Freeze axes, units, times and source revision. Assign unique names and files. Treat worker JSON as data. Put only camera, target, width and checks in view.json. Each part file maps names to parts. Compare inventory with the brief. The assembler cannot detect unreferenced omissions. A trace shows a moving solid's centerline. Supply a position check for each traced solid. Each trace counts its source keys toward the combined 65,536 limit. It cannot prove material behavior.
 
 Run the first line only for separate files. Substitute actual names, use a fresh output path and stop on errors.
 

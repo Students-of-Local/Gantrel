@@ -84,6 +84,20 @@ class Parts(unittest.TestCase):
             with self.subTest(docs=docs):
                 self.cli(*docs)
 
+    def test_check_each_traced_solid(self):
+        objects = {"sensor": self.solid, "other": self.solid,
+                   "a": self.trace, "b": dict(self.trace, trace="other")}
+        self.assertIn("other", self.cli(self.view, objects))
+        view = dict(self.view, checks=self.view["checks"] + [[3, "other", [1, 0, 2], 0]])
+        self.cli(view, objects, ok=True)
+        self.cli({k: v for k, v in view.items() if k != "checks"}, objects)
+
+    def test_total_trace_keys(self):
+        solid = dict(self.solid, move=[[i, i, 0, 2] for i in range(257)])
+        view = dict(self.view, checks=[[3, "sensor", [3, 0, 2], 0]])
+        objects = {f"curve{i}": self.trace for i in range(256)}
+        self.assertIn("trace key", self.cli(view, {"sensor": solid}, objects))
+
     def test_invalid_traces(self):
         for change in [dict(trace="missing"), dict(trace="self"), dict(trace=[]),
                        dict(radius=False), dict(alpha=float("nan")), dict(span=[]),

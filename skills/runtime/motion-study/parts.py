@@ -14,7 +14,7 @@ def load_motion():
     return module
 
 
-def trace_path(part, objects, motion):
+def trace_keys(part, objects, motion):
     motion.require(set(part) <= {"trace", "radius", "color", "alpha"},
                    "trace takes only trace, radius, color and optional alpha")
     name = part["trace"]
@@ -22,7 +22,11 @@ def trace_path(part, objects, motion):
     source = objects[name]
     motion.require(("box" in source or "cylinder" in source) and "move" in source,
                    "trace needs a moving solid")
-    keys = source["move"]
+    motion.require(isinstance(source["move"], list), "trace needs a motion track")
+    return source["move"]
+
+
+def trace_path(part, keys, motion):
     motion.track(keys, 0, 3)
     points = [keys[0][1:]]
     distances = [0.0]
@@ -57,10 +61,18 @@ def assemble(view, files, motion):
             motion.require(name not in objects, "duplicate part name")
             motion.require(isinstance(part, dict), "expected a part object")
             objects[name] = part
-    expanded = {name: trace_path(part, objects, motion) if "trace" in part else part
-                for name, part in objects.items()}
+    tracks = {name: trace_keys(part, objects, motion)
+              for name, part in objects.items() if "trace" in part}
+    motion.require(sum(map(len, tracks.values())) <= 65536, "trace key limit exceeded (65536)")
+    expanded = dict(objects)
+    for name, keys in tracks.items():
+        expanded[name] = trace_path(objects[name], keys, motion)
     study = dict(view, objects=expanded)
     motion.verify(study)
+    checked = {row[1] for row in view["checks"]}
+    for name in tracks:
+        source = objects[name]["trace"]
+        motion.require(source in checked, f"missing position check for {source[:48]}")
     return study
 
 
