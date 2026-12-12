@@ -235,20 +235,31 @@ class Model:
             ml = pyamg.smoothed_aggregation_solver(kff, B=rbm[free], max_coarse=500)
             t2 = time.time()
             uf = ml.solve(f, tol=tol, accel="cg", maxiter=400, residuals=res)
+            iterations = len(res) - 1
         else:
             from scipy.sparse.linalg import LinearOperator, cg
 
+            kff.eliminate_zeros()
+            kff.sort_indices()
             inv = 1.0 / kff.diagonal()
             pre = LinearOperator(kff.shape, matvec=lambda r: inv * r)
             fn = float(np.linalg.norm(f)) or 1.0
-            res.append(fn)
+            # A second sparse product per iteration nearly doubles runtime.
+            # Count steps here and measure the true residual once at the end.
+            iterations = 0
+
+            def count_step(_):
+                nonlocal iterations
+                iterations += 1
+
             t2 = time.time()
             uf, _ = cg(kff, f, rtol=tol, maxiter=20 * len(free), M=pre,
-                       callback=lambda xk: res.append(float(np.linalg.norm(f - kff @ xk))))
+                       callback=count_step)
+            res = [fn, float(np.linalg.norm(f - kff @ uf))]
         t3 = time.time()
         u = np.zeros(3 * nn)
         u[free] = uf
-        info = {"dofs": int(len(free)), "iterations": len(res) - 1, "residual": float(res[-1] / max(res[0], 1e-30)),
+        info = {"dofs": int(len(free)), "iterations": iterations, "residual": float(res[-1] / max(res[0], 1e-30)),
                 "assemble_s": round(t1 - t0, 2), "setup_s": round(t2 - t1, 2), "solve_s": round(t3 - t2, 2)}
         return u.reshape(nn, 3), info
 

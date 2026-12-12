@@ -19,3 +19,21 @@ def test_uniform_strain_energy(build, h):
         energy = .5 * u.ravel() @ matrix @ u.ravel()
         modulus = 1200 if axis == build else 2400
         assert energy == pytest.approx(.5 * modulus * .01**2 * h**3)
+
+
+def test_fallback_reports_the_actual_free_node_residual(monkeypatch):
+    import sys
+
+    monkeypatch.setitem(sys.modules, "pyamg", None)
+    grid = fea.Grid(np.ones((4, 2, 2), dtype=bool), 1., np.zeros(3))
+    model = fea.Model(grid, np.ones(16), fea.stiffness(2400, 1200, .3, 2))
+    fixed = np.flatnonzero(model.nodes[:, 0] == 0)
+    force = np.zeros_like(model.coords, dtype=float)
+    force[-1, 2] = -3.
+    u, info = model.solve(fixed, force)
+    error = (model.matrix() @ u.ravel()).reshape(force.shape) - force
+    error[fixed] = 0  # reactions at the clamp
+    relative = np.linalg.norm(error) / np.linalg.norm(force)
+    assert info["iterations"] > 1
+    assert info["residual"] == pytest.approx(relative, abs=1e-12)
+    assert relative < 1e-7
