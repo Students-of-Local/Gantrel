@@ -100,3 +100,39 @@ def test_initial_mesh(tmp_path, openscad):
     """)
     subprocess.run([openscad, "--hardwarnings", "-o", out, src], timeout=40, check=True)
     assert out.read_text().strip() == "ECHO: true"
+
+
+@pytest.mark.parametrize("limit,k,width", [
+    (2704, 2704*901/(900*903), 0),
+    (2704, 2704*901/(900*903), 1e-12),
+    (4096, 3.002, 0),
+])
+def test_large_interval(tmp_path, openscad, limit, k, width):
+    lib = Path(__file__).resolve().parents[1] / "vendor/BOSL2"
+    src, out = tmp_path / "large.scad", tmp_path / "large.echo"
+    src.write_text(f"""include <{lib}/std.scad>
+        include <{lib}/gears.scad>
+        k={k};
+        a=stepped_planetary(1,{limit},mod=1,sun_ring=[k,k+{width}]);
+        assert(a[3][1]>=k && a[3][1]<=k+{width});
+        assert(a[1][1]*a[2][1][0]/(a[0][1]*a[2][1][1])==k);
+        echo(true);
+    """)
+    subprocess.run([openscad, "--hardwarnings", "-o", out, src], timeout=40, check=True)
+    assert out.read_text().strip() == "ECHO: true"
+
+
+def test_fraction_window(tmp_path, openscad):
+    from fractions import Fraction
+    lib = Path(__file__).resolve().parents[1] / "vendor/BOSL2"
+    src, out = tmp_path / "window.scad", tmp_path / "window.echo"
+    checks = []
+    for lo, hi in [(1, 1), (.5, 2), (.01, .2), (3, 31), (2.75, 2.8)]:
+        fs = sorted({Fraction(a, b) for a in range(1, 32) for b in range(1, 32)
+                     if lo <= a/b <= hi})
+        pairs = [[f.numerator, f.denominator] for f in fs]
+        checks.append(f"assert(_stepped_planetary_window({lo},{hi},31)=={pairs});")
+    src.write_text(f"include <{lib}/std.scad>\ninclude <{lib}/gears.scad>\n"
+                   + "\n".join(checks) + "\necho(true);")
+    subprocess.run([openscad, "--hardwarnings", "-o", out, src], timeout=40, check=True)
+    assert out.read_text().strip() == "ECHO: true"

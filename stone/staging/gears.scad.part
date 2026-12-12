@@ -4972,6 +4972,8 @@ module globoid_worm_gear(teeth,thickness,_named,worm_diam,
     bore=default(shaft_diam,0);
     assert(is_finite(bore) && bore>=0, str("\n", "shaft_diam must be nonnegative and finite; got ",bore));
     assert(bore<2*(P[3]-P[0]-P[9]), str("\n", "For current parameters, shaft_diam must be less than ",2*(P[3]-P[0]-P[9])," to stay below the tooth roots; got ",bore));
+    assert(bore==0 || bore<2*_wormgear_min_radius(vnf),
+           "\nshaft_diam must stay below the sampled tooth roots");
     _gear_place(_pose)
     attachable(default(anchor,CENTER),default(spin,0),default(orient,UP),geom=_geom) {
         difference() {
@@ -6176,8 +6178,12 @@ function _gww_frame(z,P,ba,goal,ns,rounding=0,width=undef,crowning=0,chamfer=0) 
 /// sampled crest polylines; the geometric tolerance is deliberately approximate.
 function _gws_frames(P,width,ba,land,ns,nz,goal,n=0,rounding=0,crowning=0,chamfer=0) =
     let(target=is_undef(goal)?land+max(1e-5*P[0],1e-7*P[4]):goal,
-        rows=[for(j=[0:nz])_gww_frame(width*(.5-j/nz),P,ba,target,ns,
-                                       rounding,width,crowning,chamfer)],
+        // Sample each bevel boundary even when it falls between regular rows.
+        zs=[for(j=[0:nz]) width*(.5-j/nz)],
+        edge=width/2-chamfer,
+        levels=chamfer==0 || any([for(z=zs) approx(z,edge)]) ? zs
+             : reverse(sort([each zs,edge,-edge])),
+        rows=[for(z=levels) _gww_frame(z,P,ba,target,ns,rounding,width,crowning,chamfer)],
         // The minimum-width specification applies to the unrounded tooth.
         nominal=[for(f=rows)[[],f[13],f[14],undef,undef,f[5]]],
         bad=_dew_badlands(nominal,land+1e-6*P[0]))
@@ -6273,7 +6279,7 @@ function _gws_build(P,width,ba,land,tol,ns,rounding=0,crowning=0,chamfer=0) =
                                  (2*acos(max(-1,1-tol/f[6]))))])),
         rows=[for(f=frames)_gws_row(f,P,ba,ns,nf,nt,nr,rounding,max(2,ceil(sqrt(max([for(g=frames)max(g[9],g[11])])/tol))))])
     [_gws_mesh(rows,P,nt,nr,len([for(f=frames)if(norm(f[1]-f[2])<1e-9*P[0])1])>0),
-     [nz,nf,nt,nr]];
+     [len(rows)-1,nf,nt,nr]];
 function _dew_wheel(P,width,backlash,min_tip,tol,search_steps,rounding=0,crowning=0,chamfer=0)=
     assert(is_finite(rounding) && rounding>=0, str("\nrounding must be nonnegative and finite; got ",rounding))
     assert(is_finite(crowning) && crowning>=0, str("\ncrowning must be nonnegative and finite; got ",crowning))
@@ -7077,8 +7083,23 @@ function _stepped_planetary_product_counts(cfg,A,B) = [
         for(p=ps,s=ss) if(_stepped_planetary_pair_ok(cfg,s,p))
             let(c=_stepped_planetary_count(cfg,s,p,V/s,U/p)) if(!is_undef(c)) c
 ];
+// Equal transverse modules require r=s+p+q. Solving rp/sq=A/B
+// for q leaves one possible integer per pair. Bound p using r<=N.
+function _stepped_planetary_equal(cfg,A,B) = [
+    let(N=cfg[1],m=cfg[10])
+    for(s=[m:1:N-2*m])
+        let(x=A*s,limit=floor(x*(N-s)/(B*N+x)))
+        for(p=[m:1:limit])
+            let(y=B*p,u=y*(s+p),v=x-y)
+            if(u%v==0)
+            let(q=u/v,c=_stepped_planetary_count(cfg,s,p,q,s+p+q))
+            if(!is_undef(c)) c
+];
+
 function _stepped_planetary_exact(cfg,A,B) =
     A<=0 || B<=0 || max(A,B)>cfg[1]*cfg[1] ? undef :
+    cfg[2]==cfg[3] && cfg[13]==cfg[14] && max(A,B)<cfg[1] ?
+        _stepped_planetary_pick_counts(cfg,_stepped_planetary_sort(_stepped_planetary_equal(cfg,A,B))) :
     cfg[1]*cfg[1]/max(A,B)>cfg[1] ?
         _stepped_planetary_pick_groups(cfg,_stepped_planetary_sort(_stepped_planetary_sp_groups(cfg,A,B))) :
         _stepped_planetary_pick_counts(cfg,_stepped_planetary_sort(_stepped_planetary_product_counts(cfg,A,B)));
@@ -7160,9 +7181,8 @@ function _stepped_planetary_near(cfg,e=undef) =
         workload=(kh-kl)*bmax*(bmax+1)/2)
     workload>1200 || (low==min(range) && high==max(range)) ? _stepped_planetary_fallback(cfg) :
     let(fs=_stepped_planetary_sort([
-        for(b=[1:bmax])
-            let(lo=max(1,_stepped_planetary_ceil(kl*b)),hi=min(Q,_stepped_planetary_floor(kh*b)))
-            if(lo<=hi) for(a=[lo:hi]) if(_stepped_planetary_gcd(a,b)==1)
+        for(f=_stepped_planetary_window(kl-1e-14*max(1,kl),kh+1e-14*max(1,kh),Q))
+            let(a=f[0],b=f[1])
                 let(error=_stepped_planetary_error(cfg,a,b))
                 if(error<=err+_stepped_planetary_error_tol(cfg)) [error,a,b]
         ]),
@@ -7238,6 +7258,21 @@ function _stepped_planetary_interval(cfg) =
                     (is_undef(cfg[12])?cap:min(cap,cfg[12])):cfg[i]])
     _stepped_planetary_interval_search(bounded,seed);
 
+// Adjacent Stern-Brocot bounds generate each reduced fraction once.
+// Skip whole runs outside the window. Round outward here and check the
+// original ratio in the caller, including when the endpoints coincide.
+function _stepped_planetary_window(lo,hi,Q,l=[0,1],r=[1,0]) =
+    let(m=l+r)
+    max(m)>Q ? [] :
+    m[0]<lo*m[1] ? r[0]<=lo*r[1] ? [] :
+        let(n=max(1,floor((lo*l[1]-l[0])/(r[0]-lo*r[1]))-1))
+        _stepped_planetary_window(lo,hi,Q,l+n*r,r) :
+    m[0]>hi*m[1] ? l[0]>=hi*l[1] ? [] :
+        let(n=max(1,floor((r[0]-hi*r[1])/(hi*l[1]-l[0]))-1))
+        _stepped_planetary_window(lo,hi,Q,l,r+n*l) :
+    concat(_stepped_planetary_window(lo,hi,Q,l,m),[m],
+           _stepped_planetary_window(lo,hi,Q,m,r));
+
 // The small-count pass only supplies an incumbent. The full bounded search
 // still considers every family that could improve it; there is no early
 // heuristic answer. The incumbent diameter is a valid cap for the full search.
@@ -7252,9 +7287,8 @@ function _stepped_planetary_interval_search(cfg,best=undef) =
     // Narrow intervals have few bounded rational values. Enumerating all of
     // them proves success or failure without visiting every count family.
     workload<=200 ? _stepped_planetary_interval_fractions(cfg,[
-        for(b=[1:bmax])
-            let(lo=max(1,_stepped_planetary_ceil(kl*b)),hi=min(Q,_stepped_planetary_floor(kh*b)))
-            if(lo<=hi) for(a=[lo:hi]) if(_stepped_planetary_gcd(a,b)==1)
+        for(f=_stepped_planetary_window(kl-1e-14*max(1,kl),kh+1e-14*max(1,kh),Q))
+            let(a=f[0],b=f[1])
                 let(r=_stepped_planetary_ratio(cfg[6],b,1,1,a))
                 if(r>=cfg[19][0] && r<=cfg[19][1]) [a,b]
     ],best=best) :
