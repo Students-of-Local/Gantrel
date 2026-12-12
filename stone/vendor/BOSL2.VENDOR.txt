@@ -15,5 +15,7 @@ Local Gantrel changes to the pinned source
 - paths.scad and regions.scad split at shallow crossings and deduplicate in path units. Region nesting and three-point planes use caller tolerances. Tetrahedron reduction compares the triangle altitude with the length tolerance.
 - attachments.scad transforms the anchor search origin with each extrusion section. Oblique extrusion alignment quantizes Z for both extent and intersection anchors. Restoring a parent clears pending attachment and alignment.
 - distributors.scad keeps explicit distance order, centers open copies, starts closed spacing at the first vertex and normalizes distribution axes. It pads 2D start points for Z copies. Generated copies cannot repeat the closed seam. Explicit distance lists can repeat positions.
+- shapes2d.scad keeps corner tangency at the specified radius, matches ring facet angles and accepts two-point boundaries below 180 degrees. Both signs of a full sweep give a complete ring. Keyholes use the documented radii and keep both slot edges tangent. Star arguments have the same limits in both forms.
+- drawing.scad preserves full turns in turtle paths and accepts triangular wedges. turtle3d.scad checks repeat counts before running commands and limits reverse to move. Its automatic arc sampling accounts for multiple turns.
 
 After importing the complete library and Stone test suite, run PYTHONPATH=src scripts/heavy pytest -q tests/test_bosl2_*.py from stone with OpenSCAD on PATH.
