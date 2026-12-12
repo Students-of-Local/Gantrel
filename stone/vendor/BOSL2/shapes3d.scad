@@ -3837,3 +3837,2079 @@ function pie_slice(
 
 
 
+// Section: Other Round Objects
+
+
+// Function&Module: sphere()
+// Synopsis: Creates an attachable spherical object.
+// SynTags: Geom, VNF, Ext
+// Topics: Shapes (3D), Attachable, VNF Generators
+// See Also: spheroid()
+// Usage: As Module (native OpenSCAD)
+//   sphere(r|d=);
+// Usage: Using BOSL2 attachments extensions
+//   sphere(r|d=, [anchor=], [spin=], [orient=]) [ATTACHMENTS];
+// Usage: As Function (BOSL2 extension)
+//   vnf = sphere(r|d=, [anchor=], [spin=], [orient=]) [ATTACHMENTS];
+// Description:
+//   Creates a sphere object.
+//   This module extends the built-in `sphere()` module by providing support for BOSL2 anchoring and attachments, and a function form. 
+//   When called as a function, returns a [VNF](vnf.scad) for a sphere.
+// Arguments:
+//   r = Radius of the sphere.
+//   ---
+//   d = Diameter of the sphere.
+//   anchor = Translate so anchor point is at origin (0,0,0).  See [anchor](attachments.scad#subsection-anchor).  Default: `CENTER`
+//   spin = Rotate this many degrees around the Z axis after anchor.  See [spin](attachments.scad#subsection-spin).  Default: `0`
+//   orient = Vector to rotate top toward, after spin.  See [orient](attachments.scad#subsection-orient).  Default: `UP`
+// Example: By Radius
+//   sphere(r=50);
+// Example: By Diameter
+//   sphere(d=100);
+// Example: Anchoring
+//   sphere(d=100, anchor=FRONT);
+// Example: Spin
+//   sphere(d=100, anchor=FRONT, spin=45);
+// Example: Orientation
+//   sphere(d=100, anchor=FRONT, spin=45, orient=FWD);
+// Example: Standard Connectors
+//   sphere(d=50) show_anchors();
+
+module sphere(r, d, anchor=CENTER, spin=0, orient=UP) {
+    r = get_radius(r=r, d=d, dflt=1);
+    dummy = assert(is_finite(r) && r>=0, "\nr must be a non-negative number.");
+    attachable(anchor,spin,orient, r=r) {
+            _sphere(r=r);
+            children();
+    }
+}
+
+function sphere(r, d, anchor=CENTER, spin=0, orient=UP) =
+    spheroid(r=r, d=d, style="orig", anchor=anchor, spin=spin, orient=orient);
+
+
+// Function&Module: spheroid()
+// Synopsis: Creates an attachable spherical object with controllable triangulation.
+// SynTags: Geom, VNF
+// Topics: Shapes (3D), Attachable, VNF Generators
+// See Also: sphere()
+// Usage: As a Module
+//   spheroid(r, [style], [circum=]) [ATTACHMENTS];
+//   spheroid(d=, [style=], [circum=]) [ATTACHMENTS];
+// Usage: As a Function
+//   vnf = spheroid(r, [style], [circum=]);
+//   vnf = spheroid(d=, [style=], [circum=]);
+// Description:
+//   Creates a spheroid object, with support for anchoring and attachments.
+//   This is a drop-in replacement for the built-in `sphere()` module.  The `r` or `d` value can
+//   be a 3-vector to produce an ellipsoid.  This differs from scaling the ellipsoid manually because
+//   it doesn't rescale children that you attach to the ellipsoid.
+//   . 
+//   When called as a function, returns a [VNF](vnf.scad) for a spheroid.
+//   The exact triangulation of this spheroid can be controlled via the `style=`
+//   argument, where the value can be one of `"orig"`, `"aligned"`, `"stagger"`,
+//   `"octa"`, or `"icosa"`.
+//   - `style="orig"` constructs a sphere the same way that the OpenSCAD `sphere()` built-in does.
+//   - `style="aligned"` constructs a sphere where, if `$fn` is a multiple of 4, it has vertices at all axis maxima and minima.  ie: its bounding box is exactly the sphere diameter in length on all three axes.  This is the default.
+//   - `style="stagger"` forms a sphere where all faces are triangular, but the top and bottom poles have thinner triangles.
+//   - `style="octa"` forms a sphere by subdividing an octahedron.  This makes more uniform faces over the entirety of the sphere, and guarantees the bounding box is the sphere diameter in size on all axes.  The effective `$fn` value is quantized to a multiple of 4.  This is used in constructing rounded corners for various other shapes.
+//   - `style="icosa"` forms a sphere by subdividing an icosahedron.  This makes even more uniform faces over the whole sphere.  The effective `$fn` value is quantized to a multiple of 5.  This sphere has a guaranteed bounding box when `$fn` is a multiple of 10.
+//   .
+//   By default the object spheroid() produces is a polyhedron whose vertices all lie on the requested sphere.  This means
+//   the approximating polyhedron is inscribed in the sphere.
+//   The `circum` argument requests a circumscribing sphere, where the true sphere is
+//   inside and tangent to all the faces of the approximating polyhedron.  To produce
+//   a circumscribing polyhedron, we use the dual polyhedron of the basic form.  The dual of a polyhedron is
+//   a new polyhedron whose vertices are obtained from the faces of the parent polyhedron.
+//   The "orig" and "align" forms are duals of each other.  If you request a circumscribing polyhedron in
+//   these styles then the polyhedron looks the same as the default inscribing form.  But for the other
+//   styles, the duals are completely different from their parents, and from each other.  Generation of the circumscribed versions (duals)
+//   for "octa" and "icosa" is fast if you use the module form but can be slow (several minutes) if you use the functional
+//   form and choose a large $fn value.
+//   .
+//   With style="align", the circumscribed sphere has its maximum radius on the X and Y axes
+//   but is undersized on the Z axis.  With style="octa" the circumscribed sphere has faces at each axis, so
+//   the radius on the axes is equal to the specified radius, which is the *minimum* radius of the circumscribed sphere.
+//   The same thing is true for style="icosa" when $fn is a multiple of 10. This enables you to create spherical
+//   holes with guaranteed on-axis dimensions.
+//   .
+//   The "octa" style has the property that it blends neatly with a cylinder of the same $fn along any of the coordinate axes.
+//   This is true for both the regular and circumscribed "octa" spheroid.  
+// Arguments:
+//   r = Radius of the spheroid or 3-vector giving the 3 semiaxes.
+//   style = The style of the spheroid's construction. One of "orig", "aligned", "stagger", "octa", or "icosa".  Default: "aligned"
+//   ---
+//   d = Diameter of the spheroid or 3-vector giving three axes lengths.
+//   circum = If true, the approximate sphere circumscribes the true sphere of the requested size.  Otherwise inscribes.  Note that for some styles, the circumscribed sphere looks different than the inscribed sphere.  Default: false (inscribes)
+//   anchor = Translate so anchor point is at origin (0,0,0).  See [anchor](attachments.scad#subsection-anchor).  Default: `CENTER`
+//   spin = Rotate this many degrees around the Z axis after anchor.  See [spin](attachments.scad#subsection-spin).  Default: `0`
+//   orient = Vector to rotate top toward, after spin.  See [orient](attachments.scad#subsection-orient).  Default: `UP`
+// Example: By Radius
+//   spheroid(r=50);
+// Example: By Diameter
+//   spheroid(d=100);
+// Example: style="orig"
+//   spheroid(d=100, style="orig", $fn=10);
+// Example: style="aligned"
+//   spheroid(d=100, style="aligned", $fn=10);
+// Example: style="stagger"
+//   spheroid(d=100, style="stagger", $fn=10);
+// Example: style="stagger" with circum=true
+//   spheroid(d=100, style="stagger", circum=true, $fn=10);
+// Example: style="octa", octahedral based tesselation.  In this style, $fn is quantized to a multiple of 4.
+//   spheroid(d=100, style="octa", $fn=10);
+// Example: style="octa", with circum=true, produces mostly irregular hexagonal faces
+//   spheroid(d=100, style="octa", circum=true, $fn=16);
+// Example: style="icosa", icosahedral based tesselation.  In this style, $fn is quantized to a multiple of 5.
+//   spheroid(d=100, style="icosa", $fn=10);
+// Example: style="icosa", circum=true.  This style has hexagons and 12 pentagons, similar to (but not the same as) a soccer ball.
+//   spheroid(d=100, style="icosa", circum=true, $fn=10);
+// Example: Joining "octa" style spheroid to a x-aligned cylinder
+//   $fn=16;
+//   spheroid(r=10, style="octa");
+//   xcyl(r=10, h=15, anchor=RIGHT);
+// Example: Joining "octa" style spheroid to a x-aligned cylinder with `circum=true`.  Here the sphere is green and the cylinder a tiny bit oversized to prevent z-fighting where the faces of the cylinder and sphere overlap.  
+//   $fn=16;
+//   color("lightblue")spheroid(r=10, style="octa", circum=true);
+//   xcyl(r=10.01, h=15, anchor=RIGHT, circum=true);
+// Example: Ellipsoid
+//   spheroid(r=[100,50,35]);
+// Example: Anchoring
+//   spheroid(d=100, anchor=FRONT);
+// Example: Spin
+//   spheroid(d=100, anchor=FRONT, spin=45);
+// Example: Orientation
+//   spheroid(d=100, anchor=FRONT, spin=45, orient=FWD);
+// Example: Standard Connectors
+//   spheroid(d=50) show_anchors();
+// Example: Called as Function
+//   vnf = spheroid(d=100, style="icosa");
+//   vnf_polyhedron(vnf);
+// Example: With "orig" the circumscribing sphere has the same form.  The green sphere has a very high `$fn` so it is very close to spherical, and it is a tiny bit oversized so it pokes through the low points in the circumscribed sphere with low `$fn`.  An equal sized green dot in the middle of every face demonstrates that these spheres are in fact circumscribing.
+//   color("green")spheroid(r=10.01, $fn=256);
+//   spheroid(r=10, style="orig", circum=true, $fn=16);
+// Example: With "aligned" the same is true: the circumscribing sphere is also aligned, if $fn is divisible by 4.
+//   color("green")spheroid(r=10.01, $fn=256);
+//   spheroid(r=10, style="aligned", circum=true, $fn=16);
+// Example: For the other styles, the circumscribing sphere is different, as shown here with "stagger"
+//   color("green")spheroid(r=10.01, $fn=256);
+//   spheroid(r=10, style="stagger", circum=true, $fn=16);
+// Example: The dual of "octa" that provides the circumscribing sphere has weird asymmetric hexagonal faces:
+//   color("green")spheroid(r=10.01, $fn=256);
+//   spheroid(r=10, style="octa", circum=true, $fn=16);
+// Example: The dual of "icosa" features hexagons and always 12 pentagons:
+//   color("green")spheroid(r=10.01, $fn=256);
+//   spheroid(r=10, style="icosa", circum=true, $fn=16);
+
+module spheroid(r, style="aligned", d, circum=false, dual=false, anchor=CENTER, spin=0, orient=UP)
+{
+    r = get_radius(r=r, d=d, dflt=1);
+    assert((is_finite(r) && r>=0) || (is_vector(r,3) && all_positive(r)),"\nr/d must be a nonnegative value or a positive 3-vector");
+    attachable(anchor,spin,orient, r=r) {
+        if (style=="orig" && !circum) {
+            sides = segs(min(r));
+            vsides = ceil(sides/2);
+            merids = [ for (i=[0:1:vsides-1]) 90-(i+0.5)*180/vsides ];
+            path = [
+                let(a = merids[0]) [0, sin(a)],
+                for (a=merids) [cos(a), sin(a)],
+                let(a = last(merids)) [0, sin(a)]
+            ];
+            scale(r) rotate(180) rotate_extrude(convexity=2,$fn=sides) polygon(path);
+        }
+        // Don't now how to construct faces for these efficiently, so use hull_points, which
+        // is much faster than using hull() as happens in the spheroid() function
+        else if (circum && (style=="octa" || style=="icosa")) {
+            minr = min(r);
+            scale = r/minr;
+            orig_sphere = spheroid(minr,style,circum=false);
+            dualvert = _dual_vertices(orig_sphere);
+            hull_points(scale(scale,dualvert),fast=true);
+        } else {
+            vnf = spheroid(r=r, circum=circum, style=style);
+            vnf_polyhedron(vnf, convexity=2);
+        }
+        children();
+    }
+}
+
+
+// p is a list of 3 points defining a triangle in any dimension.  N is the number of extra points
+// to add, so output triangle has N+2 points on each side.
+function _subsample_triangle(p,N) =
+    [for(i=[0:N+1]) [for (j=[0:N+1-i]) unit(lerp(p[0],p[1],i/(N+1)) + (p[2]-p[0])*j/(N+1))]];
+
+
+// Input should have only triangular faces
+function _dual_vertices(vnf) =
+  let(vert=vnf[0])
+  [for(face=vnf[1])
+      let(planes = select(vert,face))
+      //linear_solve3(planes, [for(p=planes) p*p])
+      linear_solve3(select(planes,0,2), [for(i=[0:2]) planes[i]*planes[i]]) // Handle larger faces, maybe?
+  ];
+
+
+function _vector_planes_intersection(A, B, C, D) =
+    let(
+        // Normal vectors to the planes containing each great circle
+        n1 = cross(A, B),
+        n2 = cross(C, D),
+
+        // The intersection line direction
+        line_dir = cross(n1, n2),
+        line_len = norm(line_dir),
+
+        // Normalize to get point on unit sphere
+        isect = line_dir / line_len
+    )
+    isect;
+
+
+function _make_octa_sphere(r) =
+let(
+    // Get number of triangles on each side of each octants.
+    subdivs = quantup(segs(r),4)/4,
+
+    pts = [
+        for (row = [subdivs:-1:0]) [
+            for (col = [0:1:subdivs-row])
+            let(
+                // row corresponds to x index, col to y index
+                z_idx = row,
+                y_idx = col,
+                x_idx = subdivs - row - col,
+
+                yu = 90 * y_idx / subdivs,
+                zu = 90 * z_idx / subdivs,
+
+                ycos = cos(yu),
+                ysin = sin(yu),
+                zcos = cos(zu),
+                zsin = sin(zu),
+
+                // Special cases: edges
+                pt = (x_idx == 0) ? [0, zcos, zsin] :  // Y-Z edge
+                     (y_idx == 0) ? [zcos, 0, zsin] :  // X-Z edge
+                     (z_idx == 0) ? [ycos, ysin, 0] :  // X-Y edge
+
+                     // Interior points
+                     let(
+                         yu2 = 90 - yu,
+                         xu2 = 90 * (subdivs - x_idx) / subdivs,
+
+                         ysin2 = sin(yu2),
+                         ycos2 = cos(yu2),
+                         xsin2 = sin(xu2),
+                         xcos2 = cos(xu2),
+
+                         // For the arc with constant z-ratio (in the "z-plane")
+                         // This arc goes from the X-Z edge to the Y-Z edge
+                         // At the X-Z edge (y=0), we have the point at z_idx
+                         xz_edge_pt = [zcos, 0, zsin],
+                         // At the Y-Z edge (x=0), we have the point at z_idx
+                         yz_edge_pt = [0, zcos, zsin],
+
+                         // For the arc with constant y-ratio (in the "y-plane")
+                         // This arc goes from the X-Y edge to the Y-Z edge
+                         // At the X-Y edge (z=0), we have the point at y_idx
+                         xy_edge_pt = [ycos, ysin, 0],
+                         // At the Y-Z edge (x=0), we have the point at y_idx
+                         yz_edge_pt2 = [0, ycos2, ysin2],
+
+                         // For the arc with constant x-ratio (in the "x-plane")
+                         // This arc goes from the X-Y edge to the X-Z edge
+                         // At the X-Y edge (z=0), we have the point at x_idx
+                         xy_edge_pt2 = [xcos2, xsin2, 0],
+                         // At the X-Z edge (y=0), we have the point at x_idx
+                         xz_edge_pt2 = [xcos2, 0, xsin2],
+
+                         // Find all three intersections
+                         int_z_y = _vector_planes_intersection(xz_edge_pt, yz_edge_pt, xy_edge_pt, yz_edge_pt2),
+                         int_z_x = _vector_planes_intersection(xz_edge_pt, yz_edge_pt, xy_edge_pt2, xz_edge_pt2),
+                         int_y_x = _vector_planes_intersection(xy_edge_pt, yz_edge_pt2, xy_edge_pt2, xz_edge_pt2),
+
+                         // Average and normalize
+                         isect = unit(int_z_y + int_z_x + int_y_x)
+                     )
+                     isect
+            )
+            pt
+        ]
+    ] * r,
+    rows = [
+        [ pts[0][0] ],
+
+        for (row = [1:1:subdivs]) [
+            for (a = [0:90:359])
+            each zrot(a, p=select(pts[row], [0:1:row-1]))
+        ],
+
+        for (row = [subdivs-1:-1:1]) [
+            for (a = [0:90:359])
+            each zrot(a, p=zflip(p=select(pts[row], [0:1:row-1])))
+        ],
+
+        [ zflip(p=pts[0][0]) ]
+    ],
+    verts = flatten(rows),
+    offsets = cumsum([0, for (row = rows) len(row)]),
+    faces = [
+        for (i = [0:1:len(rows[1])-1])
+            let(
+                l1 = len(rows[1]),
+                o1 = offsets[1]
+            )
+            [i+o1, 0, (i+1)%l1+o1],
+
+        for (j = [1:1:subdivs-1])
+            let(
+                l1 = len(rows[j]),
+                l2 = len(rows[j+1]),
+                o1 = offsets[j],
+                o2 = offsets[j+1],
+                q1 = len(rows[j])/4,
+                q2 = len(rows[j+1])/4
+            )
+            for (n = [0:1:3])
+                each [
+                    [o2+q2*n, o1+q1*n, o2+(q2*n+1)%l2],
+                    for (i = [0:1:q1-1]) each [
+                        [o2+(i+q2*n+1)%l2, o1+(i+q1*n+1)%l1, o2+(i+q2*n+2)%l2],
+                        [o2+(i+q2*n+1)%l2, o1+(i+q1*n)%l1, o1+(i+q1*n+1)%l1]
+                    ]
+                ],
+
+        for (j = [subdivs:1:2*subdivs-2])
+            let(
+                l1 = len(rows[j]),
+                l2 = len(rows[j+1]),
+                o1 = offsets[j],
+                o2 = offsets[j+1],
+                q1 = len(rows[j])/4,
+                q2 = len(rows[j+1])/4
+            )
+            for (n = [0:1:3])
+                each [
+                    [o2+q2*n, o1+q1*n, o1+(q1*n+1)%l1],
+                    for (i = [0:1:q1-2]) each [
+                        [o2+(i+q2*n)%l2, o1+(i+q1*n+1)%l1, o2+(i+q2*n+1)%l2],
+                        [o1+(i+q1*n+2)%l1, o2+(i+q2*n+1)%l2, o1+(i+q1*n+1)%l1]
+                    ]
+                ],
+
+        for (i = [0:1:3])
+            let(
+                row = len(rows) -2,
+                l1 = len(rows[row]),
+                o1 = offsets[row],
+                o2 = offsets[row+1]
+            )
+            [o2, o1+i, o1+(i+1)%l1]
+    ]
+) [verts, faces];
+
+
+function spheroid(r, style="aligned", d, circum=false, anchor=CENTER, spin=0, orient=UP) =
+    assert(in_list(style, ["orig", "aligned", "stagger", "octa", "icosa"]))
+    let(
+        r = get_radius(r=r, d=d, dflt=1)
+    )
+    is_vector(r,3) ? let(
+                         minr = min(r),
+                         scale = r/minr
+                     )
+                     reorient(anchor,spin,orient, r=r,
+                         p=scale(scale,spheroid(minr, style=style, circum=circum, anchor="origin")))
+  : let(
+        hsides = segs(min(r)),
+        vsides = max(2,ceil(hsides/2)),
+        icosa_steps = round(max(5,hsides)/5),
+        stagger = style=="stagger"
+     )
+     circum && style=="orig" ?
+         let(
+              orig_sphere = spheroid(r,"aligned",circum=false),
+              dualvert = zrot(360/hsides/2,_dual_vertices(orig_sphere)),
+              culledvert = [
+                              [for(i=[0:2:2*hsides-1]) dualvert[i]],
+                              for(j=[1:vsides-2])
+                                 [for(i=[0:2:2*hsides-1]) dualvert[j*2*hsides+i]],
+                              [for(i=[1:2:2*hsides-1]) dualvert[i]]
+                           ],
+              vnf = vnf_vertex_array(culledvert,col_wrap=true,caps=true)
+          )
+          [reorient(anchor,spin,orient, r=r, p=vnf[0]), vnf[1]]
+     :
+     circum && (style=="octa" || style=="icosa") ?
+         let(
+              orig_sphere = spheroid(r,style,circum=false),
+              dualvert = _dual_vertices(orig_sphere),
+              faces = hull(dualvert)
+         )
+         [reorient(anchor,spin,orient, r=r, p=dualvert), faces]
+     :
+     style=="octa" ?
+         let( vnf = _make_octa_sphere(r) )
+         reorient(anchor,spin,orient, r=r, p=vnf)
+     :
+     style=="icosa" ?    // subdivide faces of an icosahedron and project them onto a sphere
+         let(
+             N = icosa_steps-1,
+             // construct an icosahedron
+             icovert=[ for(i=[-1,1], j=[-1,1]) each [[0,i,j*PHI], [i,j*PHI,0], [j*PHI,0,i]]],
+             icoface = hull(icovert),
+             // Subsample face 0 of the icosahedron
+             face0 = select(icovert,icoface[0]),
+             sampled = r * _subsample_triangle(face0,N),
+             dir0 = mean(face0),
+             point0 = face0[0]-dir0,
+             // Make a rotated copy of the subsampled triangle on each icosahedral face
+             tri_list = [sampled,
+                         for(i=[1:1:len(icoface)-1])
+                 let(face = select(icovert,icoface[i]))
+                 apply(frame_map(z=mean(face),x=face[0]-mean(face))
+                        *frame_map(z=dir0,x=point0,reverse=true),
+                       sampled)],
+             // faces for the first triangle group
+             faces = vnf_tri_array(tri_list[0],reverse=true)[1],
+             size = repeat((N+2)*(N+3)/2,3),
+             // Expand to full face list
+             fullfaces = [for(i=idx(tri_list)) each [for(f=faces) f+i*size]],
+             fullvert = flatten(flatten(tri_list))    // eliminate triangle structure
+         )
+         [reorient(anchor,spin,orient, r=r, p=fullvert), fullfaces]
+     :
+     let(
+        verts = circum && style=="stagger" ? _dual_vertices(spheroid(r,style,circum=false))
+              : circum && style=="aligned" ?
+                     let(
+                         orig_sphere = spheroid(r,"orig",circum=false),
+                         dualvert = _dual_vertices(orig_sphere),
+                         culledvert = zrot(360/hsides/2,
+                                           [dualvert[0],
+                                            for(i=[2:2:len(dualvert)-1]) dualvert[i],
+                                            dualvert[1]])
+                      )
+                      culledvert
+              : style=="orig"? [
+                                 for (i=[0:1:vsides-1])
+                                     let(phi = (i+0.5)*180/(vsides))
+                                     for (j=[0:1:hsides-1])
+                                         let(theta = j*360/hsides)
+                                         spherical_to_xyz(r, theta, phi),
+                               ]
+              : style=="aligned" || style=="stagger"?
+                         [ spherical_to_xyz(r, 0, 0),
+                           for (i=[1:1:vsides-1])
+                               let(phi = i*180/vsides)
+                               for (j=[0:1:hsides-1])
+                                   let(theta = (j+((stagger && i%2!=0)?0.5:0))*360/hsides)
+                                   spherical_to_xyz(r, theta, phi),
+                           spherical_to_xyz(r, 0, 180)
+                         ]
+              : assert(in_list(style,["orig","aligned","stagger","octa","icosa"])),
+        lv = len(verts),
+        faces = circum && style=="stagger" ?
+                     let(ptcount=2*hsides)
+                     vsides==2 ? [
+                         [for(i=[ptcount-2:-2:0]) i],
+                         for(j=[0:1:hsides-1])
+                             [2*j, (2*j+2)%ptcount, (2*j+3)%ptcount, 2*j+1],
+                         [for(i=[1:2:ptcount-1]) i]
+                     ] :
+                     [
+                       [for(i=[ptcount-2:-2:0]) i],
+                       for(j=[0:hsides-1])
+                           [j*2, (j*2+2)%ptcount,ptcount+(j*2+2)%ptcount,ptcount+(j*2+3)%ptcount,ptcount+j*2],
+                       for(i=[1:1:vsides-3])
+                           let(base=ptcount*i)
+                           for(j=[0:hsides-1])
+                               i%2==0 ? [base+2*j, base+(2*j+1)%ptcount, base+(2*j+2)%ptcount,
+                                        base+ptcount+(2*j)%ptcount, base+ptcount+(2*j+1)%ptcount, base+ptcount+(2*j-2+ptcount)%ptcount]
+                                      : [base+(1+2*j)%ptcount, base+(2*j)%ptcount, base+(2*j+3)%ptcount,
+                                         base+ptcount+(3+2*j)%ptcount, base+ptcount+(2*j+2)%ptcount,base+ptcount+(2*j+1)%ptcount],
+                       for(j=[0:hsides-1])
+                          vsides%2==0
+                            ? [(j*2+3)%ptcount, j*2+1, lv-ptcount+(2+j*2)%ptcount, lv-ptcount+(3+j*2)%ptcount, lv-ptcount+(4+j*2)%ptcount]
+                            : [(j*2+3)%ptcount, j*2+1, lv-ptcount+(1+j*2)%ptcount, lv-ptcount+(j*2)%ptcount, lv-ptcount+(3+j*2)%ptcount],
+                       [for(i=[1:2:ptcount-1]) i],
+                     ]
+              : style=="aligned" || style=="stagger" ?  // includes case of aligned with circum == true
+                     [
+                       for (i=[0:1:hsides-1])
+                           let(b2 = lv-2-hsides)
+                           each [
+                                 [i+1, 0, ((i+1)%hsides)+1],
+                                 [lv-1, b2+i+1, b2+((i+1)%hsides)+1],
+                                ],
+                       for (i=[0:1:vsides-3], j=[0:1:hsides-1])
+                           let(base = 1 + hsides*i)
+                           each (
+                                 (stagger && i%2!=0)? [
+                                     [base+j, base+hsides+j%hsides, base+hsides+(j+hsides-1)%hsides],
+                                     [base+j, base+(j+1)%hsides, base+hsides+j],
+                                 ] : [
+                                     [base+j, base+(j+1)%hsides, base+hsides+(j+1)%hsides],
+                                     [base+j, base+hsides+(j+1)%hsides, base+hsides+j],
+                                 ]
+                           )
+                     ]
+              : style=="orig"?
+                  [
+                      [for (i=[0:1:hsides-1]) hsides-i-1],
+                      [for (i=[0:1:hsides-1]) lv-hsides+i],
+                      for (i=[0:1:vsides-2], j=[0:1:hsides-1]) each [
+                          [(i+1)*hsides+j, i*hsides+j, i*hsides+(j+1)%hsides],
+                          [(i+1)*hsides+j, i*hsides+(j+1)%hsides, (i+1)*hsides+(j+1)%hsides],
+                      ]
+                  ]
+              : assert(in_list(style,["orig","aligned","stagger","octa","icosa"]))
+    ) [reorient(anchor,spin,orient, r=r, p=verts), faces];
+
+
+
+// Function&Module: torus()
+// Synopsis: Creates an attachable torus.
+// SynTags: Geom, VNF
+// Topics: Shapes (3D), Attachable, VNF Generators
+// See Also: spheroid(), cyl()
+//
+// Usage: As a Module
+//   torus(r_maj, r_min, [center], ...) [ATTACHMENTS];
+//   torus(r_maj=|d_maj=, r_min=|d_min=, [center=], ...) [ATTACHMENTS];
+//   torus(or=|od=, ir=|id=, ...) [ATTACHMENTS];
+//   torus(r_maj=|d_maj=, or=|od=, ...) [ATTACHMENTS];
+//   torus(r_maj=|d_maj=, ir=|id=, ...) [ATTACHMENTS];
+//   torus(r_min=|d_min=, or=|od=, ...) [ATTACHMENTS];
+//   torus(r_min=|d_min=, ir=|id=, ...) [ATTACHMENTS];
+// Usage: As a Function
+//   vnf = torus(r_maj, r_min, [center], ...);
+//   vnf = torus(r_maj=|d_maj=, r_min=|d_min=, [center=], ...);
+//   vnf = torus(or=|od=, ir=|id=, ...);
+//   vnf = torus(r_maj=|d_maj=, or=|od=, ...);
+//   vnf = torus(r_maj=|d_maj=, ir=|id=, ...);
+//   vnf = torus(r_min=|d_min=, or=|od=, ...);
+//   vnf = torus(r_min=|d_min=, ir=|id=, ...);
+//
+// Description:
+//   Creates an attachable toroidal shape.
+//
+// Figure(2D,Med):
+//   module dashcirc(r,start=0,angle=359.9,dashlen=5) let(step=360*dashlen/(2*r*PI)) for(a=[start:step:start+angle]) stroke(arc(r=r,start=a,angle=step/2));
+//   r = 75; r2 = 30;
+//   down(r2+0.1) #torus(r_maj=r, r_min=r2, $fn=72);
+//   color("blue") linear_extrude(height=0.01) {
+//       dashcirc(r=r,start=15,angle=45);
+//       dashcirc(r=r-r2, start=90+15, angle=60);
+//       dashcirc(r=r+r2, start=180+45, angle=30);
+//       dashcirc(r=r+r2, start=15, angle=30);
+//   }
+//   rot(240) color("blue") linear_extrude(height=0.01) {
+//       stroke([[0,0],[r+r2,0]], endcaps="arrow2",width=2);
+//       right(r) fwd(9) rot(-240) text("or",size=10,anchor=CENTER);
+//   }
+//   rot(135) color("blue") linear_extrude(height=0.01) {
+//       stroke([[0,0],[r-r2,0]], endcaps="arrow2",width=2);
+//       right((r-r2)/2) back(8) rot(-135) text("ir",size=10,anchor=CENTER);
+//   }
+//   rot(45) color("blue") linear_extrude(height=0.01) {
+//       stroke([[0,0],[r,0]], endcaps="arrow2",width=2);
+//       right(r/2) back(8) text("r_maj",size=9,anchor=CENTER);
+//   }
+//   rot(30) color("blue") linear_extrude(height=0.01) {
+//       stroke([[r,0],[r+r2,0]], endcaps="arrow2",width=2);
+//       right(r+r2/2) fwd(8) text("r_min",size=7,anchor=CENTER);
+//   }
+//
+// Arguments:
+//   r_maj = major radius of torus ring. (use with 'r_min', or 'd_min')
+//   r_min = minor radius of torus ring. (use with 'r_maj', or 'd_maj')
+//   center = A true value sets `anchor=CENTER`, false sets `anchor=DOWN`.  Default: `anchor=CENTER`
+//   ---
+//   d_maj  = major diameter of torus ring. (use with 'r_min', or 'd_min')
+//   d_min = minor diameter of torus ring. (use with 'r_maj', or 'd_maj')
+//   or = outer radius of the torus. (use with 'ir', or 'id')
+//   ir = inside radius of the torus. (use with 'or', or 'od')
+//   od = outer diameter of the torus. (use with 'ir' or 'id')
+//   id = inside diameter of the torus. (use with 'or' or 'od')
+//   anchor = Translate so anchor point is at origin (0,0,0).  See [anchor](attachments.scad#subsection-anchor).  Default: `CENTER`
+//   orient = Vector to rotate top toward, after spin.  See [orient](attachments.scad#subsection-orient).  Default: `UP`
+//
+// Example:
+//   // These all produce the same torus.
+//   torus(r_maj=22.5, r_min=7.5);
+//   torus(d_maj=45, d_min=15);
+//   torus(or=30, ir=15);
+//   torus(od=60, id=30);
+//   torus(d_maj=45, id=30);
+//   torus(d_maj=45, od=60);
+//   torus(d_min=15, id=30);
+//   torus(d_min=15, od=60);
+//   vnf_polyhedron(torus(d_min=15, od=60), convexity=4);
+// Example: Standard Connectors
+//   torus(od=60, id=30) show_anchors();
+
+module torus(
+    r_maj, r_min, center,
+    d_maj, d_min,
+    or, od, ir, id,
+    anchor, spin=0, orient=UP
+) {
+    dummy =
+      assert(is_undef(center) || is_bool(center), "\ncenter must be boolean.")
+      assert(num_defined([anchor,center])<2,"\nCannot give both anchor and center");
+    _or = get_radius(r=or, d=od, dflt=undef);
+    _ir = get_radius(r=ir, d=id, dflt=undef);
+    _r_maj = get_radius(r=r_maj, d=d_maj, dflt=undef);
+    _r_min = get_radius(r=r_min, d=d_min, dflt=undef);
+    maj_rad = is_finite(_r_maj)? _r_maj :
+        is_finite(_ir) && is_finite(_or)? (_or + _ir)/2 :
+        is_finite(_ir) && is_finite(_r_min)? (_ir + _r_min) :
+        is_finite(_or) && is_finite(_r_min)? (_or - _r_min) :
+        assert(false, "\nBad parameters.");
+    min_rad = is_finite(_r_min)? _r_min :
+        is_finite(_ir)? (maj_rad - _ir) :
+        is_finite(_or)? (_or - maj_rad) :
+        assert(false, "\nBad parameters.");
+    anchor = get_anchor(anchor, center, BOT, CENTER);
+    attachable(anchor,spin,orient, r=(maj_rad+min_rad), l=min_rad*2) {
+        rotate_extrude(convexity=4) {
+            if (min_rad <= maj_rad) right(maj_rad) circle(r=min_rad);
+            else right_half(s=2*(maj_rad+min_rad), planar=true)
+                   right(maj_rad) circle(r=min_rad);
+        }
+        children();
+    }
+}
+
+
+function torus(
+    r_maj, r_min, center,
+    d_maj, d_min,
+    or, od, ir, id,
+    anchor, spin=0, orient=UP
+) = assert(num_defined([anchor,center])<2,"\nCannot give both anchor and center")
+    assert(is_undef(center) || is_bool(center), "\ncenter must be boolean.")
+    let(
+    _or = get_radius(r=or, d=od, dflt=undef),
+    _ir = get_radius(r=ir, d=id, dflt=undef),
+    _r_maj = get_radius(r=r_maj, d=d_maj, dflt=undef),
+    _r_min = get_radius(r=r_min, d=d_min, dflt=undef),
+    maj_rad = is_finite(_r_maj)? _r_maj :
+        is_finite(_ir) && is_finite(_or)? (_or + _ir)/2 :
+        is_finite(_ir) && is_finite(_r_min)? (_ir + _r_min) :
+        is_finite(_or) && is_finite(_r_min)? (_or - _r_min) :
+        assert(false, "\nBad parameters."),
+    min_rad = is_finite(_r_min)? _r_min :
+        is_finite(_ir)? (maj_rad - _ir) :
+        is_finite(_or)? (_or - maj_rad) :
+        assert(false, "\nBad parameters."),
+    anchor = get_anchor(anchor, center, BOT, CENTER),
+    maj_sides = segs(maj_rad+min_rad),
+    maj_step = 360 / maj_sides,
+    min_sides = segs(min_rad),
+    min_step = 360 / min_sides,
+    xyprofile = min_rad <= maj_rad? right(maj_rad, p=circle(r=min_rad)) :
+        right_half(p=right(maj_rad, p=circle(r=min_rad)))[0],
+    profile = xrot(90, p=path3d(xyprofile)),
+    vnf = vnf_vertex_array(
+        points=[for (a=[0:maj_step:360-_EPSILON]) zrot(a, p=profile)],
+        caps=false, col_wrap=true, row_wrap=true, reverse=true
+    )
+) reorient(anchor,spin,orient, r=(maj_rad+min_rad), l=min_rad*2, p=vnf);
+
+
+// Function&Module: teardrop()
+// Synopsis: Creates a teardrop shape.
+// SynTags: Geom, VNF
+// Topics: Shapes (3D), Attachable, VNF Generators, FDM Optimized
+// See Also: onion(), teardrop2d()
+// Description:
+//   Makes a teardrop extrusion along the Y axis, which is useful for 3D printable holes.
+//   Optional chamfers can be added with positive or negative distances.  A positive distance
+//   specifies the amount to inset the chamfer along the front/back faces of the shape.
+//   The chamfer extends the same y distance into the shape.  If the radii are the same
+//   then the chamfer will be a 45° chamfer, but in other cases it will not.
+//   With caps, the chamfer must not be so big that it makes the cap height illegal.
+//   Similarly the chamfer cannot be larger than `bot_corner` if it is set, and if you do
+//   set chamfer exactly equal to bottom corner, then `$fn` must be even if `realign` is false
+//   and odd otherwise.  
+// Usage: Typical
+//   teardrop(h|l=|length=|height=, r, [ang], [cap_h], [chamfer=], [bot_corner=], ...) [ATTACHMENTS];
+//   teardrop(h|l=|length=|height=, d=, [ang=], [cap_h=], [chamfer=], [bot_corner=], ...) [ATTACHMENTS];
+// Usage: Psuedo-Conical
+//   teardrop(h|l=|height=|length=, r1=, r2=, [ang=], [cap_h1=], [cap_h2=], [bot_corner1=], [bot_corner2=], ...)  [ATTACHMENTS];
+//   teardrop(h|l=|height=|length=, d1=, d2=, [ang=], [cap_h1=], [cap_h2=], [bot_corner1=], [bot_corner2=], ...)  [ATTACHMENTS];
+// Usage: As Function
+//   vnf = teardrop(h|l=|height=|length=, r|d=, [ang=], [cap_h=], ...);
+//   vnf = teardrop(h|l=|height=|length=, r1=|d1=, r2=|d2=, [ang=], [cap_h=], ...);
+//   vnf = teardrop(h|l=|height=|length=, r1=|d1=, r2=|d2=, [ang=], [cap_h1=], [cap_h2=], ...);
+//
+// Arguments:
+//   h / l / height / length = Thickness of teardrop. Default: 1
+//   r = Radius of circular part of teardrop.  Default: 1
+//   ang = Angle of hat walls from the Z axis.  Default: 45 degrees
+//   cap_h = If given, height above center where the shape will be truncated. Default: `undef` (no truncation)
+//   ---
+//   circum = produce a circumscribing teardrop shape.  Default: false
+//   bot_corner = create a bottom corner the specified distance below the given radius.  Default: 0
+//   bot_corner1 = Bottom-corner distance below the circular radius at the front end. Overrides bot_corner.
+//   bot_corner2 = Bottom-corner distance below the circular radius at the back end. Overrides bot_corner.
+//   r1 = Radius of circular portion of the front end of the teardrop shape.
+//   r2 = Radius of circular portion of the back end of the teardrop shape.
+//   d = Diameter of circular portion of the teardrop shape.
+//   d1 = Diameter of circular portion of the front end of the teardrop shape.
+//   d2 = Diameter of circular portion of the back end of the teardrop shape.
+//   cap_h1 = If given, height above center where the shape will be truncated, on the front side. Default: `undef` (no truncation)
+//   cap_h2 = If given, height above center where the shape will be truncated, on the back side. Default: `undef` (no truncation)
+//   chamfer = Specifies size of chamfer as distance along the bottom and top faces.  Default: 0
+//   chamfer1 = Specifies size of chamfer on bottom as distance along bottom face.  Default: 0
+//   chamfer2 = Specifies size of chamfer on top as distance along top face.  Default: 0
+//   realign = if true, bottom of teardrop is flat; if false, bottom of teardrop is a point.  Default: false
+//   anchor = Translate so anchor point is at origin (0,0,0).  See [anchor](attachments.scad#subsection-anchor).  Default: `CENTER`
+//   spin = Rotate this many degrees around the Z axis after anchor.  See [spin](attachments.scad#subsection-spin).  Default: `0`
+//   orient = Vector to rotate top toward, after spin.  See [orient](attachments.scad#subsection-orient).  Default: `UP`
+//
+// Named Anchors:
+//   "cap" = The center of the top of the cap, oriented with the cap face normal.
+//   "cap_fwd" = The front edge of the cap.
+//   "cap_back" = The back edge of the cap.
+//
+// Example: Typical Shape
+//   teardrop(r=30, h=10, ang=30);
+// Example: Crop Cap
+//   teardrop(r=30, h=10, ang=30, cap_h=40);
+// Example: Close Crop
+//   teardrop(r=30, h=10, ang=30, cap_h=20);
+// Example: Psuedo-Conical
+//   teardrop(r1=20, r2=30, h=40, cap_h1=25, cap_h2=35);
+// Example: Adding chamfers can be useful for a teardrop hole mask
+//   teardrop(r=10, l=50, chamfer1=2, chamfer2=-1.5);
+// Example: This teardrop has a 1 unit clearance at the top and bottom using the cap and the bottom corner:
+//   teardrop(r=10, l=50, cap_h=11, bot_corner=1);
+// Example: Getting a VNF
+//   vnf = teardrop(r1=25, r2=30, l=20, cap_h1=25, cap_h2=35);
+//   vnf_polyhedron(vnf);
+// Example: Standard Conical Connectors
+//   teardrop(d1=20, d2=30, h=20, cap_h1=11, cap_h2=16)
+//       show_anchors(custom=false);
+// Example(Spin,VPD=150,Med): Named Conical Connectors
+//   teardrop(d1=20, d2=30, h=20, cap_h1=11, cap_h2=16)
+//       show_anchors(std=false);
+// Example: Creating holes using attachment
+//   $fn=32;
+//   diff()
+//     cuboid(15)
+//     attach([FWD,RIGHT],FWD,inside=true, shiftout=.1)
+//       tag("remove")teardrop(d=4, l=10);
+// Example: You can rotate the point using the `spin` option to {{attach()}}.  Don't use the `spin` parameter to `teardrop()`.  
+//   $fn=32;
+//   diff()
+//     cuboid(15)
+//     attach(FWD,FWD,align=[TOP,BOT], inset=2,
+//            inside=true, shiftout=.1, spin=90)
+//       tag("remove")teardrop(d=4, l=10);
+
+module teardrop(h, r, ang=45, cap_h, r1, r2, d, d1, d2, cap_h1, cap_h2, l, length, height, circum=false, realign=false,
+                chamfer, chamfer1, chamfer2,anchor=CENTER, spin=0, orient=UP, bot_corner1, bot_corner2, bot_corner=0)
+{
+    length = one_defined([l, h, length, height],"l,h,length,height");
+    dummy=assert(is_finite(length) && length>0, "\nlength must be positive.");
+    r1 = get_radius(r=r, r1=r1, d=d, d1=d1);
+    r2 = get_radius(r=r, r1=r2, d=d, d1=d2);
+    cap_h1 = first_defined([cap_h1,cap_h]);
+    cap_h2 = first_defined([cap_h2,cap_h]);
+    tip_y1 = r1/cos(90-ang);
+    tip_y2 = r2/cos(90-ang);
+    _cap_h1 = min(default(cap_h1, tip_y1), tip_y1);
+    _cap_h2 = min(default(cap_h2, tip_y2), tip_y2);
+    capvec = unit([0, _cap_h1-_cap_h2, length]);
+    anchors = [
+        named_anchor("cap",      [0,0,(_cap_h1+_cap_h2)/2], capvec),
+        named_anchor("cap_fwd",  [0,-length/2,_cap_h1],         unit((capvec+FWD)/2)),
+        named_anchor("cap_back", [0,+length/2,_cap_h2],         unit((capvec+BACK)/2), 180),
+    ];
+    attachable(anchor,spin,orient, r1=r1, r2=r2, l=length, axis=BACK, anchors=anchors)
+    {
+        vnf_polyhedron(teardrop(ang=ang,cap_h=cap_h,r1=r1,r2=r2,cap_h1=cap_h1,cap_h2=cap_h2,circum=circum,realign=realign,
+                                length=length, chamfer1=chamfer1,chamfer2=chamfer2,chamfer=chamfer,bot_corner1=bot_corner1, bot_corner2=bot_corner2,bot_corner=bot_corner));
+        children();
+    }
+}
+
+
+function teardrop(h, r, ang=45, cap_h, r1, r2, d, d1, d2, cap_h1, cap_h2,  chamfer, chamfer1, chamfer2, circum=false, realign=false, bot_corner1, bot_corner2, bot_corner=0,
+                  l, length, height, anchor=CENTER, spin=0, orient=UP) =
+    let(
+        r1 = get_radius(r=r, r1=r1, d=d, d1=d1, dflt=1),
+        r2 = get_radius(r=r, r1=r2, d=d, d1=d2, dflt=1),
+        length = one_defined([l, h, length, height],"l,h,length,height"),
+        dummy0=assert(is_finite(length) && length>0, "\nlength must be positive."),
+        cap_h1 = first_defined([cap_h1, cap_h]),
+        cap_h2 = first_defined([cap_h2, cap_h]),
+        bot_corner1 = first_defined([bot_corner1, bot_corner]),
+        bot_corner2 = first_defined([bot_corner2, bot_corner]),         
+        chamfer1 = first_defined([chamfer1,chamfer,0]),
+        chamfer2 = first_defined([chamfer2,chamfer,0]),    
+        sides = segs(max(r1,r2)),
+        profile1 = teardrop2d(r=r1, ang=ang, cap_h=cap_h1, $fn=sides, circum=circum, realign=realign,_extrapt=true, bot_corner=bot_corner1),
+        profile2 = teardrop2d(r=r2, ang=ang, cap_h=cap_h2, $fn=sides, circum=circum, realign=realign,_extrapt=true, bot_corner=bot_corner2),
+        tip_y1 = r1/cos(90-ang),
+        tip_y2 = r2/cos(90-ang),
+        _cap_h1 = min(default(cap_h1, tip_y1), tip_y1),
+        _cap_h2 = min(default(cap_h2, tip_y2), tip_y2),
+        capvec = unit([0, _cap_h1-_cap_h2, length]),
+        dummy=
+          assert(abs(chamfer1)+abs(chamfer2) <= length,"\nChamfers are too big to fit in the length.")
+          assert(chamfer1<=r1 && chamfer2<=r2, "\nChamfers cannot be larger than radius.")
+          assert(bot_corner1==0 || bot_corner1>=chamfer1, "\nchamfer1 doesn't work with bottom corner: must have chamfer1 <= bot_corner1")
+          assert(bot_corner2==0 || bot_corner2>=chamfer2, "\nchamfer2 doesn't work with bottom corner: must have chamfer2 <= bot_corner2")
+          assert(bot_corner1==0 || bot_corner1>chamfer1 || sides%2==(realign?1:0), 
+                 str("\nWith chamfer1==bot_corner1 and realign=",realign," must have ",realign?"odd":"even"," number of sides, but sides=",sides))
+          assert(is_undef(cap_h1) || cap_h1-chamfer1 > r1*sin(ang)-_EPSILON, "chamfer1 is too big to work with the specified cap_h1")
+          assert(is_undef(cap_h2) || cap_h2-chamfer2 > r2*sin(ang)-_EPSILON, "chamfer2 is too big to work with the specified cap_h2"),
+        cprof1 = r1==chamfer1 ? repeat([0,0],len(profile1))
+                              : teardrop2d(r=r1-chamfer1, ang=ang, cap_h=u_add(cap_h1,-chamfer1), bot_corner=bot_corner1==0?0:bot_corner1-chamfer1,
+                                           $fn=sides, circum=circum, realign=realign,_extrapt=true),
+        cprof2 = r2==chamfer2 ? repeat([0,0],len(profile2))
+                              : teardrop2d(r=r2-chamfer2, ang=ang, cap_h=u_add(cap_h2,-chamfer2), bot_corner=bot_corner2==0?0:bot_corner2-chamfer2,
+                                           $fn=sides, circum=circum, realign=realign,_extrapt=true),
+        anchors = [
+            named_anchor("cap",      [0,0,(_cap_h1+_cap_h2)/2], capvec),
+            named_anchor("cap_fwd",  [0,-length/2,_cap_h1],         unit((capvec+FWD)/2)),
+            named_anchor("cap_back", [0,+length/2,_cap_h2],         unit((capvec+BACK)/2), 180),
+        ],
+        vnf = vnf_vertex_array(
+            points = [
+                if (chamfer1!=0) fwd(length/2, xrot(90, path3d(cprof1))),
+                fwd(length/2-abs(chamfer1), xrot(90, path3d(profile1))),
+                back(length/2-abs(chamfer2), xrot(90, path3d(profile2))),
+                if (chamfer2!=0) back(length/2, xrot(90, path3d(cprof2))),
+            ],
+            caps=true, col_wrap=true, reverse=true
+        )
+    ) reorient(anchor,spin,orient, r1=r1, r2=r2, l=length, axis=BACK, anchors=anchors, p=vnf);
+
+
+// Function&Module: onion()
+// Synopsis: Creates an attachable onion-like shape.
+// SynTags: Geom, VNF
+// Topics: Shapes (3D), Attachable, VNF Generators, FDM Optimized
+// See Also: teardrop(), teardrop2d()
+// Description:
+//   Creates a sphere with a conical hat, to make a 3D teardrop.
+//
+// Usage: As Module
+//   onion(r|d=, [ang=], [cap_h=], [circum=], [realign=], ...) [ATTACHMENTS];
+// Usage: As Function
+//   vnf = onion(r|d=, [ang=], [cap_h=], [circum=], [realign=], ...);
+//
+// Arguments:
+//   r = radius of spherical portion of the bottom. Default: 1
+//   ang = Angle of cone on top from vertical. Default: 45 degrees
+//   cap_h = If given, height above sphere center to truncate teardrop shape.  Default: `undef` (no truncation)
+//   ---
+//   circum = set to true to circumscribe the specified radius/diameter.  Default: False
+//   realign = if false then the bottom is a point.  If true then the bottom is a flat face.  Default: False
+//   d = diameter of spherical portion of bottom.
+//   anchor = Translate so anchor point is at origin (0,0,0).  See [anchor](attachments.scad#subsection-anchor).  Default: `CENTER`
+//   spin = Rotate this many degrees around the Z axis after anchor.  See [spin](attachments.scad#subsection-spin).  Default: `0`
+//   orient = Vector to rotate top toward, after spin.  See [orient](attachments.scad#subsection-orient).  Default: `UP`
+//
+// Named Anchors:
+//   "cap" = The center of the top of the cap, oriented with the cap face normal.
+//   "tip" = The position where an un-capped onion comes to a point, oriented in the direction the point is from the center.
+//
+// Example: Typical Shape
+//   onion(r=30, ang=30);
+// Example: Crop Cap
+//   onion(r=30, ang=30, cap_h=40);
+// Example: Close Crop
+//   onion(r=30, ang=30, cap_h=20);
+// Example: Onions are useful for making the tops of large cylindrical voids.
+//   difference() {
+//       cuboid([100,50,100], anchor=FWD+BOT);
+//       down(0.1)
+//           cylinder(h=50,d=50,anchor=BOT)
+//               attach(TOP)
+//                   onion(d=50, cap_h=30);
+//   }
+// Example: Standard Connectors
+//   onion(d=30, ang=30, cap_h=20) show_anchors();
+
+module onion(r, ang=45, cap_h, d, circum=false, realign=false, anchor=CENTER, spin=0, orient=UP)
+{
+    r = get_radius(r=r, d=d, dflt=1);
+    xyprofile = teardrop2d(r=r, ang=ang, cap_h=cap_h, circum=circum, realign=realign);
+    uncapped = is_undef(cap_h) ? xyprofile : teardrop2d(r=r, ang=ang, circum=circum, realign=realign);
+    tip_h = max(column(uncapped,1));
+    _cap_h = min(default(cap_h,tip_h), tip_h);
+    anchors = [
+        ["cap", [0,0,_cap_h], UP, 0],
+        ["tip", [0,0,tip_h], UP, 0]
+    ];
+    attachable(anchor,spin,orient, r=r, anchors=anchors) {
+        rotate_extrude(convexity=2) {
+            difference() {
+                polygon(xyprofile);
+                square([2*r,2*max(_cap_h,r)+1], anchor=RIGHT);
+            }
+        }
+        children();
+    }
+}
+
+
+function onion(r, ang=45, cap_h, d, anchor=CENTER, spin=0, orient=UP, circum=false, realign=false) =
+    let(
+        r = get_radius(r=r, d=d, dflt=1),
+        xyprofile = right_half(p=teardrop2d(r=r, ang=ang, cap_h=cap_h, circum=circum, realign=realign))[0],
+        profile = xrot(90, p=path3d(xyprofile)),
+        uncapped = is_undef(cap_h) ? xyprofile : teardrop2d(r=r, ang=ang, circum=circum, realign=realign),
+        tip_h = max(column(uncapped,1)),
+        _cap_h = min(default(cap_h,tip_h), tip_h),
+        anchors = [
+            ["cap", [0,0,_cap_h], UP, 0],
+            ["tip", [0,0,tip_h], UP, 0]
+        ],
+        sides = segs(r),
+        step = 360 / sides,
+        vnf = vnf_vertex_array(
+            points=[for (a = [0:step:360-_EPSILON]) zrot(a, p=profile)],
+            caps=false, col_wrap=true, row_wrap=true, reverse=true
+        )
+    ) reorient(anchor,spin,orient, r=r, anchors=anchors, p=vnf);
+
+
+// Section: Text
+
+// Module: text3d()
+// Synopsis: Creates an attachable 3d text block.
+// SynTags: Geom
+// Topics: Attachments, Text
+// See Also: path_text(), text() 
+// Usage:
+//   text3d(text, [h], [size], [font], [em=], [spacing=], [center=], [language=], [script=], [direction=], [atype=], [anchor=], [spin=], [orient=]);
+// Description:
+//   Creates a 3D text block that supports anchoring and single-parameter attachment to attachable objects.  You cannot attach children to text.
+//   .
+//   Historically fonts were specified by their "body size", the height of the metal body
+//   on which the glyphs were cast.  This means the size was an upper bound on the size
+//   of the font glyphs, not a direct measurement of their size.  In digital typesetting,
+//   the metal body is replaced by an invisible box, the em square, whose side length is
+//   defined to be the font's size.  The glyphs can be contained in that square, or they
+//   can extend beyond it, depending on the choices made by the font designer.  As a
+//   result, the meaning of font size varies between fonts: two fonts at the "same" size
+//   can differ significantly in the actual size of their characters.  Typographers
+//   customarily specify the size in the units of "points".  A point is 1/72 inch.  In
+//   OpenSCAD, you specify the size in OpenSCAD units (often treated as millimeters for 3d
+//   printing), so if you want points you need to perform a suitable unit conversion.
+//   In addition, the OpenSCAD font system has a bug: if you specify size=s you will
+//   instead get a font whose size is s/0.72.  For many fonts this means the size of
+//   capital letters is approximately equal to s, because it is common for fonts to
+//   use about 70% of their height for the ascenders in the font.  To get the customary
+//   font size, you should multiply your desired size by 0.72.
+//   .
+//   To find the fonts that you have available in your OpenSCAD installation,
+//   go to the Help menu and select "Font List".
+// Arguments:
+//   text = Text to create.
+//   h / height / thickness = Extrusion height for the text.  Default: 1
+//   size = The font is created at this size divided by 0.72.   Default: 10
+//   font = Font to use.  Default: "Liberation Sans" (standard OpenSCAD default)
+//   ---
+//   em = Set the standard font size (the em) to this value without scaling by 0.72  
+//   spacing = The relative spacing multiplier between characters.  Default: `1.0`
+//   direction = The text direction.  `"ltr"` for left to right.  `"rtl"` for right to left. `"ttb"` for top to bottom. `"btt"` for bottom to top.  Default: `"ltr"`
+//   language = The language the text is in.  Default: `"en"`
+//   script = The script the text is in.  Default: `"latin"`
+//   atype = Change vertical center between "baseline" and "ycenter".  Default: "baseline"
+//   anchor = Translate so anchor point is at origin (0,0,0).  See [anchor](attachments.scad#subsection-anchor).  Default: `LEFT`
+//   center = Center the text.  Equivalent to `atype="ycenter", anchor=CENTER`.  Default: false
+//   spin = Rotate this many degrees around the Z axis.  See [spin](attachments.scad#subsection-spin).  Default: `0`
+//   orient = Vector to rotate top toward.  See [orient](attachments.scad#subsection-orient).  Default: `UP`
+// Anchor Types:
+//   baseline = Anchor center is relative to text baseline
+//   ycenter = Anchor center is relative to the actual y direction center of the text
+// Examples:
+//   text3d("Fogmobar", h=3, size=10);
+//   text3d("Fogmobar", h=2, size=12, font=":style=bold");
+//   text3d("Fogmobar", h=2, anchor=CENTER);
+//   text3d("Fogmobar", h=2, anchor=CENTER, atype="ycenter");
+//   text3d("Fogmobar", h=2, anchor=RIGHT);
+//   text3d("Fogmobar", h=2, anchor=RIGHT+BOT, atype="ycenter");
+module text3d(text, h, size, font, spacing=1.0, direction="ltr", language="en", script="latin",
+              height, thickness, atype, center=false, em,
+              anchor, spin=0, orient=UP) {
+    no_children($children);
+    h = one_defined([h,height,thickness],"h,height,thickness",dflt=1);
+    checks = 
+        assert(is_undef(atype) || in_list(atype,["ycenter","baseline"]), "\natype must be \"ycenter\" or \"baseline\".")
+        assert(is_bool(center))
+        assert(is_undef($attach_to),"\ntext3d() does not support parent-child anchor attachment with two parameters.")
+        assert(num_defined([size,em])<2, "Cannot give both \"size\" and \"em\"");
+    size = first_defined([size, u_mul(em,0.72), 10]);
+    atype = default(atype, center?"ycenter":"baseline");
+    anchor = default(anchor, center?CENTER:LEFT);
+    geom = attach_geom(size=[size,size,h]);
+    ha = anchor.x<0? "left" 
+       : anchor.x>0? "right" 
+       : "center";
+    va = anchor.y<0? "bottom" 
+       : anchor.y>0? "top" 
+       : atype=="baseline"? "baseline"
+       : "center";
+    m = _attach_transform([0,0,anchor.z],spin,orient,geom);
+    multmatrix(m) {
+        $parent_anchor = anchor;
+        $parent_spin   = spin;
+        $parent_orient = orient;
+        $parent_geom   = geom;
+        $parent_size   = _attach_geom_size(geom);
+        $attach_to   = undef;
+        if (_is_shown()) {
+            _color($color[0],$color[1]) _show_ghost() {
+                linear_extrude(height=h, center=true)
+                    _text(
+                        text=text, size=size, font=font,
+                        halign=ha, valign=va, spacing=spacing,
+                        direction=direction, language=language,
+                        script=script
+                    );
+            }
+        }
+    }
+}
+
+
+// This could be replaced with _cut_to_seg_u_form
+function _cut_interp(pathcut, path, data) =
+  [for(entry=pathcut)
+    let(
+       a = path[entry[1]-1],
+        b = path[entry[1]],
+        c = entry[0],
+        i = max_index(v_abs(b-a)),
+        factor = (c[i]-a[i])/(b[i]-a[i])
+    )
+    (1-factor)*data[entry[1]-1]+ factor * data[entry[1]]
+  ];
+
+
+// Module: path_text()
+// Synopsis: Creates 2d or 3d text placed along a path.
+// SynTags: Geom
+// Topics: Text, Paths, Paths (2D), Paths (3D), Path Generators, Path Generators (2D)
+// See Also, text(), text2d()
+// Usage: Along a 2D path
+//   path_text(path, text, size, [font=], [lettersize=], [center=], [top=], [textmetrics=], [valign=], [kern=], [language=], [script=]);
+// Usage: Along a 3D path
+//   path_text(path, text, size, [thickness], [font], [lettersize=], [offset=], [reverse=], [normal=|top=], [center=], [textmetrics=], [valign=], [kern=], [language=], [script=]);
+// Description:
+//   Place the text letter by letter onto the specified path using textmetrics (if available and requested)
+//   or user specified letter spacing.  The path can be 2D or 3D.  In 2D the text appears along the path with letters upright
+//   as determined by the path direction.  In 3D by default letters are positioned on the tangent line to the path with the path normal
+//   pointing toward the reader.  The path normal points away from the center of curvature (the opposite of the normal produced
+//   by path_normals()).  Note that this means that if the center of curvature switches sides, the text flips upside down.
+//   If you want text on such a path you must supply your own normal or top vector.
+//   .
+//   Text appears starting at the beginning of the path, so if the 3D path moves right to left,
+//   then a left-to-right reading language displays in the wrong order (for a 2D path text appears upside down).
+//   The text for a 3D path appears positioned to be read from "outside" of the curve (from a point on the other side of the
+//   curve from the center of curvature).  If you need the text to read properly from the inside, you can set reverse to
+//   true to flip the text, or supply your own normal.
+//   .
+//   If you do not have the experimental textmetrics feature enabled then you must specify the space for the letters
+//   using lettersize, which can be a scalar or array.  You can easily get good results by using
+//   a monospace font such as "Liberation Mono".  Note that even with text metrics, spacing may be different because path_text()
+//   doesn't do kerning to adjust positions of individual glyphs.  Also if your font has ligatures they won't be used.
+//   .
+//   By default letters appear centered on the path.  The offset can be specified to shift letters toward the reader (in
+//   the direction of the normal).
+//   .
+//   You can specify your own normal by setting `normal` to a direction or a list of directions.  Your normal vector should
+//   point toward the reader.  You can also specify
+//   top, which directs the top of the letters in a desired direction.  If you specify your own directions and they
+//   are not perpendicular to the path, then the direction you specify takes priority and the
+//   letters will not rest on the tangent line of the path.  Note that the normal or top directions that you
+//   specify must not be parallel to the path.
+//   .
+//   Historically fonts were specified by their "body size", the height of the metal body
+//   on which the glyphs were cast.  This means the size was an upper bound on the size
+//   of the font glyphs, not a direct measurement of their size.  In digital typesetting,
+//   the metal body is replaced by an invisible box, the em square, whose side length is
+//   defined to be the font's size.  The glyphs can be contained in that square, or they
+//   can extend beyond it, depending on the choices made by the font designer.  As a
+//   result, the meaning of font size varies between fonts: two fonts at the "same" size
+//   can differ significantly in the actual size of their characters.  Typographers
+//   customarily specify the size in the units of "points".  A point is 1/72 inch.  In
+//   OpenSCAD, you specify the size in OpenSCAD units (often treated as millimeters for 3d
+//   printing), so if you want points you need to perform a suitable unit conversion.
+//   In addition, the OpenSCAD font system has a bug: if you specify size=s you
+//   instead get a font whose size is s/0.72.  For many fonts this means the size of
+//   capital letters is approximately equal to s, because it is common for fonts to
+//   use about 70% of their height for the ascenders in the font.  To get the customary
+//   font size, you should multiply your desired size by 0.72.
+//   .
+//   To find the fonts that you have available in your OpenSCAD installation,
+//   go to the Help menu and select "Font List".
+// Arguments:
+//   path = path to place the text on
+//   text = text to create
+//   size = The font is created at this size divided by 0.72.   
+//   thickness / h / height = thickness of letters (not allowed for 2D path)
+//   font = Font to use.  Default: "Liberation Sans" (standard OpenSCAD default)
+//   ---
+//   lettersize = scalar or array giving size of letters
+//   center = center text on the path instead of starting at the first point.  Default: false
+//   offset = distance to shift letters "up" (toward the reader).  Not allowed for 2D path.  Default: 0
+//   normal = direction or list of directions pointing toward the reader of the text.  Not allowed for 2D path.
+//   top = direction or list of directions pointing toward the top of the text
+//   reverse = reverse the letters if true.  Not allowed for 2D path.  Default: false
+//   textmetrics = if set to true and lettersize is not given then use the experimental textmetrics feature.  You must be running a dev snapshot that includes this feature and have the feature turned on in your preferences.  Default: false
+//   valign = align text to the path using "top", "bottom", "center" or "baseline".  You can also adjust position with a numerical offset as in "top-5" or "bottom+2".  This works only with textmetrics enabled.  You can give a simple numerical offset, which is relative to the baseline and works even without textmetrics.  Default: "baseline"
+//   kern = scalar or array giving spacing adjusments between each letter.  If it's an array it should have one less entry than the text string.  Default: 0
+//   language = text language, passed to OpenSCAD `text()`.  Default: "en"
+//   script = text script, passed to OpenSCAD `text()`.  Default: "latin" 
+// Example(3D,NoScales):  The examples use Liberation Mono, a monospaced font.  The width is 1/1.2 times the specified size for this font.  This text could wrap around a cylinder.
+//   path = path3d(arc(100, r=25, angle=[245, 370]));
+//   color("red")stroke(path, width=.3);
+//   path_text(path, "Example text", font="Liberation Mono", size=5, lettersize = 5/1.2);
+// Example(3D,NoScales): By setting the normal to UP we can get text that lies flat, for writing around the edge of a disk:
+//   path = path3d(arc(100, r=25, angle=[245, 370]));
+//   color("red")stroke(path, width=.3);
+//   path_text(path, "Example text", font="Liberation Mono", size=5, lettersize = 5/1.2, normal=UP);
+// Example(3D,NoScales):  If we want text that reads from the other side we can use reverse.  Note we have to reverse the direction of the path and also set the reverse option.
+//   path = reverse(path3d(arc(100, r=25, angle=[65, 190])));
+//   color("red")stroke(path, width=.3);
+//   path_text(path, "Example text", font="Liberation Mono", size=5, lettersize = 5/1.2, reverse=true);
+// Example(3D,Med,NoScales): text debossed onto a cylinder in a spiral.  The text is 1 unit deep because it is half in, half out.
+//   text = ("A long text example to wrap around a cylinder, possibly for a few times.");
+//   L = 5*len(text);
+//   maxang = 360*L/(PI*50);
+//   spiral = [for(a=[0:1:maxang]) [25*cos(a), 25*sin(a), 10-30/maxang*a]];
+//   difference(){
+//     cyl(d=50, l=50, $fn=120);
+//     path_text(spiral, text, size=5, lettersize=5/1.2, font="Liberation Mono", thickness=2);
+//   }
+// Example(3D,Med,NoScales): Same example but text embossed.  Make sure you have enough depth for the letters to fully overlap the object.
+//   text = ("A long text example to wrap around a cylinder, possibly for a few times.");
+//   L = 5*len(text);
+//   maxang = 360*L/(PI*50);
+//   spiral = [for(a=[0:1:maxang]) [25*cos(a), 25*sin(a), 10-30/maxang*a]];
+//   cyl(d=50, l=50, $fn=120);
+//   path_text(spiral, text, size=5, lettersize=5/1.2, font="Liberation Mono", thickness=2);
+// Example(3D,NoScales): Here the text baseline sits on the path.  (Note the default orientation makes text readable from below, so we specify the normal.)
+//   path = arc(100, points = [[-20, 0, 20], [0,0,5], [20,0,20]]);
+//   color("red")stroke(path,width=.2);
+//   path_text(path, "Example Text", size=5, lettersize=5/1.2, font="Liberation Mono", normal=FRONT);
+// Example(3D,NoScales): If we use top to orient the text upward, the text baseline is no longer aligned with the path.
+//   path = arc(100, points = [[-20, 0, 20], [0,0,5], [20,0,20]]);
+//   color("red")stroke(path,width=.2);
+//   path_text(path, "Example Text", size=5, lettersize=5/1.2, font="Liberation Mono", top=UP);
+// Example(3D,Med,NoScales): This sine wave wrapped around the cylinder has a twisting normal that produces wild letter layout.  We fix it with a custom normal that is different at every path point.
+//   path = [for(theta = [0:360]) [25*cos(theta), 25*sin(theta), 4*cos(theta*4)]];
+//   normal = [for(theta = [0:360]) [cos(theta), sin(theta),0]];
+//   zrot(-120)
+//   difference(){
+//     cyl(r=25, h=20, $fn=120);
+//     path_text(path, "A sine wave wiggles", font="Liberation Mono", lettersize=5/1.2, size=5, normal=normal);
+//   }
+// Example(3D,Med,NoScales): The path center of curvature changes, and the text flips.
+//   path =  zrot(-120,p=path3d( concat(arc(100, r=25, angle=[0,90]), back(50,p=arc(100, r=25, angle=[268, 180])))));
+//   color("red")stroke(path,width=.2);
+//   path_text(path, "A shorter example",  size=5, lettersize=5/1.2, font="Liberation Mono", thickness=2);
+// Example(3D,Med,NoScales): We can fix it with top:
+//   path =  zrot(-120,p=path3d( concat(arc(100, r=25, angle=[0,90]), back(50,p=arc(100, r=25, angle=[268, 180])))));
+//   color("red")stroke(path,width=.2);
+//   path_text(path, "A shorter example",  size=5, lettersize=5/1.2, font="Liberation Mono", thickness=2, top=UP);
+// Example(2D,NoScales): With a 2D path instead of 3D there's no ambiguity about direction and it works by default:
+//   path =  zrot(-120,p=concat(arc(100, r=25, angle=[0,90]), back(50,p=arc(100, r=25, angle=[268, 180]))));
+//   color("red")stroke(path,width=.2);
+//   path_text(path, "A shorter example",  size=5, lettersize=5/1.2, font="Liberation Mono");
+// Example(3D,NoScales): The kern parameter lets you adjust the letter spacing either with a uniform value for each letter, or with an array to make adjustments throughout the text.  Here we show a case where adding some extra space gives a better look in a tight circle.  When textmetrics are off, `lettersize` can do this job, but with textmetrics, you'll need to use `kern` to make adjustments relative to the text metric sizes.
+//   path = path3d(arc(100, r=12, angle=[150, 450]));
+//   color("red")stroke(path, width=.3);
+//   kern = [1,1.2,1,1,.3,-.2,1,0,.8,1,1.1];
+//   path_text(path, "Example text", font="Liberation Mono", size=5, lettersize = 5/1.2, kern=kern, normal=UP);
+
+module path_text(path, text, size, thickness, font, lettersize, offset=0, reverse=false, normal, top, center=false,
+                 textmetrics=false, kern=0, height,h, valign="baseline", language, script)
+{
+  no_children($children);
+  dummy2=assert(is_path(path,[2,3]),"\nMust supply a 2d or 3d path.")
+         assert(num_defined([normal,top])<=1, "\nCannot define both \"normal\" and \"top\".")
+         assert(all_positive([size]), "\nMust give positive text size.");
+  dim = len(path[0]);
+  normalok = is_undef(normal) || is_vector(normal,3) || (is_path(normal,3) && len(normal)==len(path));
+  topok = is_undef(top) || is_vector(top,dim) || (dim==2 && is_vector(top,3) && top[2]==0)
+                        || (is_path(top,dim) && len(top)==len(path));
+  dummy4 = assert(dim==3 || !any_defined([thickness,h,height]), "\nCannot give a thickness or height with 2d path.")
+           assert(dim==3 || !reverse, "\nReverse not allowed with 2d path.")
+           assert(dim==3 || offset==0, "\nCannot give offset with 2d path.")
+           assert(dim==3 || is_undef(normal), "\nCannot define \"normal\" for a 2d path, only \"top\".")
+           assert(normalok,"\n\"normal\" must be a vector or path compatible with the given path.")
+           assert(topok,"\n\"top\" must be a vector or path compatible with the given path.");
+  thickness = one_defined([thickness,h,height],"thickness,h,height",dflt=1);
+  normal = is_vector(normal) ? repeat(normal, len(path))
+         : is_def(normal) ? normal
+         : undef;
+
+  top = is_vector(top) ? repeat(dim==2?point2d(top):top, len(path))
+         : is_def(top) ? top
+         : undef;
+
+  kern = force_list(kern, len(text)-1);
+  dummy3 = assert(is_list(kern) && len(kern)==len(text)-1, "\nkern must be a scalar or list whose length is len(text)-1.");
+
+  lsize = is_def(lettersize) ? force_list(lettersize, len(text))
+        : textmetrics ? [for(letter=text) let(t=textmetrics(letter, font=font, size=size)) t.advance[0]]
+        : assert(false, "\ntextmetrics disabled: Must specify letter size.");
+  lcenter = convolve(lsize,[1,1]/2)+[0,each kern,0] ;
+  textlength = sum(lsize)+sum(kern);
+
+  ascent = !textmetrics ? undef
+         : textmetrics(text, font=font, size=size).ascent;
+  descent = !textmetrics ? undef
+          : textmetrics(text, font=font, size=size).descent;
+
+  vadjustment = is_num(valign) ? -valign
+              : !textmetrics ? assert(valign=="baseline","\nvalign requires textmetrics support.") 0
+              : let(
+                     table = [
+                              ["baseline", 0],
+                              ["top", -ascent],
+                              ["bottom", -descent],
+                              ["center", -(ascent+descent)/2]
+                             ],
+                     match = [for(i=idx(table)) if (starts_with(valign,table[i][0])) i]
+                )
+                assert(len(match)==1, "\nInvalid valign value.")
+                table[match[0]][1] - parse_num(substr(valign,len(table[match[0]][0])));
+
+  dummy1 = assert(textlength<=path_length(path),"\nPath is too short for the text.");
+
+  start = center ? (path_length(path) - textlength)/2 : 0;
+   
+  pts = path_cut_points(path, add_scalar(cumsum(lcenter),start), direction=true);
+
+  usernorm = is_def(normal);
+  usetop = is_def(top);
+  normpts = is_undef(normal) ? (reverse?1:-1)*column(pts,3) : _cut_interp(pts,path, normal);
+  toppts = is_undef(top) ? undef : _cut_interp(pts,path,top);
+  attachable(){
+    for (i = idx(text)) {
+      tangent = pts[i][2];
+      checks =
+          assert(!usetop || !approx(tangent*toppts[i],norm(top[i])*norm(tangent)),
+                 str("\nSpecified top direction parallel to path at character ",i))
+          assert(usetop || !approx(tangent*normpts[i],norm(normpts[i])*norm(tangent)),
+                 str("\nSpecified normal direction parallel to path at character ",i));
+      adjustment = usetop ?  (tangent*toppts[i])*toppts[i]/(toppts[i]*toppts[i])
+                 : usernorm ?  (tangent*normpts[i])*normpts[i]/(normpts[i]*normpts[i])
+                 : [0,0,0];
+      move(pts[i][0]) {
+        if (dim==3) {
+          frame_map(
+            x=tangent-adjustment,
+            z=usetop ? undef : normpts[i],
+            y=usetop ? toppts[i] : undef
+          ) up(offset-thickness/2) {
+            linear_extrude(height=thickness)
+              back(vadjustment)
+              {
+              left(lsize[i]/2)
+                text(text[i], font=font, size=size, language=language, script=script);
+              }
+          }
+        } else {
+            frame_map(
+              x=point3d(tangent-adjustment),
+              y=point3d(usetop ? toppts[i] : -normpts[i])
+            ) back(vadjustment) left(lsize[i]/2) {
+                text(text[i], font=font, size=size, language=language, script=script);
+            }
+        }
+      }
+    }
+    union();
+  }
+}
+
+
+
+// Section: Miscellaneous
+
+
+// Module: fillet()
+// Synopsis: Creates a smooth fillet between two faces.
+// SynTags: Geom, VNF
+// Topics: Shapes (3D), Attachable
+// See Also: mask2d_roundover()
+// Description:
+//   Creates a shape that can be unioned into a concave joint between two faces, to fillet them.
+//   Note that this module is the same as {{rounding_edge_mask()}}, except that it does not
+//   apply the default "remove" tag and has a different default angle.
+//   It can be convenient to {{attach()}} the fillet to the edge of a parent object.
+//   Many objects propagate the $edge_angle and $edge_length, which are used as defaults for the fillet.
+//   If you attach the fillet to the edge, it will be hovering in space and you need to apply {{yrot()}}
+//   to place it on the parent object, generally either 90 degrees or -90 degrees dependong on which
+//   face you want the fillet.  
+// Usage: 
+//   fillet(l|h=|length=|height=, r|d=, [ang=], [excess=], [rounding=|chamfer=]) [ATTACHMENTS];
+//   fillet(l|h=|length=|height=, r1=|d1=, r2=|d2=, [ang=], [excess=], [rounding=|chamfer=]) [ATTACHMENTS];
+//
+// Arguments:
+//   l/h/length/height = Length of mask.  Default: $edge_length if defined
+//   r = Radius of the rounding.
+//   ang = Angle between faces for rounding.  Default: 180-$edge_angle if defined, otherwise 90
+//   ---
+//   r1 = Bottom radius of fillet.
+//   r2 = Top radius of fillet.
+//   d = Diameter of the fillet.
+//   d1 = Bottom diameter of fillet.
+//   d2 = Top diameter of fillet.
+//   excess = Extra size for the fillet.  Default: .01
+//   rounding = Radius of roundong along ends.  Default: 0
+//   rounding1 = Radius of rounding along bottom end
+//   rounding2 = Radius of rounding along top end
+//   chamfer = Chamfer size of end chamfers.  Default: 0
+//   chamfer1 = Chamfer size of chamfer at bottom end
+//   chamfer2 = Chamfer size of chamfer at top end
+//   anchor = Translate so anchor point is at origin (0,0,0).  See [anchor](attachments.scad#subsection-anchor).  Default: `CENTER`
+//   spin = Rotate this many degrees around the Z axis after anchor.  See [spin](attachments.scad#subsection-spin).  Default: `0`
+//   orient = Vector to rotate top toward, after spin.  See [orient](attachments.scad#subsection-orient).  Default: `UP`
+//
+// Example:
+//   union() {
+//     translate([0,2,-4])
+//       cube([20, 4, 24], anchor=BOTTOM);
+//     translate([0,-10,-4])
+//       cube([20, 20, 4], anchor=BOTTOM);
+//     color("green")
+//       fillet(
+//         l=20, r=10,
+//         spin=180, orient=RIGHT
+//       );
+//   }
+//
+// Examples:
+//   fillet(l=10, r=20, ang=60);
+//   fillet(l=10, r=20, ang=90);
+//   fillet(l=10, r=20, ang=120);
+//
+// Example: Using with Attachments
+//   cube(50,center=true) {
+//     position(FRONT+LEFT)
+//       fillet(l=50, r=10, spin=-90);
+//     position(BOT+FRONT)
+//       fillet(l=50, r=10, spin=180, orient=RIGHT);
+//   }
+// Example: 
+//   cuboid(50){
+//     align(TOP,RIGHT,inset=10) fillet(l=50,r=10,orient=FWD);
+//     align(TOP,RIGHT,inset=20) cuboid([4,50,20],anchor=BOT);
+//   }
+// Example(3D,VPT=[3.03052,-2.34905,8.07573],VPR=[70.4,0,326.2],VPD=82.6686): Automatic positioning of the fillet at the odd angle of this shifted prismoid is simple using {{attach()}} with the inherited $edge_angle.  
+//  $fn=64;
+//  prismoid([20,15],[12,17], h=10, shift=[3,5]){
+//    attach(TOP+RIGHT,FWD+LEFT,inside=false)  
+//      yrot(90)fillet(r=4);
+//    attach(RIGHT,BOT)
+//      cuboid([22,22,2]);
+//  }
+
+
+
+
+function fillet(l, r, ang, r1, r2, d, d1, d2, excess=0.1, anchor=CENTER, spin=0, orient=UP, h,height,length) = no_function("fillet");
+module fillet(l, r, ang, r1, r2, excess=0.01, d1, d2,d,length, h, height, anchor=CENTER, spin=0, orient=UP,
+                                        rounding,rounding1,rounding2,chamfer,chamfer1,chamfer2)
+{
+  ang = first_defined([ang, u_add(u_mul($edge_angle,-1),180), 90]);
+  //echo(ang,180-$edge_angle);
+  rounding_edge_mask(l=l, r1=r1, r2=r2, ang=ang, excess=excess, d1=d1, d2=d2,d=d,r=r,length=length, h=h, height=height,
+                     chamfer1=chamfer1, chamfer2=chamfer2, chamfer=chamfer, rounding1=rounding1, rounding2=rounding2, rounding=rounding,
+                     anchor=anchor, spin=spin, orient=orient, _remove_tag=false)
+    children();
+}  
+
+
+
+
+// Function&Module: plot3d()
+// Synopsis: Generates a surface by evaluating a function on a 2D grid
+// SynTags: Geom, VNF
+// Topics: Function Plotting
+// See Also: plot_revolution(), textured_tile()
+// Usage: As Module
+//   plot3d(f, x, y, [zclip=], [zspan=], [base=], [convexity=], [style=]) [ATTACHMENTS];
+// Usage: As Function
+//   vnf = plot3d(f, x, y, [zclip=], [zspan=], [base=], [style=]);
+// Description:
+//   Given a function literal taking 2 parameters and a 2d grid, generate a surface where the height at any point is
+//   the value of the function.  You can specify the grid using a range or using a list of points that
+//   need not be uniformly spaced.  To create a valid polyhedron, the graph is closed at the sides and
+//   a base is added below the smallest value.  By default this base has unit thickness, but you can
+//   adjust it by setting the `base` parameter.  If you set `base=0` then you get a a zero thickness
+//   sheet that is not a manifold without sides or a bottom.
+//   .
+//   Your function may have have excessively large values at some points, or you may not know exactly 
+//   what its extreme values are.  To manage these situations you can use either the `zclip` or `zspan`
+//   parameter (but not both).  The `zclip` parameter is a 2-vector giving a minimum and maximum
+//   value, either of which can be infinite.  If the function falls below the minimum it is set
+//   equal to the minimum, and if it rises above the maximum it is set equal to the maximum.  The
+//   `zspan` parameter is a 2-vector giving a minum and maximum value that must both be finite.
+//   The function's values are scaled and shifted to exactly cover the range you specifiy
+//   in `zspan`.  
+// Arguments:
+//   f = function literal accepting two arguments (x and y) that defines the function to compute
+//   x = A list or range of values for x
+//   y = A list or range of values for y
+//   ---
+//   zclip = A vector `[zmin,zmax]' that constrains the output of function to these bounds. Cannot be used with `zspan`.
+//   zspan = Rescale and shift the function values so the minimum value of f appears at zspan[0] and the maximum at zspan[1].  
+//   base = Amount of extra thickness to add at the bottom of the model.  If set to zero, produce a non-manifold zero-thickness VNF.  Default: 1
+//   style = {{vnf_vertex_array()}} style used to triangulate heightfield textures.  Default: "default"
+//   convexity = Max number of times a line could intersect a wall of the surface being formed. Module only.  Default: 4
+//   anchor = Translate so anchor point is at origin (0,0,0).  See [anchor](attachments.scad#subsection-anchor).  Default: `"origin"`
+//   spin = Rotate this many degrees around the Z axis after anchor.  See [spin](attachments.scad#subsection-spin).  Default: `0`
+//   orient = Vector to rotate top toward, after spin. See [orient](attachments.scad#subsection-orient).  Default: `UP`
+//   atype = Select "hull" or "intersect" anchor type.  Default: "hull"
+//   cp = Centerpoint for determining intersection anchors or centering the shape.  Determines the base of the anchor vector.  Can be "centroid", "mean", "box" or a 3D point.  Default: "box"
+// Anchor Types:
+//   "hull" = Anchors to the virtual convex hull of the shape.
+//   "intersect" = Anchors to the surface of the shape.
+// Named Anchors:
+//   "origin" = Anchor at the origin, oriented UP.
+// Example(NoScales):  A basic function calculation
+//    func = function (x,y) 35*cos(3*norm([x,y]));
+//    plot3d(func, [-180:4:180], [-180:4:180]);
+// Example(NoScales):  Here we give the function inline and since it blows up we add clipping
+//    plot3d(function (x,y) 1/norm([x,y]), [-2:.1:2], [-2:.1:2], zclip=[0,2],style="default");
+// Example(NoScales):  Clipped edges often don't look good and may be improved somewhat with more points.  Here we give lists with varying point spacing to improve the point density around the clipped top of the shape.
+//    range = concat( 
+//             lerpn(-2,-1,10,endpoint=false),
+//             lerpn(-1,1,75,endpoint=false),
+//             lerpn(1,2,10)
+//            );
+//    plot3d(function (x,y) 1/norm([x,y]), range, range, zclip=[0,2],style="default");
+// Example(3D,NoAxes,VPR=[76.70,0.00,18.70],VPD=325.23,VPT=[-8.47,27.30,50.84]): Making a zero thickness VNF
+//   fn = function (x,y) (x^2+y^2)/50;
+//   plot3d(fn, [-50:5:50], [-50:5:50], base=0);
+// Example(3D,NoScales): Use `zspan` to fit the plot vertically to a range and use anchoring to center it on the origin.  
+//   f = function(x,y) 10*(sin(20*x)^2+cos(20*y)^2)/norm([2*x,y]);
+//   plot3d(f, [10:.3:40], [4:.3:37],zspan=[0,25],anchor=BOT);
+
+module plot3d(f,x,y,zclip, zspan, base=1, anchor="origin", orient=UP, spin=0, atype="hull", cp="box", convexity=4, style="default")
+   vnf_polyhedron(plot3d(f,x,y,zclip, zspan,base, style=style), atype=atype, orient=orient, spin=spin, anchor=anchor, cp=cp, convexity=convexity) children();
+   
+function plot3d(f,x,y,zclip, zspan, base=1, anchor="origin", orient=UP, spin=0, atype="hull", cp="box", style="default") =
+   assert(in_list(atype, _ANCHOR_TYPES), "\nAnchor type must be hull or intersect.")
+   assert(is_finite(base) && base>=0, "\nbase must be a nonnegative number.")
+   assert(is_vector(x) || valid_range(x), "\nx must be a vector or nonempty range.")
+   assert(is_vector(y) || valid_range(y), "\ny must be a vector or nonempty range.")
+   assert(is_range(x) || is_increasing(x, strict=true), "\nx must be strictly increasing.")
+   assert(is_range(y) || is_increasing(y, strict=true), "\ny must be strictly increasing.")
+   assert(num_defined([zclip,zspan])<2, "\nCannot give both zclip and zspan.")
+   assert(is_undef(zclip) || (is_list(zclip) && len(zclip)==2 && is_num(zclip[0]) && is_num(zclip[1])), "zclip must be a list of two values (which may be infinite).")
+   assert(is_undef(zspan) || (is_vector(zspan,2) && zspan[0]<zspan[1]) ,"\nzspan must be a 2-vector whose first entry is smaller than the second.")
+   let(
+       zclip = default(zclip, [-INF,INF]), 
+       data = [for(x=x) [for(y=y) [x,y,min(max(f(x,y),zclip[0]),zclip[1])]]],
+       dummy=assert(len(data[0])>1 && len(data)>1, "\nx and y must both provide at least 2 points."),
+       minval = min(column(flatten(data),2)),
+       maxval = max(column(flatten(data),2)),
+       sdata = is_undef(zspan) ? data
+              : assert(maxval>minval, "\nCannot rescale constant plot data with zspan.")
+               let(
+                    scale = (zspan[1]-zspan[0])/(maxval-minval)
+               )
+               [for(row=data) [for (entry=row) [entry.x,entry.y,scale*(entry.z-minval)+zspan[0]]]]
+   )
+   let(
+       vnf = base==0 ? vnf_vertex_array(sdata,style=style)
+           : let(
+               minval = min(column(flatten(sdata),2)),
+               bottom = is_def(zspan) ? zspan[0]-base : minval-base,
+               data = [
+                   [for(p=sdata[0]) [p.x,p.y,bottom]],
+                   each sdata,
+                   [for(p=last(sdata)) [p.x,p.y,bottom]]
+               ]
+             ) vnf_vertex_array(transpose(data), col_wrap=true, caps=true, style=style, reverse=true)
+   ) reorient(anchor,spin,orient, vnf=vnf, p=vnf, cp=cp, extent=atype=="hull");
+
+
+
+// Function&Module: plot_revolution()
+// Synopsis: Generates a surface by evaluating a of z and theta and putting the result on a surface of revolution
+// SynTags: Geom, VNF
+// Topics: Function Plotting
+// See Also: plot3d()
+// Usage: Around a cylinder
+//   plot_revolution(f, angle, z, r=|d=, [rclip=|rspan=], [horiz=], [style=], [convexity=], ...) [ATTACHMENTS];
+//   plot_revolution(f, arclength=, z=, r=|d=, [rclip=|rspan=], [horiz=], [style=], [convexity=], ...) [ATTACHMENTS];
+// Usage: Around a cone
+//   plot_revolution(f, angle, z, r1=|d1=, r2=|d2=, [rclip=|rspan=], [horiz=], [style=], [convexity=], ...) [ATTACHMENTS];
+//   plot_revolution(f, arclength=, z=, r1=|d1=, r2=|d2=, [rclip=|rspan=], [horiz=], [style=], [convexity=], ...) [ATTACHMENTS];
+// Usage: Revolving a profile
+//   plot_revolution(f, angle=|arclength=, path=, [rclip=|rspan=], [horiz=], [style=], [convexity=], ...) [ATTACHMENTS];
+// Usage: As a Function
+//   vnf = plot_revolution(...);
+// Description:
+//   Given a function literal, `f`, sets `r=f(theta,z)` over a range of theta and z values, and uses the
+//   computed r values to define the offset from a cylinder or surface of revolution.  You can specify
+//   the theta range as a `angle` to give an angle range in degrees or with `arclength` to give an arc length
+//   range in distance units.  Your function receives its parameters in
+//   the form you specify, as angle or as arclength.  If you use `angle` then as the radius decreases, the
+//   function shrinks in the horizontal direction to fit.  If you use `arclength` distance is preserved for
+//   the function and as you move toward the top of a cone, the function occupies a larger amount
+//   of total angle so that the arc length stays the same.  
+//   .
+//   If the computed value produces a radius smaller than zero, it is rounded up to 0.01.  You can
+//   specify a cylinder using the usual length and
+//   radius or diameter parameters, or you can give `path`, a path having strictly positive x values
+//   to define the textured surface of revolution.  
+//   .
+//   Your function may have have excessively large values at some points, or you may not know exactly 
+//   what its extreme values are.  To manage these situations you can use either the `rclip` or `rspan`
+//   parameter (but not both).  The `rclip` parameter is a 2-vector giving a minimum and maximum
+//   value, either of which can be infinite.  If the function falls below the minimum it is set
+//   equal to the minimum, and if it rises above the maximum it is set equal to the maximum.  The
+//   `rspan` parameter is a 2-vector giving a minum and maximum value, which must both be finite.
+//   The function's values are scaled and shifted to exactly cover the range you specifiy
+//   in `rspan`.
+//   .
+//   The default is to erect the function normal to the surface.  You can also set `horiz=true` to
+//   erect the function perpendicular to the rotation axis.  In the former case, the caps of the
+//   model are likely to be irregularly shaped and not exactly the requested size, unless the function
+//   evaluates to zero at the top and bottom of the path.  When `horiz=true` the top and bottom will
+//   be flat.  
+// Arguments:
+//   f = function literal accepting two arguments (angle and z) that defines the function to compute
+//   angle = a list or range of angle values where the function is calculated
+//   z = a list or range of z values to where the function is calculated, used only with cylinders and cones, not allowed with `path`.
+//   ---
+//   r / d = radius or diameter of cylinder (not allowed with `path`)
+//   r1 / d1 = radius or diameter of bottom end (not allowed with `path`)
+//   r2 / d2 = radius or diameter of top end (not allowed with `path`)
+//   arclength = list or range of arc length values where the function is calculated 
+//   path = path to revolve to produce the shape.  (If omitted you must supply cylinder parameters.)
+//   horiz = If true, apply the plotted displacement radially; otherwise apply it along the profile normal. Default: false
+//   rclip = A vector `[rmin,rmax]' that constrains the output of function to these bounds, which may be infinite. Cannot be used with `rspan`.
+//   rspan = Rescale and shift the function values so the minimum value of f appears at rspan[0] and the maximum at rspan[1].  Cannot be used with `rclip`.
+//   style = {{vnf_vertex_array()}} style used to triangulate heightfield textures.  Default: "min_edge"
+//   convexity = Max number of times a line could intersect a wall of the surface being formed. Module only.  Default: 4
+//   anchor = Translate so anchor point is at origin (0,0,0).  See [anchor](attachments.scad#subsection-anchor).  Default: `"origin"`
+//   spin = Rotate this many degrees around the Z axis after anchor.  See [spin](attachments.scad#subsection-spin).  Default: `0`
+//   orient = Vector to rotate top toward, after spin. See [orient](attachments.scad#subsection-orient).  Default: `UP`
+//   atype = Select "hull" or "intersect" anchor type.  Default: "hull"
+//   cp = Centerpoint for determining intersection anchors or centering the shape.  Determines the base of the anchor vector.  Can be "centroid", "mean", "box" or a 3D point.  Default: "centroid"
+// Anchor Types:
+//   "hull" = Anchors to the virtual convex hull of the shape.
+//   "intersect" = Anchors to the surface of the shape.
+// Named Anchors:
+//   "origin" = Anchor at the origin, oriented UP.
+// Example(3D,NoScale,VPR=[85.10,0.00,127.90],VPD=292.71,VPT=[21.15,13.27,0.90): 
+//   f = function (x,y) 5*cos(5*norm([x*180/50,y*180/50]))+5;
+//   plot_revolution(f, arclength=[-50:1:50], z=[-50:1:50], r=30); 
+// Example(3D,NoScale,VPR=[69.00,0.00,96.40],VPD=361.36,VPT=[14.10,5.03,4.53]): When specifying angle, the pattern shrinks at the top of the cone. 
+//   g = function (x,y) 5*sin(4*x)*cos(6*y)+5;
+//   plot_revolution(g, z=[-60:2:60], angle=[-180:4:180], r1=30, r2=16);
+// Example(3D,NoScale,VPR=[69.00,0.00,96.40],VPD=361.36,VPT=[14.10,5.03,4.53]): When specifying arc length, the shape wraps around more cone at the top
+//   g = function (x,y) 5*sin(8*x)*cos(6*y)+5;
+//   plot_revolution(g, z=[-60:.5:60], arclength=[-45:.5:45],r1=30,r2=16);
+// Example(3D,VPR=[60.60,0.00,100.60],VPD=100.87,VPT=[-1.84,-1.70,5.63]): Here we place a simple ridge function onto a cone using angle.  Note how the ribs narrow with the radius.  
+//   f = function(x,y) cos(20*x)+1;
+//   plot_revolution(f,z=[0:.1:20], angle=[-45:.1:45], r1=20,r2=10, horiz=true);
+//   cyl(h=20, r1=20,r2=10,anchor=BOT,$fn=64);
+// Example(3D,VPR=[60.60,0.00,100.60],VPD=100.87,VPT=[-1.84,-1.70,5.63]): Here using arc length to put the function on the cone results in relatively straight ridges that do not narrow at the top of the cone.  Note that we had to adjust the function to be properly scaled for the arc length parameter instead of angle.  
+//   f = function(x,y) cos(60*x)+1;
+//   plot_revolution(f,z=[0:.1:20], arclength=[-15:.1:15], r1=20,r2=10, horiz=true);
+//   cyl(h=20, r1=20,r2=10,anchor=BOT,$fn=64);
+// Example(3D,VPR=[57.10,0.00,148.90],VPD=100.87,VPT=[-1.40,-0.72,4.63]): Changing the arc length range position changes how the function maps onto the surface.  
+//   f = function(x,y) cos(60*x)+1;
+//   plot_revolution(f,z=[0:.1:20], arclength=[0:.1:30], r1=20,r2=10, horiz=true);
+//   cyl(h=20, r1=20,r2=10,anchor=BOT,$fn=64);
+// Example(3D,Med,NoAxes,VPR=[73.90,0.00,17.30],VPD=124.53,VPT=[-10.15,31.37,-9.82]): Here we construct a model using a circular arc for the path, resulting in a spherical shape.  The left model has `horiz=false` and the right hand one has `horiz=true`.  
+//   hcount=4;        // Number of ribs to create
+//   vcount=2;        // How periods of oscillation for each rib
+//   stretch_ang=200; // Angle extent of oscillations
+//   g = function(x,y) sin(hcount * x + stretch_ang * sin(18 * vcount * y));
+//   xcopies(spacing=30)
+//     plot_revolution(g, [0:3:360], path=arc(200, r=10, angle=[-89,89]),style="min_edge", horiz=$idx==1);
+
+module plot_revolution(f,angle,z,arclength, path, rclip, rspan, horiz=false,r1,r2,r,d1,d2,d,convexity=4,
+                         anchor="origin", orient=UP, spin=0, atype="hull", cp="centroid", style="min_edge", reverse=false)
+  vnf_polyhedron(plot_revolution(f=f,angle=angle,z=z,arclength=arclength,path=path, rclip=rclip, rspan=rspan, horiz=horiz, style=style, reverse=reverse,
+                                 r=r,d=d,r1=r1,d1=d1,r2=r2,d2=d2), anchor=anchor, orient=orient, spin=spin, atype=atype, cp=cp, convexity=convexity) children();
+ 
+function plot_revolution(f,angle,z,arclength, path, rclip, rspan, horiz=false,r1,r2,r,d1,d2,d,
+                         anchor="origin", orient=UP, spin=0, atype="hull", cp="centroid", style="min_edge", reverse=false) =
+   assert(in_list(atype, _ANCHOR_TYPES), "\nAnchor type must be hull or intersect.")
+   assert(num_defined([angle,arclength])==1, "\nMust define exactly one of angle and arclength.")
+   assert(is_undef(z) || is_vector(z) || valid_range(z), "\nz must be a vector or nonempty range.")
+   assert(is_undef(path) || num_defined([r1,r2,d1,d2,r,d,z])==0, "\nCannot define the z parameter or any radius or diameter parameters in combination with path.")
+   assert(num_defined([rclip,rspan])<2, "\nCannot give both rclip and rspan.")
+   assert(is_undef(rclip) || (is_list(rclip) && len(rclip)==2 && is_num(rclip[0]) && is_num(rclip[1]) && rclip[0]<=rclip[1]),
+          "\nrclip must be an ordered pair of bounds, which may be infinite.")
+   assert(is_undef(rspan) || (is_vector(rspan,2) && rspan[0]<rspan[1]) ,"rspan must be a 2-vector whose first entry is smaller than the second")
+   let(
+       r1 = get_radius(r1=r1, r=r, d1=d1, d=d),
+       r2 = get_radius(r1=r2, r=r, d1=d2, d=d),
+       dummy3=assert(is_def(path) || all_defined([r1,r2,z]), "\nMust give either path or both the 'z' and radius parameters."),
+       rmin=0.01,
+       z = list(z),
+       thetarange = list(first_defined([angle,arclength])),
+       dummy = assert(is_vector(thetarange) && len(thetarange)>1 && is_increasing(thetarange,strict=true),
+                      "\nangle/arclength must be a strictly increasing array or range with at least 2 elements.")
+               assert(is_def(path)|| (len(z)>1 && is_increasing(z, strict=true)),"\nz must be a strictly increasing array or range with at least 2 elements.")
+               assert(is_def(arclength) || (last(thetarange)-thetarange[0])<=360, "\nAngle span exceeds 360°."),
+       path = is_def(path) ? path
+            : let(
+                   rvals = add_scalar(add_scalar(z,-z[0]) / (last(z)-z[0]) * (r2-r1) ,r1)
+              )
+              hstack([rvals,z]),
+       normals = horiz ? repeat([1,0], len(path))
+               : path_normals(path),
+       rclip = default(rclip, [-INF,INF]),
+       rdata = [for(pt=path)
+                  [for(theta=thetarange) min(max(f(theta,pt.y),rclip[0]),rclip[1])]],
+       dummy2=assert(len(rdata[0])>1 && len(rdata)>1, "\nxrange and yrange must both provide at least 2 points."),
+       minval = min(flatten(rdata)),
+       maxval = max(flatten(rdata)),
+       sdata = is_undef(rspan) ? rdata
+              : assert(maxval>minval, "\nCannot rescale constant plot data with rspan.")
+               let(
+                    scale = (rspan[1]-rspan[0])/(maxval-minval)
+               )
+               [for(row=rdata) [for (entry=row) scale*(entry-minval)+rspan[0]]],
+       closed = is_def(angle) && last(thetarange)-thetarange[0]==360,
+       final = [for(i=idx(path))
+                  let(
+                      angscale = is_def(angle) ? 1
+                               : 360/2/PI/path[i].x
+                  )
+                  assert(angscale*(last(thetarange)-thetarange[0])<=360, str("\nArclength span is more than 360° at profile index ",i," with radius ",path[i].x,"."))
+                  [
+                   if (!closed) [0,0,path[i].y],
+                   for(j=idx(sdata[0]))
+                       cylindrical_to_xyz(max(rmin,path[i].x+sdata[i][j]*normals[i].x), angscale*thetarange[j], path[i].y+sdata[i][j]*normals[i].y)
+                   ]
+               ],
+        vnf = vnf_vertex_array(final, col_wrap=true, caps=true,reverse=!reverse, style=style)
+    ) reorient(anchor,spin,orient, vnf=vnf, p=vnf, cp=cp, extent=atype=="hull");
+
+
+
+
+/// Function&Module: heightfield()
+/// Synopsis: Generates a 3D surface from a 2D grid of values.
+/// SynTags: Geom, VNF
+/// Topics: Textures, Heightfield
+/// See Also: cylindrical_heightfield()
+/// Usage: As Module
+///   heightfield(data, [size], [bottom], [maxz], [xrange], [yrange], [style], [convexity], ...) [ATTACHMENTS];
+/// Usage: As Function
+///   vnf = heightfield(data, [size], [bottom], [maxz], [xrange], [yrange], [style], ...);
+/// Description:
+///   Given a regular rectangular 2D grid of scalar values, or a function literal, generates a 3D
+///   surface where the height at any given point is the scalar value for that position.
+///   One script to convert a grayscale image to a heightfield array in a .scad file can be found at:
+///   https://raw.githubusercontent.com/BelfrySCAD/BOSL2/master/scripts/img2scad.py
+///   The bottom value defines a planar base for the resulting shape and it must be strictly less than
+///   the model data to produce valid geometry, so data that is too small is set to 0.1 units above the bottom value. 
+/// Arguments:
+///   data = This is either the 2D rectangular array of heights, or a function literal that takes X and Y arguments.
+///   size = The [X,Y] size of the surface to create.  If given as a scalar, use it for both X and Y sizes. Default: `[100,100]`
+///   bottom = The Z coordinate for the bottom of the heightfield object to create.  Any heights lower than this are truncated to slightly (0.1) above this height.  Default: -20
+///   maxz = The maximum height to model.  Truncates anything taller to this height.  Set to INF for no truncation.  Default: 100
+///   xrange = A range of values to iterate X over when calculating a surface from a function literal.  Default: [-1 : 0.01 : 1]
+///   yrange = A range of values to iterate Y over when calculating a surface from a function literal.  Default: [-1 : 0.01 : 1]
+///   style = The style of subdividing the quads into faces.  Valid options are "default", "alt", and "quincunx".  Default: "default"
+///   ---
+///   convexity = Max number of times a line could intersect a wall of the surface being formed. Module only.  Default: 10
+///   anchor = Translate so anchor point is at origin (0,0,0).  See [anchor](attachments.scad#subsection-anchor).  Default: `CENTER`
+///   spin = Rotate this many degrees around the Z axis.  See [spin](attachments.scad#subsection-spin).  Default: `0`
+///   orient = Vector to rotate top toward.  See [orient](attachments.scad#subsection-orient).  Default: `UP`
+/// Example:
+///   heightfield(size=[100,100], bottom=-20, data=[
+///       for (y=[-180:4:180]) [
+///           for(x=[-180:4:180])
+///           10*cos(3*norm([x,y]))
+///       ]
+///   ]);
+/// Example:
+///   intersection() {
+///       heightfield(size=[100,100], data=[
+///           for (y=[-180:5:180]) [
+///               for(x=[-180:5:180])
+///               10+5*cos(3*x)*sin(3*y)
+///           ]
+///       ]);
+///       cylinder(h=50,d=100);
+///   }
+/// Example: Heightfield by Function
+///   fn = function (x,y) 10*sin(x*360)*cos(y*360);
+///   heightfield(size=[100,100], data=fn);
+/// Example: Heightfield by Function, with Specific Ranges
+///   fn = function (x,y) 2*cos(5*norm([x,y]));
+///   heightfield(
+///       size=[100,100], bottom=-20, data=fn,
+///       xrange=[-180:2:180], yrange=[-180:2:180]
+///   );
+
+module heightfield(data, size=[100,100], bottom=-20, maxz=100, xrange=[-1:0.04:1], yrange=[-1:0.04:1], style="default", convexity=10, anchor=CENTER, spin=0, orient=UP)
+{
+    size = is_num(size)? [size,size] : point2d(size);
+    vnf = heightfield(data=data, size=size, xrange=xrange, yrange=yrange, bottom=bottom, maxz=maxz, style=style);
+    attachable(anchor,spin,orient, vnf=vnf) {
+        vnf_polyhedron(vnf, convexity=convexity);
+        children();
+    }
+}
+
+
+function heightfield(data, size=[100,100], bottom=-20, maxz=100, xrange=[-1:0.04:1], yrange=[-1:0.04:1], style="default", anchor=CENTER, spin=0, orient=UP) =
+    let(
+        dummy=is_function(data) ? echo("***** heightfield() is deprecated and will be removed in a future version.  For displaying functions use plot3d().  *****")
+                                : echo("***** heightfield() is deprecated and will be removed in a future version.  For displaying arrays use textured_tile() *****")
+    )
+    assert(is_list(data) || is_function(data))
+    let(
+        size = is_num(size)? [size,size] : point2d(size),
+        xvals = is_list(data)
+          ? [for (i=idx(data[0])) i]
+          : assert(is_list(xrange)||is_range(xrange)) [for (x=xrange) x],
+        yvals = is_list(data)
+          ? [for (i=idx(data)) i]
+          : assert(is_list(yrange)||is_range(yrange)) [for (y=yrange) y],
+        xcnt = len(xvals),
+        minx = min(xvals),
+        maxx = max(xvals),
+        ycnt = len(yvals),
+        miny = min(yvals),
+        maxy = max(yvals),
+        verts = is_list(data) ? [
+                for (y = [0:1:ycnt-1]) [
+                    for (x = [0:1:xcnt-1]) [
+                        size.x * (x/(xcnt-1)-0.5),
+                        size.y * (y/(ycnt-1)-0.5),
+                        min(max(data[y][x],bottom+0.1),maxz)
+                    ]
+                ]
+            ] : [
+                for (y = yrange) [
+                    for (x = xrange) let(
+                        z = data(x,y)
+                    ) [
+                        size.x * ((x-minx)/(maxx-minx)-0.5),
+                        size.y * ((y-miny)/(maxy-miny)-0.5),
+                        min(maxz, max(bottom+0.1, default(z,0)))
+                    ]
+                ]
+            ],
+        vnf = vnf_join([
+            vnf_vertex_array(verts, style=style, reverse=true),
+            vnf_vertex_array([
+                verts[0],
+                [for (v=verts[0]) [v.x, v.y, bottom]],
+            ]),
+            vnf_vertex_array([
+                [for (v=verts[ycnt-1]) [v.x, v.y, bottom]],
+                verts[ycnt-1],
+            ]),
+            vnf_vertex_array([
+                [for (r=verts) let(v=r[0]) [v.x, v.y, bottom]],
+                [for (r=verts) let(v=r[0]) v],
+            ]),
+            vnf_vertex_array([
+                [for (r=verts) let(v=r[xcnt-1]) v],
+                [for (r=verts) let(v=r[xcnt-1]) [v.x, v.y, bottom]],
+            ]),
+            vnf_vertex_array([
+                [
+                    for (v=verts[0]) [v.x, v.y, bottom],
+                    for (r=verts) let(v=r[xcnt-1]) [v.x, v.y, bottom],
+                ], [
+                    for (r=verts) let(v=r[0]) [v.x, v.y, bottom],
+                    for (v=verts[ycnt-1]) [v.x, v.y, bottom],
+                ]
+            ])
+        ])
+    ) reorient(anchor,spin,orient, vnf=vnf, p=vnf);
+
+
+/// Function&Module: cylindrical_heightfield()
+/// Synopsis: Generates a cylindrical 3d surface from a 2D grid of values.
+/// SynTags: Geom, VNF
+/// Topics: Extrusion, Textures, Knurling, Heightfield
+/// Usage: As Function
+///   vnf = cylindrical_heightfield(data, l|length=|h=|height=, r|d=, [base=], [transpose=], [aspect=]);
+/// Usage: As Module
+///   cylindrical_heightfield(data, l|length=|h=|height=, r|d=, [base=], [transpose=], [aspect=]) [ATTACHMENTS];
+/// Description:
+///   Given a regular rectangular 2D grid of scalar values, or a function literal of signature (x,y), generates
+///   a cylindrical 3D surface where the height at any given point above the radius `r=`, is the scalar value
+///   for that position.
+///   One script to convert a grayscale image to a heightfield array in a .scad file can be found at:
+///   https://raw.githubusercontent.com/BelfrySCAD/BOSL2/master/scripts/img2scad.py
+/// Arguments:
+///   data = This is either the 2D rectangular array of heights, or a function literal of signature `(x, y)`.
+///   l / length / h / height = The length of the cylinder to wrap around.
+///   r = The radius of the cylinder to wrap around.
+///   ---
+///   r1 = The radius of the bottom of the cylinder to wrap around.
+///   r2 = The radius of the top of the cylinder to wrap around.
+///   d = The diameter of the cylinder to wrap around.
+///   d1 = The diameter of the bottom of the cylinder to wrap around.
+///   d2 = The diameter of the top of the cylinder to wrap around.
+///   base = The radius for the bottom of the heightfield object to create.  Any heights smaller than this are truncated to slightly above this height.  Default: -20
+///   transpose = If true, swaps the radial and length axes of the data.  Default: false
+///   aspect = The aspect ratio of the generated heightfield at the surface of the cylinder.  Default: 1
+///   xrange = A range of values to iterate X over when calculating a surface from a function literal.  Default: [-1 : 0.01 : 1]
+///   yrange = A range of values to iterate Y over when calculating a surface from a function literal.  Default: [-1 : 0.01 : 1]
+///   maxh = The maximum height above the radius to model.  Truncates anything taller to this height.  Default: 99
+///   style = The style of subdividing the quads into faces.  Valid options are "default", "alt", and "quincunx".  Default: "default"
+///   convexity = Max number of times a line could intersect a wall of the surface being formed. Module only.  Default: 10
+///   anchor = Translate so anchor point is at origin (0,0,0).  See [anchor](attachments.scad#subsection-anchor).  Default: `CENTER`
+///   spin = Rotate this many degrees around the Z axis.  See [spin](attachments.scad#subsection-spin).  Default: `0`
+///   orient = Vector to rotate top toward.  See [orient](attachments.scad#subsection-orient).  Default: `UP`
+/// Example(VPD=400;VPR=[55,0,150]):
+///   cylindrical_heightfield(l=100, r=30, base=5, data=[
+///       for (y=[-180:4:180]) [
+///           for(x=[-180:4:180])
+///           5*cos(5*norm([x,y]))+5
+///       ]
+///   ]);
+/// Example(VPD=400;VPR=[55,0,150]):
+///   cylindrical_heightfield(l=100, r1=60, r2=30, base=5, data=[
+///       for (y=[-180:4:180]) [
+///           for(x=[-180:4:180])
+///           5*cos(5*norm([x,y]))+5
+///       ]
+///   ]);
+/// Example(VPD=400;VPR=[55,0,150]): Heightfield by Function
+///   fn = function (x,y) 5*sin(x*360)*cos(y*360)+5;
+///   cylindrical_heightfield(l=100, r=30, data=fn);
+/// Example(VPD=400;VPR=[55,0,150]): Heightfield by Function, with Specific Ranges
+///   fn = function (x,y) 2*cos(5*norm([x,y]));
+///   cylindrical_heightfield(
+///       l=100, r=30, base=5, data=fn,
+///       xrange=[-180:2:180], yrange=[-180:2:180]
+///   );
+
+
+function cylindrical_heightfield(
+    data, l, r, base=1,
+    transpose=false, aspect=1,
+    style="min_edge", maxh=99,
+    xrange=[-1:0.01:1],
+    yrange=[-1:0.01:1],
+    r1, r2, d, d1, d2, h, height, length, 
+    anchor=CTR, spin=0, orient=UP
+) =
+    let(
+        dummy=is_function(data)
+           ? echo("***** cylindrical_heightfield() is deprecated and will be removed in a future version.  For creating functions on cylinders use plot_revolution(). *****")
+           : echo("***** cylindrical_heightfield() is deprecated and will be removed in a future version.  For displaying arrays on a cylinder use rotate_sweep() *****"),
+        l = one_defined([l, h, height, length], "l,h,height,l"),
+        r1 = get_radius(r1=r1, r=r, d1=d1, d=d),
+        r2 = get_radius(r1=r2, r=r, d1=d2, d=d)
+    )
+    assert(is_finite(l) && l>0, "\nMust supply one of l=, h=, or height= as a finite positive number.")
+    assert(is_finite(r1) && r1>0, "\nMust supply one of r=, r1=, d=, or d1= as a finite positive number.")
+    assert(is_finite(r2) && r2>0, "\nMust supply one of r=, r2=, d=, or d2= as a finite positive number.")
+    assert(is_finite(base) && base>0, "\nMust supply base= as a finite positive number.")
+    assert(is_matrix(data)||is_function(data), "\ndata= must be a function literal, or contain a 2D array of numbers.")
+    let(
+        xvals = is_list(data)? [for (x = idx(data[0])) x] :
+            is_range(xrange)? [for (x = xrange) x] :
+            assert(false, "\nxrange= must be given as a range if data= is a function literal."),
+        yvals = is_list(data)? [for (y = idx(data)) y] :
+            is_range(yrange)? [for (y = yrange) y] :
+            assert(false, "\nyrange= must be given as a range if data= is a function literal."),
+        xlen = len(xvals),
+        ylen = len(yvals),
+        stepy = l / (ylen-1),
+        stepx = stepy * aspect,
+        maxr = max(r1,r2),
+        circ = 2 * PI * maxr,
+        astep = 360 / circ * stepx,
+        arc = astep * (xlen-1),
+        bsteps = round(segs(maxr-base) * arc / 360),
+        bstep = arc / bsteps
+    )
+    assert(stepx*xlen <= circ, str("\nheightfield (",xlen," x ",ylen,") needs a radius of at least ",maxr*stepx*xlen/circ,"."))
+    let(
+        verts = [
+            for (yi = idx(yvals)) let(
+                z = yi * stepy - l/2,
+                rr = lerp(r1, r2, yi/(ylen-1))
+            ) [
+                cylindrical_to_xyz(rr-base, -arc/2, z),
+                for (xi = idx(xvals)) let( a = xi*astep )
+                    let(
+                        rad = transpose? (
+                                is_list(data)? data[xi][yi] : data(yvals[yi],xvals[xi])
+                            ) : (
+                                is_list(data)? data[yi][xi] : data(xvals[xi],yvals[yi])
+                            ),
+                        rad2 = constrain(rad, 0.01-base, maxh)
+                    )
+                    cylindrical_to_xyz(rr+rad2, a-arc/2, z),
+                cylindrical_to_xyz(rr-base, arc/2, z),
+                for (b = [1:1:bsteps-1]) let( a = arc/2-b*bstep )
+                    cylindrical_to_xyz((z>0?r2:r1)-base, a, l/2*(z>0?1:-1)),
+            ]
+        ],
+        vnf = vnf_vertex_array(verts, caps=true, col_wrap=true, reverse=true, style=style)
+    ) reorient(anchor,spin,orient, r1=r1, r2=r2, l=l, p=vnf);
+
+
+module cylindrical_heightfield(
+    data, l, r, base=1,
+    transpose=false, aspect=1,
+    style="min_edge", convexity=10,
+    xrange=[-1:0.01:1], yrange=[-1:0.01:1],
+    maxh=99, r1, r2, d, d1, d2, h, height, length,
+    anchor=CTR, spin=0, orient=UP
+) {
+    l = one_defined([l, h, height, length], "l,h,height,length");
+    r1 = get_radius(r1=r1, r=r, d1=d1, d=d);
+    r2 = get_radius(r1=r2, r=r, d1=d2, d=d);
+    vnf = cylindrical_heightfield(
+        data, l=l, r1=r1, r2=r2, base=base,
+        xrange=xrange, yrange=yrange,
+        maxh=maxh, transpose=transpose,
+        aspect=aspect, style=style
+    );
+    attachable(anchor,spin,orient, r1=r1, r2=r2, l=l) {
+        vnf_polyhedron(vnf, convexity=convexity);
+        children();
+    }
+}
+
+
+// Module: ruler()
+// Synopsis: Creates a ruler.
+// SynTags: Geom
+// Topics: Distance
+// Usage:
+//   ruler(length, width, [thickness=], [depth=], [labels=], [pipscale=], [maxscale=], [colors=], [alpha=], [unit=], [inch=]) [ATTACHMENTS];
+// Description:
+//   Creates an attachable ruler for checking dimensions of the model.  The rule appears only in preview mode (F5) and is not displayed
+//   when the model is rendered (F6).  
+// Arguments:
+//   length = length of the ruler.  Default 100
+//   width = width of the ruler.  Default: size of the largest unit division
+//   ---
+//   thickness = thickness of the ruler. Default: 1
+//   depth = the depth of mark subdivisions. Default: 3
+//   labels = draw numeric labels for depths where labels are larger than 1.  Default: false
+//   pipscale = width scale of the pips relative to the next size up.  Default: 1/3
+//   maxscale = log10 of the maximum width divisions to display.  Default: based on input length
+//   colors = colors to use for the ruler, a list of two values.  Default: `["black","white"]`
+//   alpha = transparency value.  Default: 1.0
+//   unit = unit to mark.  Scales the ruler marks to a different length.  Default: 1
+//   inch = set to true for a ruler scaled to inches (assuming base dimension is mm).  Default: false
+//   anchor = Translate so anchor point is at origin (0,0,0).  See [anchor](attachments.scad#subsection-anchor).  Default: `LEFT+BACK+TOP`
+//   spin = Rotate this many degrees around the Z axis.  See [spin](attachments.scad#subsection-spin).  Default: `0`
+//   orient = Vector to rotate top toward.  See [orient](attachments.scad#subsection-orient).  Default: `UP`
+// Examples(2D,Big):
+//   ruler(100,depth=3);
+//   ruler(100,depth=3,labels=true);
+//   ruler(27);
+//   ruler(27,maxscale=0);
+//   ruler(100,pipscale=3/4,depth=2);
+//   ruler(100,width=2,depth=2);
+// Example(2D,Big):  Metric vs Imperial
+//   ruler(12,width=50,inch=true,labels=true,maxscale=0);
+//   fwd(50)ruler(300,width=50,labels=true);
+
+module ruler(length=100, width, thickness=1, depth=3, labels=false, pipscale=1/3, maxscale,
+             colors=["black","white"], alpha=1.0, unit=1, inch=false, anchor=LEFT+BACK+TOP, spin=0, orient=UP)
+{
+    if ($preview){
+        checks =
+            assert(depth<=5, "\nCannot render scales smaller than depth=5")
+            assert(len(colors)==2, "\n'colors' must contain a list of exactly two colors.");
+        length = inch ? INCH * length : length;
+        unit = inch ? INCH*unit : unit;
+        maxscale = is_def(maxscale)? maxscale : floor(log(length/unit-_EPSILON));
+        scales = unit * [for(logsize = [maxscale:-1:maxscale-depth+1]) pow(10,logsize)];
+        widthfactor = (1-pipscale) / (1-pow(pipscale,depth));
+        width = default(width, scales[0]);
+        widths = width * widthfactor * [for(logsize = [0:-1:-depth+1]) pow(pipscale,-logsize)];
+        offsets = concat([0],cumsum(widths));
+        attachable(anchor,spin,orient, size=[length,width,thickness]) {
+            translate([-length/2, -width/2, 0])
+            for(i=[0:1:len(scales)-1]) {
+                count = ceil(length/scales[i]);
+                fontsize = 0.5*min(widths[i], scales[i]/ceil(log(count*scales[i]/unit)));
+                back(offsets[i]) {
+                    xcopies(scales[i], n=count, sp=[0,0,0]) union() {
+                        actlen = ($idx<count-1) || approx(length%scales[i],0) ? scales[i] : length % scales[i];
+                        color(colors[$idx%2], alpha=alpha) {
+                            w = i>0 ? quantup(widths[i],1/1024) : widths[i];    // What is the i>0 test supposed to do here?
+                            cube([quantup(actlen,1/1024),quantup(w,1/1024),thickness], anchor=FRONT+LEFT);
+                        }
+                        mark =
+                            i == 0 && $idx % 10 == 0 && $idx != 0 ? 0 :
+                            i == 0 && $idx % 10 == 9 && $idx != count-1 ? 1 :
+                            $idx % 10 == 4 ? 1 :
+                            $idx % 10 == 5 ? 0 : -1;
+                        flip = 1-mark*2;
+                        if (mark >= 0) {
+                            marklength = min(widths[i]/2, scales[i]*2);
+                            markwidth = marklength*0.4;
+                            translate([mark*scales[i], widths[i], 0]) {
+                                color(colors[1-$idx%2], alpha=alpha) {
+                                    linear_extrude(height=thickness+scales[i]/100, convexity=2, center=true) {
+                                        polygon(scale([flip*markwidth, marklength],p=[[0,0], [1, -1], [0,-0.9]]));
+                                    }
+                                }
+                            }
+                        }
+                        if (labels && scales[i]/unit+_EPSILON >= 1) {
+                            color(colors[($idx+1)%2], alpha=alpha) {
+                                linear_extrude(height=thickness+scales[i]/100, convexity=2, center=true) {
+                                    back(scales[i]*.02) {
+                                        text(text=str( $idx * scales[i] / unit), size=fontsize, halign="left", valign="baseline");
+                                    }
+                                }
+                            }
+                        }
+
+                    }
+                }
+            }
+            children();
+        }
+    }
+}
+
+module polyhedron(points, faces, convexity)
+  attachable(){
+     if ($children>0)
+        _polyhedron(points=points, faces=faces, convexity=convexity) children();
+     else
+        _polyhedron(points=points, faces=faces, convexity=convexity);       
+     union(){}
+  }
+
+module surface(file,center,convexity,invert)
+  attachable(){
+    if ($children>0)
+       _surface(file=file,center=center,convexity=convexity,invert=invert) children();
+    else
+       _surface(file=file,center=center,convexity=convexity,invert=invert);
+    union(){}
+  }
+
+
+// vim: expandtab tabstop=4 shiftwidth=4 softtabstop=4 nowrap
+
+
