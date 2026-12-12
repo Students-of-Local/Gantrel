@@ -103,6 +103,12 @@ class Motion(unittest.TestCase):
         data["checks"] = [[[0,1],"latch",[[1e6,0,0],[.1,0,0]],0]]
         self.assertEqual(m.verify(data), 1)
 
+    def test_only_final_target_misses(self):
+        data = study()
+        data["checks"] = [[[0,2],"latch",[[1,0,1],[1,3,1]],.5]]
+        with self.assertRaisesRegex(ValueError, "latch at 2 missed by 1"):
+            m.verify(data)
+
     def test_invalid_segment(self):
         data = study()
         p = [1,1,1]
