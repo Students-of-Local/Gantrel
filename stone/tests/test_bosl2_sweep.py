@@ -82,3 +82,117 @@ def test_reindex_closing_slice(tmp_path, openscad):
         }
     """)
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("lead,expected", [
+    ("lead_in_ang1=90", 3), ("lead_in_ang2=270", 4),
+    ("lead_in_ang=180", 4), ("lead_in_ang1=-90", 2),
+    ("lead_in1=5*PI", 3),
+])
+def test_spiral_preview_turns(tmp_path, openscad, lead, expected):
+    lib = Path(__file__).resolve().parents[1] / "vendor/BOSL2/std.scad"
+    src = tmp_path / "spiral.scad"
+    out = tmp_path / "spiral.csg"
+    src.write_text(f"include <{lib}>\n"
+                   f"spiral_sweep(square(1), h=10, r=10, turns=1, {lead}, $fn=16);")
+    result = subprocess.run([openscad, "--hardwarnings", "-o", out, src],
+                            capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0 and "ERROR:" not in result.stderr, result.stderr
+    assert f"convexity = {expected})" in out.read_text()
+
+
+def test_textured_revolution_closure(tmp_path, openscad):
+    result, _ = render(tmp_path, openscad, """
+        module check(expected) {
+            echo("closure", $sweep_closed);
+            assert($sweep_closed==expected, $sweep_closed);
+            cube(1);
+        }
+        profile=[[10,-2],[10,2]];
+        img=[[0,0,0],[0,1,0],[0,0,0]];
+        rotate_sweep(profile,texture=img,tex_reps=[1,1],caps=true,pixel_aspect=1)
+            check(false);
+        rotate_sweep(profile,texture=img,tex_reps=[1,1],caps=true,tex_aspect=1)
+            check(false);
+        rotate_sweep(right(10,square(2))) check(true);
+        rotate_sweep(right(10,square(2)),angle=90) check(false);
+    """)
+    assert result.returncode == 0 and "ERROR:" not in result.stderr, result.stderr
+
+    assert result.stderr.count('ECHO: "closure", false') == 3
+    assert result.stderr.count('ECHO: "closure", true') == 1
+
+
+def test_rounded_profile_sweep(tmp_path, openscad):
+    result, _ = render(tmp_path, openscad, """
+        for(rev=[false,true]) {
+            rect=square([10,6],center=true);
+            path=round_corners(rev?reverse(rect):rect,r=1,$fn=64);
+            assert(is_polygon_clockwise(path)!=rev);
+            assert(abs(abs(polygon_area(path))-(56+PI))<.01);
+            v=linear_sweep(path,height=4);
+            assert(vnf_boundary(v)==[]);
+            assert(abs(vnf_volume(v)-4*(56+PI))<.04);
+        }
+    """)
+    assert result.returncode == 0 and "ERROR:" not in result.stderr, result.stderr
+
+
+def test_aspect_closes_unequal_texture_edges(tmp_path, openscad):
+    result, _ = render(tmp_path, openscad, """
+        profile=[[1,0],[1,1]];
+        img=[[0,0,0,0],[0,0,0,.1],[0,0,0,0]];
+        v=rotate_sweep(profile,texture=img,tex_reps=[1,1],caps=true,tex_aspect=2*PI);
+        assert(vnf_boundary(v)==[],vnf_boundary(v));
+        rotate_sweep(profile,texture=img,tex_reps=[1,1],caps=true,tex_aspect=2*PI)
+            echo("full", $sweep_closed);
+    """)
+    assert result.returncode == 0 and "ERROR:" not in result.stderr, result.stderr
+    assert 'ECHO: "full", true' in result.stderr
+
+
+@pytest.mark.parametrize("axis", [False, True])
+def test_aspect_uses_wall_perimeter(tmp_path, openscad, axis):
+    result, _ = render(tmp_path, openscad, f"axis={str(axis).lower()};" + """
+        profile=right(axis?1:10,square(2,center=true));
+        img=repeat([0,0,0,0],4);
+        v=rotate_sweep(profile,texture=img,tex_reps=[1,1],tex_aspect=1);
+        // Four corner samples. Opening the axis edge leaves three sides at mean radius 1.
+        expected=360*(axis ? 6 : 8)/(2*PI*(axis ? 1 : 10));
+        angles=[for(p=v[0]) if(norm(point2d(p))>0.01) posmod(atan2(p.y,p.x),360)];
+        assert(approx(max(angles),expected),[max(angles),expected]);
+    """)
+    assert result.returncode == 0 and "ERROR:" not in result.stderr, result.stderr
+
+
+def test_pixel_interval_mismatch(tmp_path, openscad):
+    result, _ = render(tmp_path, openscad, """
+        v=rotate_sweep([[1,0],[1,1]],texture=repeat([0,0,0,0],3),
+                       tex_reps=[1,1],caps=true,pixel_aspect=4*PI/3);
+        echo(vnf_volume(v));
+    """)
+    assert result.returncode != 0 and "pixel_aspect needs a wrap column" in result.stderr
+
+
+def test_pixel_interval_spacing(tmp_path, openscad):
+    result, _ = render(tmp_path, openscad, """
+        v=rotate_sweep([[1,0],[1,1]],texture=repeat([0,0,0,0],3),
+                       tex_reps=[1,1],caps=true,pixel_aspect=PI,tex_extra=[1,0]);
+        a=[for(p=v[0]) if(p.z==0 && norm(point2d(p))>.5) atan2(p.y,p.x)];
+        assert(approx(sort(unique([for(t=a) round(posmod(t,360))])),[0,90,180,270]));
+        assert(vnf_boundary(v)==[]);
+    """)
+    assert result.returncode == 0 and "ERROR:" not in result.stderr, result.stderr
+
+
+@pytest.mark.parametrize("texture", ['"ribs"', '[[0,0,0,0],[1,1,1,1],[1,1,1,1]]'])
+def test_single_tile_end_rings(tmp_path, openscad, texture):
+    result, _ = render(tmp_path, openscad, f"img={texture};" + """
+        v=rotate_sweep([[10,0],[10,5]], texture=img, tex_reps=[1,1],caps=true,
+                       tex_taper=is_string(img)?undef:.5);
+        assert(vnf_boundary(v)==[] && vnf_volume(v)>0);
+        assert(approx(min(column(v[0],2)),0) && approx(max(column(v[0],2)),5));
+        if(!is_string(img)) for(p=v[0]) if(p.z==5 && norm(p)>6)
+            assert(approx(norm(point2d(p)),10));
+    """)
+    assert result.returncode == 0 and "ERROR:" not in result.stderr, result.stderr

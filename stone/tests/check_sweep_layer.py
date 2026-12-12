@@ -1,8 +1,8 @@
-"""Test the staged prefix with the BOSL2 directory from Stone 132a9d4.
+"""Test the staged sweeps with the BOSL2 directory from Stone 132a9d4.
 
 Run python stone/tests/check_sweep_layer.py PATH_TO_BOSL2. Only the missing
 SCAD files are taken from the donor, checked against the migration pin.
-The active include path stays untouched. Retire this helper with the split.
+The active include path stays untouched. Retire this helper when the library and test fixtures land.
 """
 import hashlib
 from pathlib import Path
@@ -14,7 +14,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 LIB = HERE.parent / "vendor/BOSL2"
-PIN = "acaed96030545cbc0cb936b4ea8c4aefe26ced4de33723c3bcfe3a123d21a374"
+PIN = "39a308d4a088ed8ae5590885b5513cdcbc16370e8f6a541bab4dedf4f2bfa82d"
 
 
 def check(donor, work):
@@ -29,7 +29,6 @@ def check(donor, work):
     lib.mkdir(parents=True)
     for source in LIB.glob("*.scad"):
         shutil.copyfile(source, lib / source.name)
-    extras["skin.scad"] = (LIB / "skin.scad.part").read_bytes() + extras["skin.scad"][188645:]
     for name, data in extras.items():
         (lib / name).write_bytes(data)
     tests = work / "tests"
