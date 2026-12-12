@@ -2812,3 +2812,2557 @@ module sweep(shape, transforms, closed=false, caps, style="min_edge", convexity=
 
 
 
+// Section: Attaching children to sweeps
+
+
+// Module: sweep_attach()
+// Synopsis: Attach children to sides of a path_sweep parent object
+// SynTags: Geom
+// Topics: Extrusion, Sweep, Paths
+// See Also: path_sweep()
+// Usage:
+//   path_sweep(...) { sweep_attach(parent, [child], [frac], [idx=], [pathlen=], [spin=], [overlap=], [atype=]) CHILDREN; }
+//   sweep(...) { sweep_attach(parent, [child], [frac], [idx=], [pathlen=], [spin=], [overlap=], [atype=]) CHILDREN; }
+// Description:
+//   Attaches children to the sides of a {{path_sweep()}} or {{sweep()}} object.  You supply a position along the path,
+//   either by path fraction, length, or index.  In the case of `sweep()` objects the path is defined as the path traced out
+//   by the origin of the shape under the transformation list.  Objects are attached with their UP direction aligned with
+//   the anchor for the profile and their BACK direction pointing in the direction of the sweep.
+//   .
+//   Like {{attach()}} this module has a parent-child anchor mode where you specify the child anchor and it is
+//   aligned with the anchor on the sweep.  As with {{attach()}}, the child `anchor` and `orient` parameters are ignored.
+//   Alternatively, you can use parent anchor mode, giving only the parent anchor and the child appears at its
+//   child-specified (default) anchor point.  The spin parameter spins the child around the attachment anchor axis.  
+//   .
+//   For a path_sweep() with no scaling, if you give a location or index that is exactly at one of the sections, the normal is in the plane
+//   of the section.  In the general case if you give a location in between sections the normal is normal to the facet.  If you
+//   give a location at a section in the general case the normal is the average of the normals of the two adjacent facets.  
+//   For twisted or other complicated sweeps the normals may not be accurate.  If you need accurate normals for such shapes, you must
+//   use the anchors for the VNF swept shape directly&mdash;it is a tradeoff between easy specification of the anchor location on the
+//   swept object, which may be difficult with direct anchors, and accuracy of the normal.
+//   .
+//   For closed sweeps the index wraps around and can be positive or negative.  For sweeps that are not closed the index must
+//   be positive and no longer than the length of the path.  In some cases for closed path_sweeps the shape can be a Möbius strip
+//   and it may take more than one cycle to return to the starting point.  The extra twist is properly handled in this case.
+//   If you construct a Möbius strip using the generic {{sweep()}} then information about the amount of twist is not available
+//   to `sweep_attach()` so it is not handled automatically.  
+//   .
+//   The anchor you give acts as a 2D anchor to the path or region used by the sweep, in the XY plane as that shape appears
+//   before it is transformed to form the swept object.  As with {{region()}}, you can control the anchor using `cp` and `atype`, 
+//   and you can check the anchors by using the same anchors with {{region()}} in a two dimensional test case.
+//   .
+//   Note that {{path_sweep2d()}} does not support `sweep_attach()` because it doesn't compute the transform list, which is
+//   the input used to calculate the attachment transform.  
+// Arguments:
+//   parent = 2d anchor to the shape used in the path_sweep parent
+//   child = optional 3d anchor for anchoring the child to the parent
+//   frac = position along the path_sweep path as a fraction of total length
+//   ---
+//   idx = index into the path_sweep path (use instead of frac)
+//   pathlen = Distance along the sweep path from its start. Use instead of frac or idx.
+//   spin = spin the child this amount around the anchor axis.  Default: 0
+//   overlap = Amount to lower the shape into the parent.  Default: 0
+//   cp = Centerpoint for determining intersection anchors or centering the shape.  Determintes the base of the anchor vector.  Can be "centroid", "mean", "box" or a 2D point.  Default: "centroid"
+//   atype = Set to "hull" or "intersect" to select anchor type.  Default: "hull"
+// Anchor Types:
+//   "hull" = Anchors to the virtual convex hull of the region.
+//   "intersect" = Anchors to the outer edge of the region.
+// Example(Med,NoAxes,VPT=[4.75027,0.805639,-3.50893],VPR=[66.9,0,219.6],VPD=213.382): This example shows several children positioned at different places on the parent.  The blue cone is positioned using its TOP anchor and is sunk into the parent with overlay.  The three orange cubes show how they rotate to follow the local sweep direction.  
+//   function a(h) = arc(points=[[-20,0],[0,h],[20,0]],n=24);
+//   shape = concat(
+//                  a(2), // bottom
+//                  back(6,reverse(a(4))) // top
+//           );
+//   path = xrot(90,path3d(arc(points=[[-40,0],[0,5],[40,-20]],n=36)));
+//   path_sweep(shape,path) {
+//       sweep_attach(BACK,BOT,0.2) recolor("red") cyl(d1=5,d2=0,h=8,$fn=12);
+//       sweep_attach(BACK,TOP,0.5,overlap=3) recolor("blue") cyl(d1=5,d2=0,h=8,$fn=12);
+//       sweep_attach(RIGHT,BOT,idx=15) recolor("orange") cuboid([3,3,5]);
+//       sweep_attach(RIGHT,BOT,idx=1) recolor("orange") cuboid([3,3,5]);
+//       sweep_attach(RIGHT,BOT,idx=32) recolor("orange") cuboid([3,3,5]);        
+//   }
+// Example(VPT=[20.7561,8.89872,0.901718],VPR=[32.6,0,338.8],VPD=66.9616,NoAxes): In this example with scaling the objects' normals are not in the plane of the path_sweep sections.  
+//   shape = hexagon(r=4);
+//   path = xscale(2,arc(r=15, angle=[0,75],n=10));
+//   path_sweep(shape,path,scale=3)
+//   {  
+//      sweep_attach(RIGHT,BOT,0)
+//         color_this("red")cuboid([1,1,4]);
+//      sweep_attach(RIGHT,BOT,0.5)
+//         color_this("blue")cuboid([1,1,4]);
+//      sweep_attach(BACK,BOT,1/3)
+//         color_this("lightblue")prismoid(3,1,3);
+//   }
+// Example(Med): This pentagonal torus is a mobius strip.  It takes five times around to return to your starting point.  Here the red box has gone 4.4 times around.  
+//   ellipse = xscale(2, p=circle($fn=64, r=3));
+//   pentagon = subdivide_path(pentagon(r=1), 30);
+//   path_sweep(pentagon, path3d(ellipse),
+//              closed=true, twist=360*2/5,symmetry=5)
+//     sweep_attach(RIGHT,BOT,4.4) color("red") cuboid([.25,.25,3]);
+// Example(VPT=[17.1585,9.05454,50.69],VPR=[67.6,0,64.9],VPD=292.705,NoAxes): Example using {{sweep()}}
+//   function f(x) = 3 - 2.5 * x;
+//   function r(x) = 2 * 180 * x * x * x;
+//   pathstep = 1;
+//   height = 100;
+//   shape_points = subdivide_path(square(10),40,closed=true);
+//   path_transforms = [for (i=[0:pathstep:height]) let(t=i/height) up(i) * scale([f(t),f(t),i]) * zrot(r(t))];
+//   sweep(shape_points, path_transforms){
+//     sweep_attach(RIGHT,BOT,idx=33)
+//           color_this("red")cuboid([5,5,5]);
+//     sweep_attach(FWD,BOT,idx=65)
+//           color_this("red")cuboid([5,5,5]);
+//   }
+
+module sweep_attach(parent, child, frac, idx, pathlen, spin=0, overlap=0, atype="hull", cp="centroid")
+{
+    $attach_to=child;
+    req_children($children);
+    dummy=assert(is_def($sweep_transforms), "\nsweep_attach() must be used as a child of sweep() or path_sweep().")
+          assert(in_list(atype,_ANCHOR_TYPES), "\nAnchor type must be \"hull\" or \"intersect\".")
+          assert(num_defined([idx,frac,pathlen])==1, "\nMust define exactly one of idx, frac, and pathlen.")
+          assert(is_undef(idx) || is_finite(idx), "\nidx must be a number.")
+          assert(is_undef(frac) || is_finite(frac), "\nfrac must be a number.")
+          assert(is_undef(pathlen) || is_finite(pathlen), "\npathlen must be a number.");
+    closed=default($sweep_closed,false);
+    path=is_def($sweep_path) ? $sweep_path : [for(T=$sweep_transforms) apply(T,CTR)];
+    period=len(path);
+    seglen=path_segment_lengths(path,closed=closed);
+    pathcum=[0,each cumsum(seglen)];
+    totlen=last(pathcum);
+    parmset=is_def(idx) ? "idx" : is_def(frac) ? "frac" : "pathlen";
+    distance=is_def(pathlen) ? pathlen : is_def(frac) ? frac*totlen : undef;
+    check=assert(is_undef(distance) || totlen>0, "\nCannot locate a distance on a zero-length sweep path.")
+          assert(closed || is_undef(distance) || (distance>=0 && distance<=totlen),
+                 str("\n",parmset," must be between zero and the end of the path."));
+    pathtable=[for(k=idx(pathcum)) [pathcum[k],k]];
+    i=_force_int(is_def(idx) ? idx : closed
+        ? lookup(posmod(distance,totlen),pathtable)+period*floor(distance/totlen)
+        : lookup(distance,pathtable));
+    checkindex=assert(closed || (i>=0 && i<=period-1),
+                      str("\n",parmset," is outside the sweep path."));
+    // path_sweep adds a closing transform. It is not an additional path segment.
+    // Use the actual closure rotation, including the automatically corrected twist.
+    cycle_twist=!closed || len($sweep_transforms)!=period+1 ? 0 :
+        let(S=scale(is_def($sweep_scales) ? $sweep_scales[0] : 1),
+            first=$sweep_transforms[0]*matrix_inverse(S),
+            final=last($sweep_transforms)*matrix_inverse(S),
+            turn=rot_inverse(first)*final)
+        atan2(turn[1][0],turn[0][0]);
+    geom=attach_geom(region=force_region($sweep_shape),two_d=true,extent=atype=="hull",cp=cp);
+    anch=_find_anchor(parent,geom);
+    anchor_pos=point3d(anch[1]);
+    anchor_dir=point3d(anch[2]);
+    prevind=is_int(i) ? (!closed && i==0 ? undef : i-1) : floor(i);
+    nextind=is_int(i) ? (!closed && i==period-1 ? undef : i+1) : ceil(i);
+    uniform=is_undef($sweep_scales) ? false :
+        all_equal([if(is_def(prevind)) select($sweep_scales,prevind),
+                   select($sweep_scales,floor(i)),
+                   if(is_def(nextind)) select($sweep_scales,nextind)]);
+    if (is_int(i) && uniform) {
+        multmatrix(_sweep_transform_at(i,period,cycle_twist))
+            translate(anchor_pos)
+            frame_map(z=anchor_dir,y=UP)
+            zrot(spin) down(overlap) children();
+    } else if (is_int(i) && all_defined([prevind,nextind])) {
+        prevlen=select(seglen,i-1);
+        nextlen=select(seglen,i);
+        frac1=1-0.1*min(prevlen,nextlen)/prevlen;
+        frac2=0.1*min(prevlen,nextlen)/nextlen;
+        dirsprev=_find_ps_dir(frac1,prevind,i,anchor_pos,anchor_dir,period,cycle_twist);
+        dirsnext=_find_ps_dir(frac2,i,nextind,anchor_pos,anchor_dir,period,cycle_twist);
+        pos=apply(_sweep_transform_at(i,period,cycle_twist),anchor_pos);
+        normal=dirsprev[2]+dirsnext[2];
+        ydir=cross(cross(normal,dirsprev[1]+dirsnext[1]),normal);
+        translate(pos) rotate(v=normal,a=spin)
+            frame_map(y=ydir,z=normal) down(overlap) children();
+    } else {
+        interp=is_undef(prevind) ? 0 : is_undef(nextind) ? 1 : i-floor(i);
+        dirs=_find_ps_dir(interp,first_defined([prevind,i]),first_defined([nextind,i]),
+                          anchor_pos,anchor_dir,period,cycle_twist);
+        translate(dirs[0]) rotate(v=dirs[2],a=spin)
+            frame_map(y=dirs[1],z=dirs[2]) down(overlap) children();
+    }
+}
+
+function _force_int(x) = approx(round(x),x) ? round(x) : x;
+
+/// Integer section lookup, preserving the closure rotation on either side of every seam.
+function _sweep_transform_at(i,period,cycle_twist=0) =
+    let(k=posmod(i,period), turns=floor(i/period), T=$sweep_transforms[k])
+    turns==0 || cycle_twist==0 ? T :
+    let(S=scale(is_def($sweep_scales) ? select($sweep_scales,k) : 1))
+    T * matrix_inverse(S) * zrot(turns*cycle_twist) * S;
+
+/// Returns [position, sweep direction, surface normal] on a facet between two sections.
+function _find_ps_dir(frac,prevind,nextind,anchor_pos,anchor_dir,period,cycle_twist=0) =
+    let(
+        prevT=_sweep_transform_at(prevind,period,cycle_twist),
+        nextT=_sweep_transform_at(nextind,period,cycle_twist),
+        prevpos=apply(prevT,anchor_pos),
+        nextpos=apply(nextT,anchor_pos),
+        curpos=lerp(prevpos,nextpos,frac),
+        curposdir=lerp(apply(prevT,anchor_pos+anchor_dir),apply(nextT,anchor_pos+anchor_dir),frac),
+        dir=curposdir-curpos,
+        normal_plane=plane_from_normal(nextpos-prevpos,curpos),
+        other_plane=plane3pt(nextpos,prevpos,curposdir),
+        normal=plane_intersection(normal_plane,other_plane),
+        ndir=unit(normal[1]-normal[0]),
+        flip=sign(ndir*dir)
+    )
+    [curpos,nextpos-prevpos,flip*ndir];
+
+
+// Section: Functions for resampling and slicing profile lists
+
+// Function: subdivide_and_slice()
+// Synopsis: Resample list of paths to have the same point count and interpolate additional paths. 
+// SynTags: PathList
+// Topics: Paths, Path Subdivision
+// See Also: slice_profiles()
+// Usage:
+//   newprof = subdivide_and_slice(profiles, slices, [numpoints], [method], [closed]);
+// Description:
+//   Subdivides the input profiles to have length `numpoints` where `numpoints` must be at least as
+//   big as the largest input profile.  By default `numpoints` is set equal to the length of the
+//   largest profile.  You can set `numpoints="lcm"` to sample to the least common multiple of all
+//   curves, which avoids sampling artifacts but may produce a huge output.  After subdivision,
+//   profiles are sliced.
+// Arguments:
+//   profiles = profiles to operate on
+//   slices = number of slices to insert between each pair of profiles.  May be a vector
+//   numpoints = number of points after sampling.
+//   method = method used for calling {{subdivide_path()}}, either `"length"` or `"segment"`.  Default: `"length"`
+//   closed = the first and last profile are connected.  Default: false
+function subdivide_and_slice(profiles, slices, numpoints, method="length", closed=false) =
+  let(
+    maxsize = max_length(profiles),
+    numpoints = is_undef(numpoints) ? maxsize :
+                numpoints == "lcm" ? lcmlist([for(p=profiles) len(p)]) :
+                is_num(numpoints) ? round(numpoints) : undef
+  )
+  assert(is_def(numpoints), "\nParameter numpoints must be \"max\", \"lcm\", or a positive number.")
+  assert(numpoints>=maxsize, "\nNumber of points requested is smaller than largest profile.")
+  let(fixpoly = [for(poly=profiles) subdivide_path(poly, numpoints,method=method)])
+  slice_profiles(fixpoly, slices, closed);
+
+
+
+// Function: slice_profiles()
+// Synopsis: Linearly interpolates between path profiles.
+// SynTags: PathList
+// Topics: Paths, Path Subdivision
+// See Also: subdivide_and_slice()
+// Usage:
+//   profs = slice_profiles(profiles, slices, [closed]);
+// Description:
+//   Given an input list of profiles, linearly interpolate between each pair to produce a
+//   more finely sampled list.  The parameters `slices` specifies the number of slices to
+//   be inserted between each pair of profiles and can be a number or a list.
+// Arguments:
+//   profiles = list of paths to operate on.  They must be lists of the same shape and length.
+//   slices = number of slices to insert between each pair, or a list to vary the number inserted.
+//   closed = set to true if last profile connects to first one.  Default: false
+function slice_profiles(profiles,slices,closed=false) =
+  assert(is_num(slices) || is_list(slices))
+  let(listok = !is_list(slices) || len(slices)==len(profiles)-(closed?0:1))
+  assert(listok, "\nInput slices to slice_profiles is a list with the wrong length.")
+  let(
+    count = is_num(slices) ? repeat(slices,len(profiles)-(closed?0:1)) : slices,
+    slicelist = [for (i=[0:len(profiles)-(closed?1:2)])
+      each lerpn(profiles[i], select(profiles,i+1), count[i]+1, false)
+    ]
+  )
+  concat(slicelist, closed?[]:[profiles[len(profiles)-1]]);
+
+
+
+function _closest_angle(alpha,beta) =
+    is_vector(beta) ? [for(entry=beta) _closest_angle(alpha,entry)]
+  : beta-alpha > 180 ? beta - ceil((beta-alpha-180)/360) * 360
+  : beta-alpha < -180 ? beta + ceil((alpha-beta-180)/360) * 360
+  : beta;
+
+
+// Smooth data with N point moving average.  If angle=true handles data as angles.
+// If closed=true assumes last point is adjacent to the first one.
+// If closed=false pads data with left/right value (probably wrong behavior...should do linear interp)
+function _smooth(data,len,closed=false,angle=false) =
+  let(  halfwidth = floor(len/2),
+        result = closed ? [for(i=idx(data))
+                           let(
+                             window = angle ? _closest_angle(data[i],select(data,i-halfwidth,i+halfwidth))
+                                            : select(data,i-halfwidth,i+halfwidth)
+                           )
+                           mean(window)]
+               : [for(i=idx(data))
+                   let(
+                       window = select(data,max(i-halfwidth,0),min(i+halfwidth,len(data)-1)),
+                       left = i-halfwidth<0,
+                       pad = left ? data[0] : last(data)
+                   )
+                   sum(window)+pad*(len-len(window))] / len
+   )
+   result;
+
+
+// Function: rot_resample()
+// Synopsis: Resample a list of rotation operators. 
+// SynTags: MatList
+// Topics: Matrices, Interpolation, Rotation
+// See Also: subdivide_and_slice(), slice_profiles()
+// Usage:
+//   rlist = rot_resample(rotlist, n, [method=], [twist=], [scale=], [smoothlen=], [long=], [turns=], [closed=])
+// Description:
+//   Takes as input a list of rotation matrices in 3d.  Produces as output a resampled
+//   list of rotation operators (4x4 matrixes) suitable for use with sweep().  You can optionally apply twist to
+//   the output with the twist parameter, which is either a scalar to apply a uniform
+//   overall twist, or a vector to apply twist non-uniformly.  Similarly you can apply
+//   scaling either overall or with a vector.  The smoothlen parameter applies smoothing
+//   to the twist and scaling to prevent abrupt changes.  This is done by a moving average
+//   of the smoothing or scaling values.  The default of 1 means no smoothing.  The long parameter causes
+//   the interpolation to be done the "long" way around the rotation instead of the short way.
+//   Note that the rotation matrix cannot distinguish which way you rotate, only the place you
+//   end after rotation.  Another ambiguity arises if your rotation is more than 360 degrees.
+//   You can add turns with the turns parameter, so giving turns=1 add 360s degrees to the
+//   rotation so it completes one full turn plus the additional rotation given by the transform.
+//   You can give long as a scalar or as a vector.  Finally if closed is true then the
+//   resampling connects back to the beginning.
+//   .
+//   The default is to resample based on the length of the arc defined by each rotation operator.  This produces
+//   uniform sampling over all of the transformations.  It requires that each rotation has nonzero length.
+//   In this case n specifies the total number of samples.  If you set method to "count" then you get
+//   n samples for each transform.  You can set n to a vector to vary the samples at each step.
+// Arguments:
+//   rotlist = list of rotation operators in 3d to resample
+//   n = Number of rotations to produce as output when method is "length" or number for each transformation if method is "count".  Can be a vector when method is "count"
+//   ---
+//   method = sampling method, either "length" or "count"
+//   twist = scalar or vector giving twist to add overall or at each rotation.  Default: none
+//   scale = scalar or vector giving scale factor to add overall or at each rotation.  Default: none
+//   smoothlen = amount of smoothing to apply to scaling and twist.  Should be an odd integer.  Default: 1
+//   long = resample the "long way" around the rotation, a boolean or list of booleans.  Default: false
+//   turns = add extra turns.  If a scalar adds the turns to every rotation, or give a vector.  Default: 0
+//   closed = if true then the rotation list is treated as closed.  Default: false
+// Example(3D): Resampling the arc from a compound rotation with translations thrown in.
+//   tran = rot_resample([ident(4), back(5)*up(4)*xrot(-10)*zrot(-20)*yrot(117,cp=[10,0,0])], n=25);
+//   sweep(circle(r=1,$fn=3), tran);
+// Example(3D): Applying a scale factor
+//   tran = rot_resample([ident(4), back(5)*up(4)*xrot(-10)*zrot(-20)*yrot(117,cp=[10,0,0])], n=25, scale=2);
+//   sweep(circle(r=1,$fn=3), tran);
+// Example(3D): Applying twist
+//   tran = rot_resample([ident(4), back(5)*up(4)*xrot(-10)*zrot(-20)*yrot(117,cp=[10,0,0])], n=25, twist=60);
+//   sweep(circle(r=1,$fn=3), tran);
+// Example(3D): Going the long way
+//   tran = rot_resample([ident(4), back(5)*up(4)*xrot(-10)*zrot(-20)*yrot(117,cp=[10,0,0])], n=25, long=true);
+//   sweep(circle(r=1,$fn=3), tran);
+// Example(3D): Getting transformations from turtle3d
+//   include<BOSL2/turtle3d.scad>
+//   tran=turtle3d(["arcsteps",1,"up", 10, "arczrot", 10,170],transforms=true);
+//   sweep(circle(r=1,$fn=3),rot_resample(tran, n=40));
+// Example(3D): If you specify a larger angle in turtle you need to use the long argument
+//   include<BOSL2/turtle3d.scad>
+//   tran=turtle3d(["arcsteps",1,"up", 10, "arczrot", 10,270],transforms=true);
+//   sweep(circle(r=1,$fn=3),rot_resample(tran, n=40,long=true));
+// Example(3D): And if the angle is over 360 you need to add turns to get the right result.  Note long is false when the remaining angle after subtracting full turns is below 180:
+//   include<BOSL2/turtle3d.scad>
+//   tran=turtle3d(["arcsteps",1,"up", 10, "arczrot", 10,90+360],transforms=true);
+//   sweep(circle(r=1,$fn=3),rot_resample(tran, n=40,long=false,turns=1));
+// Example(3D): Here the remaining angle is 270, so long must be set to true
+//   include<BOSL2/turtle3d.scad>
+//   tran=turtle3d(["arcsteps",1,"up", 10, "arczrot", 10,270+360],transforms=true);
+//   sweep(circle(r=1,$fn=3),rot_resample(tran, n=40,long=true,turns=1));
+// Example(3D): Note the visible line at the scale transition
+//   include<BOSL2/turtle3d.scad>
+//   tran = turtle3d(["arcsteps",1,"arcup", 10, 90, "arcdown", 10, 90], transforms=true);
+//   rtran = rot_resample(tran,200,scale=[1,6]);
+//   sweep(circle(1,$fn=32),rtran);
+// Example(3D): Observe how using a large smoothlen value eases that transition
+//   include<BOSL2/turtle3d.scad>
+//   tran = turtle3d(["arcsteps",1,"arcup", 10, 90, "arcdown", 10, 90], transforms=true);
+//   rtran = rot_resample(tran,200,scale=[1,6],smoothlen=17);
+//   sweep(circle(1,$fn=32),rtran);
+// Example(3D): A similar issues can arise with twist, where a "line" is visible at the transition
+//   include<BOSL2/turtle3d.scad>
+//   tran = turtle3d(["arcsteps", 1, "arcup", 10, 90, "move", 10], transforms=true,state=[1,-.5,0]);
+//   rtran = rot_resample(tran,100,twist=[0,60],smoothlen=1);
+//   sweep(subdivide_path(rect([3,3]),40),rtran);
+// Example(3D): Here's the smoothed twist transition
+//   include<BOSL2/turtle3d.scad>
+//   tran = turtle3d(["arcsteps", 1, "arcup", 10, 90, "move", 10], transforms=true,state=[1,-.5,0]);
+//   rtran = rot_resample(tran,100,twist=[0,60],smoothlen=17);
+//   sweep(subdivide_path(rect([3,3]),40),rtran);
+// Example(3D): Toothed belt based on a list-comprehension-demos example.  This version has a smoothed twist transition.  Try changing smoothlen to 1 to see the more abrupt transition that occurs without smoothing.
+//   include<BOSL2/turtle3d.scad>
+//   r_small = 19;       // radius of small curve
+//   r_large = 46;       // radius of large curve
+//   flat_length = 100;  // length of flat belt section
+//   teeth=42;           // number of teeth
+//   belt_width = 12;
+//   tooth_height = 9;
+//   belt_thickness = 3;
+//   angle = 180 - 2*atan((r_large-r_small)/flat_length);
+//   beltprofile = path3d(subdivide_path(
+//                   square([belt_width, belt_thickness],anchor=FWD),
+//                   20));
+//   beltrots =
+//     turtle3d(["arcsteps",1,
+//               "move", flat_length,
+//               "arcleft", r_small, angle,
+//               "move", flat_length,
+//     // Closing path will be interpolated
+//     //        "arcleft", r_large, 360-angle
+//              ],transforms=true);
+//   beltpath = rot_resample(beltrots,teeth*4,
+//                           twist=[180,0,-180,0],
+//                           long=[false,false,false,true],
+//                           smoothlen=15,closed=true);
+//   belt = [for(i=idx(beltpath))
+//             let(tooth = floor((i+$t*4)/2)%2)
+//             apply(beltpath[i]*
+//                     yscale(tooth
+//                            ? tooth_height/belt_thickness
+//                            : 1),
+//                   beltprofile)
+//          ];
+//   skin(belt,slices=0,closed=true);
+function rot_resample(rotlist,n,twist,scale,smoothlen=1,long=false,turns=0,closed=false,method="length") =
+    assert(is_int(smoothlen) && smoothlen>0 && smoothlen%2==1, "\nsmoothlen must be a positive odd integer.")
+    assert(method=="length" || method=="count")
+    let(tcount = len(rotlist) + (closed?0:-1))
+    assert(method=="count" || is_int(n), "\nn must be an integer when method is \"length\".")
+    assert(is_int(n) || is_vector(n,tcount), str("\nn must be scalar or vector with length ",tcount,"."))
+    let(
+          count = method=="length" ? (closed ? n+1 : n)
+                                   : (is_vector(n) ? sum(n) : tcount*n)+1  //(closed?0:1)
+    )
+    assert(is_bool(long) || len(long)==tcount,str("\nInput long must be a scalar or have length ",tcount,"."))
+    let(
+        long = force_list(long,tcount),
+        turns = force_list(turns,tcount),
+        T = [for(i=[0:1:tcount-1]) rot_inverse(rotlist[i])*select(rotlist,i+1)],
+        parms = [for(i=idx(T))
+                    let(tparm = rot_decode(T[i],long[i]))
+                    [tparm[0]+turns[i]*360,tparm[1],tparm[2],tparm[3]]
+                ],
+        radius = [for(i=idx(parms)) norm(parms[i][2])],
+        length = [for(i=idx(parms)) norm([norm(parms[i][3]), parms[i][0]/360*2*PI*radius[i]])]
+    )
+    assert(method=="count" || all_positive(length),
+           "\nRotation list includes a repeated entry or a rotation around the origin, not allowed when method=\"length\".")
+    let(
+        cumlen = [0, each cumsum(length)],
+        totlen = last(cumlen),
+        stepsize = totlen/(count-1),
+        samples = method=="count"
+                  ? let( n = force_list(n,tcount))
+                    [for(N=n) lerpn(0,1,N,endpoint=false)]
+                  :[for(i=idx(parms))
+                    let(
+                        remainder = cumlen[i] % stepsize,
+                        offset = remainder==0 ? 0
+                                              : stepsize-remainder,
+                        num = ceil((length[i]-offset)/stepsize)
+                    )
+                    count(num,offset,stepsize)/length[i]],
+         twist = first_defined([twist,0]),
+         scale = first_defined([scale,1]),
+         needlast = !approx(last(last(samples)),1),
+         sampletwist = is_num(twist) ? lerpn(0,twist,count)
+                     : let(
+                          cumtwist = [0,each cumsum(twist)]
+                      )
+                      [for(i=idx(parms)) each lerp(cumtwist[i],cumtwist[i+1],samples[i]),
+                      if (needlast) last(cumtwist)
+                      ],
+         samplescale = is_num(scale) ? lerp(1,scale,lerpn(0,1,count))
+                     : let(
+                          cumscale = [1,each cumprod(scale)]
+                      )
+                      [for(i=idx(parms)) each lerp(cumscale[i],cumscale[i+1],samples[i]),
+                       if (needlast) last(cumscale)],
+         smoothtwist = _smooth(closed?select(sampletwist,0,-2):sampletwist,smoothlen,closed=closed,angle=true),
+         smoothscale = _smooth(samplescale,smoothlen,closed=closed),
+         interpolated = [
+           for(i=idx(parms))
+             each [for(u=samples[i]) rotlist[i] * move(u*parms[i][3]) * rot(a=u*parms[i][0],v=parms[i][1],cp=parms[i][2])],
+           if (needlast) last(rotlist)
+         ]
+     )
+     [for(i=idx(interpolated,e=closed?-2:-1)) interpolated[i]*zrot(smoothtwist[i])*scale(smoothscale[i])];
+
+
+
+
+
+//////////////////////////////////////////////////////////////////
+//
+// Minimum Distance Mapping using Dynamic Programming
+//
+// Given inputs of a two polygons, computes a mapping between their vertices that minimizes the sum the sum of
+// the distances between every matched pair of vertices.  The algorithm uses dynamic programming to calculate
+// the optimal mapping under the assumption that poly1[0] <-> poly2[0].  We then rotate through all the
+// possible indexings of the longer polygon.  The theoretical run time is quadratic in the longer polygon and
+// linear in the shorter one.
+//
+// The top level function, _skin_distance_match(), cycles through all the of the indexings of the larger
+// polygon, computes the optimal value for each indexing, and chooses the overall best result.  It uses
+// _dp_extract_map() to thread back through the dynamic programming array to determine the actual mapping, and
+// then converts the result to an index repetition count list, which is passed to repeat_entries().
+//
+// The function _dp_distance_array builds up the rows of the dynamic programming matrix with reference
+// to the previous rows, where `tdist` holds the total distance for a given mapping, and `map`
+// holds the information about which path was optimal for each position.
+//
+// The function _dp_distance_row constructs each row of the dynamic programming matrix in the usual
+// way where entries fill in based on the three entries above and to the left.  We duplicate
+// entry zero so account for wrap-around at the ends, and we initialize the distance to zero to avoid
+// double counting the length of the 0-0 pair.
+//
+// This function builds up the dynamic programming distance array where each entry in the
+// array gives the optimal distance for aligning the corresponding subparts of the two inputs.
+// When the array is fully populated, the bottom right corner gives the minimum distance
+// for matching the full input lists.  The `map` array contains a the three key values for the three
+// directions, where _MAP_DIAG means you map the next vertex of `big` to the next vertex of `small`,
+// _MAP_LEFT means you map the next vertex of `big` to the current vertex of `small`, and _MAP_UP
+// means you map the next vertex of `small` to the current vertex of `big`.
+//
+// Return value is [min_distance, map], where map is the array that is used to extract the actual
+// vertex map.
+
+_MAP_DIAG = 0;
+_MAP_LEFT = 1;
+_MAP_UP = 2;
+
+/*
+function _dp_distance_array(small, big, abort_thresh=1/0, small_ind=0, tdist=[], map=[]) =
+   small_ind == len(small)+1 ? [tdist[len(tdist)-1][len(big)-1], map] :
+   let( newrow = _dp_distance_row(small, big, small_ind, tdist) )
+   min(newrow[0]) > abort_thresh ? [tdist[len(tdist)-1][len(big)-1],map] :
+   _dp_distance_array(small, big, abort_thresh, small_ind+1, concat(tdist, [newrow[0]]), concat(map, [newrow[1]]));
+*/
+
+
+function _dp_distance_array(small, big, abort_thresh=1/0) =
+   [for(
+        small_ind = 0,
+        tdist = [],
+        map = []
+           ;
+        small_ind<=len(small)+1
+           ;
+        newrow =small_ind==len(small)+1 ? [0,0,0] :  // dummy end case
+                           _dp_distance_row(small,big,small_ind,tdist),
+        tdist = concat(tdist, [newrow[0]]),
+        map = concat(map, [newrow[1]]),
+        small_ind = min(newrow[0])>abort_thresh ? len(small)+1 : small_ind+1
+       )
+     if (small_ind==len(small)+1) each [tdist[len(tdist)-1][len(big)], map]];
+                                     //[tdist,map]];
+
+
+function _dp_distance_row(small, big, small_ind, tdist) =
+                    // Top left corner is zero because it gets counted at the end in bottom right corner
+   small_ind == 0 ? [cumsum([0,for(i=[1:len(big)]) norm(big[i%len(big)]-small[0])]), repeat(_MAP_LEFT,len(big)+1)] :
+   [for(big_ind=1,
+       newrow=[ norm(big[0] - small[small_ind%len(small)]) + tdist[small_ind-1][0] ],
+       newmap = [_MAP_UP]
+         ;
+       big_ind<=len(big)+1
+         ;
+       costs = big_ind == len(big)+1 ? [0] :    // handle extra iteration
+                             [tdist[small_ind-1][big_ind-1],  // diag
+                              newrow[big_ind-1],              // left
+                              tdist[small_ind-1][big_ind]],   // up
+       newrow = concat(newrow, [min(costs)+norm(big[big_ind%len(big)]-small[small_ind%len(small)])]),
+       newmap = concat(newmap, [min_index(costs)]),
+       big_ind = big_ind+1
+   ) if (big_ind==len(big)+1) each [newrow,newmap]];
+
+
+function _dp_extract_map(map) =
+      [for(
+           i=len(map)-1,
+           j=len(map[0])-1,
+           smallmap=[],
+           bigmap = []
+              ;
+           j >= 0
+              ;
+           advance_i = map[i][j]==_MAP_UP || map[i][j]==_MAP_DIAG,
+           advance_j = map[i][j]==_MAP_LEFT || map[i][j]==_MAP_DIAG,
+           i = i - (advance_i ? 1 : 0),
+           j = j - (advance_j ? 1 : 0),
+           bigmap = concat( [j%(len(map[0])-1)] ,  bigmap),
+           smallmap = concat( [i%(len(map)-1)]  , smallmap)
+          )
+        if (i==0 && j==0) each [smallmap,bigmap]];
+
+
+/// Internal Function: _skin_distance_match(poly1,poly2)
+/// Usage:
+///   polys = _skin_distance_match(poly1,poly2);
+/// Description:
+///   Find a way of associating the vertices of poly1 and vertices of poly2
+///   that minimizes the sum of the length of the edges that connect the two polygons.
+///   Polygons can be in 2d or 3d.  The algorithm has cubic run time, so it can be
+///   slow if you pass large polygons.  The output is a pair of polygons with vertices
+///   duplicated as appropriate to be used as input to `skin()`.
+/// Arguments:
+///   poly1 = first polygon to match
+///   poly2 = second polygon to match
+function _skin_distance_match(poly1,poly2) =
+   let(
+      swap = len(poly1)>len(poly2),
+      big = swap ? poly1 : poly2,
+      small = swap ? poly2 : poly1,
+      map_poly = [ for(
+              i=0,
+              bestcost = 1/0,
+              bestmap = -1,
+              bestpoly = -1
+              ;
+              i<=len(big)
+              ;
+              shifted = list_rotate(big,i),
+              result =_dp_distance_array(small, shifted, abort_thresh = bestcost),
+              bestmap = result[0]<bestcost ? result[1] : bestmap,
+              bestpoly = result[0]<bestcost ? shifted : bestpoly,
+              best_i = result[0]<bestcost ? i : best_i,
+              bestcost = min(result[0], bestcost),
+              i=i+1
+              )
+              if (i==len(big)) each [bestmap,bestpoly,best_i]],
+      map = _dp_extract_map(map_poly[0]),
+      smallmap = map[0],
+      bigmap = map[1],
+      // These shifts are needed to handle the case when points from both ends of one curve map to a single point on the other
+      bigshift =  len(bigmap) - max(max_index(bigmap,all=true))-1,
+      smallshift = len(smallmap) - max(max_index(smallmap,all=true))-1,
+      newsmall = list_rotate(repeat_entries(small,unique_count(smallmap)[1]),smallshift),
+      newbig = list_rotate(repeat_entries(map_poly[1],unique_count(bigmap)[1]),bigshift)
+      )
+      swap ? [newbig, newsmall] : [newsmall,newbig];
+
+
+// This function associates vertices but with the assumption that index 0 is associated between the
+// two inputs.  This has quadratic run time.  As above, output is pair of polygons with
+// vertices duplicated as suited to use as input to skin().
+
+function _skin_aligned_distance_match(poly1, poly2) =
+    let(
+      result = _dp_distance_array(poly1, poly2, abort_thresh=1/0),
+      map = _dp_extract_map(result[1]),
+      shift0 = len(map[0]) - max(max_index(map[0],all=true))-1,
+      shift1 = len(map[1]) - max(max_index(map[1],all=true))-1,
+      new0 = list_rotate(repeat_entries(poly1,unique_count(map[0])[1]),shift0),
+      new1 = list_rotate(repeat_entries(poly2,unique_count(map[1])[1]),shift1)
+  )
+  [new0,new1];
+
+
+//////////////////////////////////////////////////////////////////////////////////////////////////////////////
+/// Internal Function: _skin_tangent_match()
+/// Usage:
+///   x = _skin_tangent_match(poly1, poly2)
+/// Description:
+///   Finds a mapping of the vertices of the larger polygon onto the smaller one.  Whichever input is the
+///   shorter path is the polygon, and the longer input is the curve.  For every edge of the polygon, the algorithm seeks a plane that contains that
+///   edge and is tangent to the curve.  There is always more than one such point.  To choose one, the algorithm centers the polygon and curve on their centroids
+///   and chooses the closer tangent point.  The algorithm works its way around the polygon, computing a series of tangent points and then maps all of the
+///   points on the curve between two tangent points into one vertex of the polygon.  This algorithm can fail if the curve has too few points or if it is concave.
+/// Arguments:
+///   poly1 = input polygon
+///   poly2 = input polygon
+function _skin_tangent_match(poly1, poly2) =
+    let(
+        swap = len(poly1)>len(poly2),
+        big = swap ? poly1 : poly2,
+        small = swap ? poly2 : poly1,
+        curve_offset = centroid(small)-centroid(big),
+        cutpts = [for(i=[0:len(small)-1]) _find_one_tangent(big, select(small,i,i+1),curve_offset=curve_offset)],
+        shift = last(cutpts)+1,
+        newbig = list_rotate(big, shift),
+        repeat_counts = [for(i=[0:len(small)-1]) posmod(cutpts[i]-select(cutpts,i-1),len(big))],
+        newsmall = repeat_entries(small,repeat_counts)
+    )
+    assert(len(newsmall)==len(newbig), "\nTangent alignment failed, probably because of insufficient points or a concave curve.")
+    swap ? [newbig, newsmall] : [newsmall, newbig];
+
+
+function _find_one_tangent(curve, edge, curve_offset=[0,0,0], closed=true) =
+    let(
+        angles = [
+            for (i = [0:len(curve)-(closed?1:2)])
+            let(
+                plane = plane3pt( edge[0], edge[1], curve[i]),
+                tangent = [curve[i], select(curve,i+1)]
+            ) plane_line_angle(plane,tangent)
+        ],
+        zero_cross = [
+            for (i = [0:len(curve)-(closed?1:2)])
+            if (sign(angles[i]) != sign(select(angles,i+1)))
+            i
+        ],
+        d = [
+            for (i = zero_cross)
+            point_line_distance(curve[i]+curve_offset, edge)
+        ]
+    ) zero_cross[min_index(d)];
+
+
+// Function: associate_vertices()
+// Synopsis: Create vertex association to control how {{skin()}} links vertices. 
+// SynTags: PathList
+// Topics: Extrusion, Skinning, Paths
+// See Also: skin()
+// Usage:
+//   newpoly = associate_vertices(polygons, split);
+// Description:
+//   Takes as input a list of polygons and duplicates specified vertices in each polygon in the list through the series so
+//   that the input can be passed to `skin()`.  This allows you to decide how the vertices are linked up rather than accepting
+//   the automatically computed minimal distance linkage.  However, the number of vertices in the polygons must not decrease in the list.
+//   The output is a list of polygons that all have the same number of vertices with some duplicates.  You specify the vertex splitting
+//   using the `split`, which is a list where each entry corresponds to a polygon: split[i] is a value or list specifying which vertices in polygon i to split.
+//   Give the empty list if you don't want a split for a particular polygon.  If you list a vertex once then it is split and mapped to
+//   two vertices in the next polygon.  If you list it N times then N copies are created to map to N+1 vertices in the next polygon.
+//   You must ensure that each mapping produces the correct number of vertices to exactly map onto every vertex of the next polygon.
+//   If you split only vertex i of a polygon, that means it maps to vertices i and i+1 of the next polygon.  Vertex 0 always
+//   maps to vertex 0 and the last vertices always map to each other, so if you want something different than that you need to reindex
+//   your polygons.
+// Arguments:
+//   polygons = list of polygons to split
+//   split = list of lists of split vertices
+// Example(FlatSpin,VPD=17,VPT=[0,0,2]):  If you skin together a square and hexagon using the optimal distance method you get two triangular faces on opposite sides:
+//   sq = regular_ngon(4,side=2);
+//   hex = apply(rot(15),hexagon(side=2));
+//   skin([sq,hex], slices=10, refine=10, method="distance", z=[0,4]);
+// Example(FlatSpin,VPD=17,VPT=[0,0,2]):  Using associate_vertices you can change the location of the triangular faces.  Here they are connect to two adjacent vertices of the square:
+//   sq = regular_ngon(4,side=2);
+//   hex = apply(rot(15),hexagon(side=2));
+//   skin(associate_vertices([sq,hex],[[1,2]]), slices=10, refine=10, sampling="segment", z=[0,4]);
+// Example(FlatSpin,VPD=17,VPT=[0,0,2]): Here the two triangular faces connect to a single vertex on the square.  Note that we had to rotate the hexagon to line them up because the vertices match counting forward, so in this case vertex 0 of the square matches to vertices 0, 1, and 2 of the hexagon.
+//   sq = regular_ngon(4,side=2);
+//   hex = apply(rot(60),hexagon(side=2));
+//   skin(associate_vertices([sq,hex],[[0,0]]), slices=10, refine=10, sampling="segment", z=[0,4]);
+// Example(3D): This example shows several polygons, with only a single vertex split at each step:
+//   sq = regular_ngon(4,side=2);
+//   pent = pentagon(side=2);
+//   hex = hexagon(side=2);
+//   sep = regular_ngon(7,side=2);
+//   profiles = associate_vertices([sq,pent,hex,sep], [1,3,4]);
+//   skin(profiles ,slices=10, refine=10, method="distance", z=[0,2,4,6]);
+// Example(3D): The polygons cannot shrink, so if you want to have decreasing polygons you'll need to concatenate multiple results.  It is perfectly OK to duplicate a profile as shown here, where the pentagon is duplicated:
+//   sq = regular_ngon(4,side=2);
+//   pent = pentagon(side=2);
+//   grow = associate_vertices([sq,pent], [1]);
+//   shrink = associate_vertices([sq,pent], [2]);
+//   skin(concat(grow, reverse(shrink)), slices=10, refine=10, method="distance", z=[0,2,2,4]);
+function associate_vertices(polygons, split, curpoly=0) =
+   curpoly==len(polygons)-1 ? polygons :
+   let(
+      polylen = len(polygons[curpoly]),
+      cursplit = force_list(split[curpoly])
+   )
+    assert(len(split)==len(polygons)-1,str(split,"\nSplit list length mismatch: it has length ", len(split)," but must have length ",len(polygons)-1,"."))
+    assert(polylen<=len(polygons[curpoly+1]),str("\nPolygon ",curpoly," has more vertices than the next one."))
+    assert(len(cursplit)+polylen == len(polygons[curpoly+1]),
+           str("\nPolygon ", curpoly, " has ", polylen, " vertices.  Next polygon has ", len(polygons[curpoly+1]),
+                  " vertices.  Split list has length ", len(cursplit), " but must have length ", len(polygons[curpoly+1])-polylen,"."))
+    assert(len(cursplit) == 0 || (all_integer(cursplit) && max(cursplit)<polylen && min(cursplit)>=0),
+           str("\nSplit ",cursplit," at polygon ",curpoly," has invalid vertices. Must be in [0:",polylen-1,"]."))
+    len(cursplit)==0 ? associate_vertices(polygons,split,curpoly+1) :
+    let(
+      splitindex = sort(concat(count(polylen), cursplit)),
+      newpoly = [for(i=[0:len(polygons)-1]) i<=curpoly ? select(polygons[i],splitindex) : polygons[i]]
+    )
+   associate_vertices(newpoly, split, curpoly+1);
+
+// Section: Introduction to Texturing
+//   Some operations are able to add texture to the objects they create.  A texture can be any regularly repeated variation in the height of the surface.
+//   To define a texture you need to specify how the height should vary over a rectangular block that is repeated to tile the object.  Because textures
+//   are based on rectangular tiling, this means adding textures to curved shapes may result in distortion of the basic texture unit.  For example, if you
+//   texture a cone, the scale of the texture is larger at the wide end of the cone and smaller at the narrower end of the cone.
+//   .
+//   You can specify a texture using two methods: a height field or a VNF.  For each method you also must specify the scale of the texture, which
+//   gives the size of the rectangular unit in your object that corresponds to one texture tile.  This scale does not preserve
+//   aspect ratio: you can stretch the texture as desired.
+// Subsection: Height Field Texture Maps
+//   The simplest way to specify a texture map is to give a 2d array of
+//   height values that specify the height of the texture on a grid.
+//   Values in the height field should generally range from 0 to 1.  A zero height
+//   in the height field corresponds to the height of the surface and 1
+//   the highest point in the texture above the surface being textured.
+// Figure(2D,Big,NoScales,VPT=[6.21418,0.242814,0],VPD=28.8248,VPR=[0,0,0]): Here is a 2d texture described by a "grid" that just contains a single row.  Such a texture can be used to create ribbing. The texture is `[[0, 1, 1, 0]]`, and the fixture shows three repetitions of the basic texture unit.
+//   ftex1 = [0,1,1,0,0];
+//   stroke( transpose([count(5),ftex1]), dots=true, dots_width=3,width=.05);
+//   right(4)stroke( transpose([count(5),ftex1]), dots=true, width=.05,dots_color="red",color="blue",dots_width=3);
+//   right(8)stroke( transpose([count(5),ftex1]), dots=true, dots_width=3,width=.05);
+//   stroke([[4,-.3],[8,-.3]],width=.05,endcaps="arrow2",color="black");
+//   move([6,-.4])color("black")text("Texture Size", size=0.3,anchor=BACK);
+// Continues:
+//   Line segments connect the dots within the texture and also the dots between adjacent texture tiles.
+//   The size of the texture (specified with `tex_size`) includes the segment that connects the tile to the next one.
+//   Note that the grid is always uniformly spaced.
+//   By default textures are created with unit depth, meaning that the top surface
+//   of the texture is 1 unit above the surface being textured, assuming that the texture
+//   is designed to span the range from 0 to 1.  The `tex_depth` parameter can adjust
+//   this dimension of a texture without changing anything else, setting `tex_depth` negative
+//   inverts a texture, and `tex_inset` lowers a texture into the textured object.
+//   Textures that extend beyond the interval [0,1] are accepted, but the behavior of the
+//   `tex_depth` and `tex_inset` parameters may be less intuitive.  
+// Figure(2D,Big,NoScales,VPR=[0,0,0],VPT=[6.86022,-1.91238,0],VPD=28.8248):
+//   ftex1 = [0,1,1,0,0];
+//   left(0)color(.6*[1,1,1])rect([12,1],anchor=BACK+LEFT);
+//   stroke( transpose([count(5),ftex1]), dots=true, dots_width=3,width=.05);
+//   polygon( transpose([count(5),ftex1]));
+//   right(4){stroke( transpose([count(5),ftex1]), dots=true, width=.05,dots_width=3);
+//        polygon( transpose([count(5),ftex1]));
+//        }
+//   right(8){stroke( transpose([count(5),ftex1]), dots=true, dots_width=3,width=.05);
+//             polygon( transpose([count(5),ftex1]));
+//        }
+//   stroke([[12.25,0],[12.25,1]],width=.05,endcaps="arrow2",color="black");
+//   move([12.35,.5])color("black")text("Depth=1", size=0.3,anchor=LEFT);
+//   fwd(4){
+//   left(0)color(.6*[1,1,1])rect([12,1],anchor=BACK+LEFT);
+//   stroke( transpose([count(5),2*ftex1]), dots=true, dots_width=3,width=.05);
+//   polygon( transpose([count(5),2*ftex1]));
+//   right(4){stroke( transpose([count(5),2*ftex1]), dots=true, width=.05,dots_width=3);
+//        polygon( transpose([count(5),2*ftex1]));
+//        }
+//   right(8){stroke( transpose([count(5),2*ftex1]), dots=true, dots_width=3,width=.05);
+//             polygon( transpose([count(5),2*ftex1]));
+//        }
+//   stroke([[12.25,0],[12.25,2]],width=.05,endcaps="arrow2",color="black");
+//   move([12.35,1])color("black")text("Depth=2", size=0.3,anchor=LEFT);
+//   }
+// Continues:
+//   If you want to keep the texture the same size but make the slope
+//   steeper you need to add more points to make the uniform grid fine enough
+//   to represent the slope you want.  This means that creating sharp edges
+//   can require a large number of points, resulting in longer run times.
+//   When using the built-in textures you can control the number of points
+//   using the `n=` argument to {{texture()}}.  
+// Figure(2D,Big,NoScales,VPT=[6.21418,0.242814,0],VPD=28.8248,VPR=[0,0,0]):  
+//   ftex2 = xscale(4/11,transpose([count(12),[0,1,1,1,1,1,1,1,1,1,0,0]]));
+//   stroke( ftex2, dots=true, dots_width=3,width=.05);
+//   right(4)stroke( ftex2, dots=true, width=.05,dots_color="red",color="blue",dots_width=3);
+//   right(8)stroke( ftex2, dots=true, dots_width=3,width=.05);
+//   stroke([[4,-.3],[8,-.3]],width=.05,endcaps="arrow2",color="black");
+//   move([6,-.4])color("black")text("Texture Size", size=0.3,anchor=BACK);
+// Continues:
+//   A more serious limitation of height field textures is that some shapes, such as hexagons or circles, cannot be accurately represented because
+//   their points don't fall on any grid.  Trying to create such shapes is difficult and requires many points to approximate the
+//   true point positions for the desired shape.  This makes the texture slow to compute.  
+//   Another serious limitation is more subtle.  In the 2D examples above, it is obvious how to connect the
+//   dots together.  But in 3D example we need to triangulate the points on a grid, and this triangulation is not unique.
+//   The `style` argument lets you specify how the points are triangulated using the styles supported by {{vnf_vertex_array()}}.
+//   In the example below we have expanded the 2D example into 3D:
+//   
+//   ```openscad
+//       [[0,0,0,0],
+//        [0,1,1,0],
+//        [0,1,1,0],
+//        [0,0,0,0]]
+//   ```
+//
+// Continues:
+//   and we show the 3D triangulations produced by the different styles:
+// Figure(3D,Big,NoAxes,VPR=[45.5,0,18.2],VPT=[2.3442,-6.25815,3.91529],VPD=35.5861):
+//   tex = [
+//          [0,0,0,0,0],
+//          [0,1,1,0,0],
+//          [0,1,1,0,0],
+//          [0,0,0,0,0],
+//          [0,0,0,0,0]       
+//         ];
+//   hm = [for(i=[0:4]) [for(j=[0:4]) [i,-j,tex[i][j]]]];      
+//   types = ["quincunx", "convex", "concave","min_area", "default","alt","min_edge"]; 
+//   grid_copies(spacing=5, n=[4,2]){
+//     let(s = types[$row*4+$col]){
+//       if (is_def(s)){
+//       vnf_polyhedron(vnf_vertex_array(hm,style=s));
+//       if ($row==1)
+//         back(.8)right(2)rotate($vpr)color("black")text(s,size=.5,anchor=CENTER);
+//       else
+//         fwd(4.7)right(2)rotate($vpr)color("black")text(s,size=.5,anchor=CENTER);
+//       }
+//     }
+//   }  
+// Continues:
+//   Note that of the seven available styles, five produce a different result.  There may exist some concave shape where none of the styles
+//   produce the right result everywhere on the shape.  If this happens it would be another limitation of height field textures.  (If you have an
+//   example of such a texture and shape please let us know!)
+// Subsection: VNF Textures
+//   VNF textures overcome all of the limitations of height field textures, but with two costs.  They can be more difficult to construct than
+//   a simple array of height values, and they are significantly slower to compute for a tile with the same number of points.  However, for
+//   textures that don't neatly lie on a grid, a VNF tile is more efficient than a finely sampled height field.  With VNF textures you can create
+//   textures that have disconnected components, or concavities that cannot be expressed with a single valued height map.  However, you can also
+//   create invalid textures that fail to close at the ends, so care is required to ensure that your resulting shape is valid.  
+//   .
+//   A VNF texture is defined by providing a VNF whose projection onto the XY plane is contained in the unit square [0,1] x [0,1] so
+//   that the VNF can be tiled.  The VNF is tiled without a gap, matching the edges, so the vertices along corresponding edges must match to make a
+//   consistent triangulation possible.  The VNF cannot have any X or Y values outside the interval [0,1].  If you want a valid polyhedron
+//   that OpenSCAD can render then you need to take care with edges of the tiles that correspond to endcap faces in the textured object.
+//   So for example, in a linear sweep, the top and bottom edges of tiles end abruptly to form the end cap of the object.  You can make a valid object
+//   in two ways.  One way is to create a tile with a single, complete edge along Y=0, and of course a corresponding edges along Y=1.  The second way
+//   to make a valid object is to have no points at all on the Y=0 line, and of course none on Y=1.  In this case, the resulting texture produces
+//   a collection of disconnected objects. The Z coordinates of your tile can be anything, but as with height fields, for the dimensional settings on textures
+//   to work intuitively, you should construct your tile so that Z ranges from 0 to 1.  You can then use `tex_depth` to control the depth of the tile in use.  
+// Figure(3D): This is the "hexgrid" VNF tile, which creates a hexagonal grid texture, something that doesn't work well with a height field because the edges of the hexagon don't align with the grid.  Note how the tile ranges between 0 and 1 in both X, Y and Z.  In fact, to get a proper aspect ratio in your final texture you need to use the `tex_size` parameter to introduct a sqrt(3) scale factor.  
+//   tex = texture("hex_grid");
+//   vnf_polyhedron(tex);
+// Figure(3D): This is an example of a tile that has no edges at the top or bottom, so it creates disconnected rings.  See {{linear_sweep()}} for examples showing this tile in use.
+//   shape = skin([
+//                 rect(2/5),
+//                 rect(2/3),
+//                 rect(2/5)
+//                ],
+//                z=[0,1/2,1],
+//                slices=0,
+//                caps=false);
+//   tile = move([0,1/2,2/3],yrot(90,shape));
+//   vnf_polyhedron(tile);
+// Continues:
+//   A VNF texture provides a flat structure.  In order to apply this structure to a cylinder or other curved object, the VNF must be sliced
+//   and "folded" so it can follow the curve.  This folding is controlled by the `tex_samples` parameter to {{cyl()}}, {{linear_sweep()}},
+//   and {{rotate_sweep()}}.  Note that you specify it when you **use** the texture, not when you create it.  This differs from height
+//   fields, where the analogous parameter is the `n=` parameter of the {{texture()}} function.  When `tex_samples` is too small, only the
+//   points given in the VNF follows the surface, resulting in a blocky look and geometrical artifacts.  
+// Figure(3D,Med,NoAxes): On the left the `tex_samples` value is small and the texture is blocky.  On the right, the default value of 8 allows a reasonable fit to the cylinder. 
+//   xdistribute(spacing=5){
+//      cyl(d=10/PI, h=5, chamfer=0,
+//         texture=texture("bricks_vnf"), tex_samples=1, tex_reps=[6,3], tex_depth=.2);
+//      cyl(d=10/PI, h=5, chamfer=0,
+//         texture=texture("bricks_vnf"), tex_samples=8, tex_reps=[6,3], tex_depth=.2);
+//   }
+// Continues:
+//   When the VNF is sliced,
+//   extra points can be introduced in the interior of faces leading to unexpected irregularities in the textures, which appear
+//   as extra triangles.  These artifacts can be minimized by making the VNF texture's faces as large as possible rather than using
+//   a triangulated VNF, but depending on the specific VNF texture, it may be impossible to entirely eliminate them.
+// Figure(3D,Med,NoAxes,VPR=[140.9,0,345.7],VPT=[9.48289,-0.88709,5.7837],VPD=39.5401): The left shows a normal bricks_vnf texture.  The right shows a texture that was first passed through {{vnf_triangulate()}}.  Note the extra triangle artifacts visible at the ends on the brick faces.
+//   tex = texture("bricks_vnf");
+//   cyl(d=10,h=15,texture=tex, tex_reps=[4,2],tex_samples=5,rounding=2);
+//   up(7)fwd(-3)right(15)cyl(d=10,h=15,texture=vnf_triangulate(tex), tex_reps=[4,2],tex_samples=5,rounding=2);
+//
+// Subsection: Textures from Graphic Images
+//   .
+//   In additional to creating textured surfaces, the texturing feature of BOSL2 can be used to place relief images onto objects
+//   using a single repetition of a large heightfield texture array. In order to do this, you'll need a way to import your image into OpenSCAD.
+//   .
+//   The BOSL2 scripts folder contains three scripts for creating heightfield texture arrays from graphic images.
+//   Right-click the links to the python scripts to download them to your local system, then run them from the command line.
+//   The html link will open in your browser.
+//   .
+//      - [**img2scad.html**](https://htmlpreview.github.io/?https://github.com/BelfrySCAD/BOSL2/blob/master/scripts/img2scad.html)
+//   can create a texture array from any image your browser can render.  
+//   .
+//      - [**img2scad.py**](https://raw.githubusercontent.com/BelfrySCAD/BOSL2/master/scripts/img2scad.py)
+//   is a python script that creates a texture array from most common raster image formats, including gif, png, jpeg.
+//   .
+//      - [**geotiff2scad.py**](https://raw.githubusercontent.com/BelfrySCAD/BOSL2/master/scripts/geotiff2scad.py)
+//   is a python script creates a texture array from geotiff depth maps.
+//   .
+//   Each of these scripts places a named array in an .scad file with names specified at run time.   Use include<> to add the array to your model. 
+//   .
+//   Both **img2scad.py** and **img2scad.html** create texture arrays from graphics, but the html page has a few additional capabilities
+//   and it provides a graphical user interface.
+//   .
+//   On the right is a {{textured_tile()}} with the texture array created by **img2scad.html** from the .png file on the left:
+//   .
+//   ![Textured Tile](https://raw.githubusercontent.com/BelfrySCAD/BOSL2/master/images/WilburTex01.png)
+//   .
+//   The image luminance is directly translated into texture depth in the example above.  Better results can be obtained by passing 
+//   the original image through an AI image processor to produce a depth map from the image before creating the texture array.
+//   .
+//   ![Texture Tile](https://raw.githubusercontent.com/BelfrySCAD/BOSL2/master/images/WilburTex02.png)
+//   .
+//   AI image processing tool and workflows are still evolving rapidly. See the [discussion](https://github.com/BelfrySCAD/BOSL2/discussions/1731) on depth map workflows for current best practices.
+//   .
+//   Sources of whole planet GeoTIFF Data include:
+//      * [USGS Astrogeology Science Center](https://astrogeology.usgs.gov/search)
+//      * [NASA PDS (Planetary Data System)](https://pds.nasa.gov)
+//      * [OpenPlanetaryMap / OpenPlanetary](https://github.com/OpenPlanetary/opm)
+//   .
+//   GeoTIFF data for smaller areas comes from the Space Shuttle Radar Topography Mission. Data covering about 80% of the Earth's surface
+//   is available from [Earthdata](https://www.earthdata.nasa.gov/data/instruments/srtm/data-access-tools) 
+//   .
+//   A globe created using the **geotiff2scad.py** script to generate the texture array:
+//   .
+//   ![Geotiff Example](https://raw.githubusercontent.com/BelfrySCAD/BOSL2/master/images/globe_animation.png)
+//   .
+// Section: Texturing 
+// Function: texture()
+// Topics: Textures, Knurling
+// Synopsis: Produce a standard texture. 
+// Topics: Extrusion, Textures
+// See Also: linear_sweep(), rotate_sweep(), cyl(), vnf_vertex_array(), sweep(), path_sweep(), textured_tile()
+// Usage:
+//   tx = texture(tex, [n=], [border=], [gap=], [roughness=]);
+// Description:
+//   Given a texture name, returns a texture.  Textures can come in two varieties:
+//   - Heightfield textures, which are 2D arrays of scalars.  These are usually faster to render, but can be less precise and prone to triangulation errors.  The table below gives the recommended style for the best triangulation.  If results are still incorrect, switch to the similar VNF tile by adding the "_vnf" suffix.
+//   - VNF Tile textures, which are VNFs that cover the unit square [0,0] x [1,1].  These tend to be slower to render, but allow greater flexibility and precision for shapes that don't align with a grid.
+//   .
+//   In the descriptions below, imagine the textures positioned on the XY plane, so "horizontal" refers to the "sideways" dimensions of the texture and
+//   "up" and "down" refer to the depth dimension, perpendicular to the surface being textured.  If a texture is placed on a cylinder, the "depth" becomes the radial direction and "horizontal"
+//   refers to the vertical and tangential directions on the cylindrical surface.  All horizontal dimensions for VNF textures are relative to the unit square
+//   on which the textures are defined, so a value of 0.25 for a gap or border refers to 1/4 of the texture's full length and/or width.  All supported textures appear below in the examples.  
+// Arguments:
+//   tex = The name of the texture to get.
+//   ---
+//   n = The number of samples to use for defining a heightfield texture.  Depending on the texture, the result is either n×n or 1×n.  Not allowed for VNF textures.  See the `tex_samples` argument to {{cyl()}}, {{linear_sweep()}} and {{rotate_sweep()}} for controlling the sampling of VNF textures.
+//   border = The size of a border region on some VNF tile textures.  Generally between 0 and 0.5.
+//   gap = The gap between logically distinct parts of some VNF tiles.  (ie: gap between bricks, gap between truncated ribs, etc.)
+//   roughness = The amount of roughness used on the surface of some heightfield textures.  Generally between 0 and 0.5.
+// Example(3D): **"bricks"** (Heightfield) = A brick-wall pattern.  Giving `n=` sets the number of heightfield samples to `n` by `n`.  Default: 24.  Giving `roughness=` creates a rough surface texture to the top brick faces by randomizing the brick height to a band of the specified height (relative to the tile range of 0 to 1), so with the default of 0.1 it means the top level varies randomly in [0.9,1].  Default: 0.1.  Use `style="convex"`.
+//   tex = texture("bricks");
+//   linear_sweep(
+//       rect(30), texture=tex, h=30,
+//       tex_depth=1/2, tex_size=[10,10]
+//   );
+// Example(3D): **"bricks_vnf"** (VNF) = VNF version of "bricks".  Giving `gap=` sets the "mortar" gap between adjacent bricks, default 0.05.  Giving `border=` specifies that the top face of the brick is smaller than the bottom of the brick by `border` on each of the four sides.  If `gap` is zero then a `border` value close to 0.5 causes the bricks to come to a sharp pointed edge, with just a tiny flat top surface.  Note that `gap+border` must be strictly smaller than 0.5.   Default is `border=0.05`.  
+//   tex = texture("bricks_vnf");
+//   linear_sweep(
+//       rect(30), texture=tex, h=30,
+//       tex_size=[10,10]
+//   );
+// Example(3D): "bricks_vnf" texture with large border. 
+//   tex = texture("bricks_vnf",border=0.25);
+//   linear_sweep(
+//       rect(30), texture=tex, h=30,
+//       tex_size=[10,10]
+//   );
+// Example(3D,VPR=[84.4,0,4.7],VPT=[2.44496,6.53317,14.6135],VPD = 126): **"checkers"** (VNF) = A pattern of alternating checkerboard squares.  Giving `border=` specifies that the top face of the checker surface is smaller than the bottom by `border` on each of the four sides.  As `border` approaches 0.5 the tops come to sharp corners.  You must set `border` strictly between 0 and 0.5.  Default: 0.05.
+//   tex = texture("checkers");
+//   linear_sweep(
+//       rect(30), texture=tex, h=30,
+//       tex_size=[10,10]
+//   );
+// Example(3D,VPR=[84.4,0,4.7],VPT=[2.44496,6.53317,14.6135],VPD = 126): "checkers" texture with large border.  
+//   tex = texture("checkers",border=0.25);
+//   linear_sweep(
+//       rect(30), texture=tex, h=30,
+//       tex_size=[10,10]
+//   );
+// Example(3D): **"cones"** (VNF) = Raised conical spikes.  Specify `$fn` to set the number of segments on the cone (this is rounded to a multiple of 4).  The default is `$fn=16`.  Note that `$fa` and `$fs` are ignored, since the scale of the texture is unknown at the time of definition.  Giving `border=` specifies the horizontal border width between the edge of the tile and the base of the cone.  The `border` value must be nonnegative and smaller than 0.5.  Default: 0.
+//   tex = texture("cones", $fn=16);
+//   linear_sweep(
+//       rect(30), texture=tex, h=30, tex_depth=3,
+//       tex_size=[10,10]
+//   );
+// Example(3D): **"cubes"** (VNF) = Corner-cubes texture.  This texture needs to be scaled in vertically by sqrt(3) to have its correct aspect
+//   tex = texture("cubes");
+//   linear_sweep(
+//       rect(30), texture=tex, h=30,
+//       tex_size=[10,10]
+//   );
+// Example(3D): "cubes" texture at the correct scale.  
+//   tex = texture("cubes");
+//   linear_sweep(
+//       rect(30), texture=tex, h=20*sqrt(3), tex_depth=3,
+//       tex_size=[10,10*sqrt(3)]
+//   );
+// Example(3D): **"diamonds"** (Heightfield) = Four-sided pyramid with the corners of the base aligned with the axes.  Compare to "pyramids".  Useful for knurling.  Giving `n=` sets the number of heightfield samples to `n x n`. Default: 2.  Use `style="concave"` for pointed bumps, or `style="default"` or `style="alt"` for a diagonal ribs.  
+//   tex = texture("diamonds");
+//   linear_sweep(
+//       rect(30), texture=tex, h=30,
+//       tex_size=[10,10], style="concave"
+//   );
+// Example(3D): "diamonds" texture can give diagonal ribbing with "default" style. 
+//   tex = texture("diamonds");
+//   linear_sweep(
+//       rect(30), texture=tex, h=30,
+//       tex_size=[10,10], style="default"
+//   );
+// Example(3D): "diamonds" texture gives diagonal ribbing the other direction with "alt" style.  
+//   tex = texture("diamonds");
+//   linear_sweep(
+//       rect(30), texture=tex, h=30,
+//       tex_size=[10,10], style="alt"
+//   );
+// Example(3D): **"diamonds_vnf"** (VNF) = VNF version of "diamonds".
+//   tex = texture("diamonds_vnf");
+//   linear_sweep(
+//       rect(30), texture=tex, h=30,
+//       tex_size=[10,10]
+//   );
+// Example(3D): **"dots"** (VNF) = Raised round bumps.  Specify `$fn` to set the number of segments on the dots (this is rounded to a multiple of 4).  The default is `$fn=16`.  Note that `$fa` and `$fs` are ignored, since the scale of the texture is unknown at the time of definition.  Giving `border=` specifies the horizontal width of the flat border region between the tile edge and the edge of the dots.  Must be nonnegative and strictly less than 0.5.  Default: 0.05.
+//   tex = texture("dots", $fn=16);
+//   linear_sweep(
+//       rect(30), texture=tex, h=30,
+//       tex_depth=2, tex_size=[10,10]
+//   );
+// Example(3D): "dots" (VNF) = You can use the "dots" texture to create dimples (which used to exist as a separate texture) by specifying `tex_inset` and a negative `tex_depth`, which inverts the texture.
+//   tex = texture("dots", $fn=16);
+//   linear_sweep(
+//       rect(30), texture=tex, h=30, tex_depth=-2,
+//       tex_inset=1, tex_size=[10,10]
+//   );
+// Example(3D): **"hex_grid"** (VNF) = A hexagonal grid defined by V-grove borders.  Giving `border=` specifies that the top face of the hexagon is smaller than the bottom by `border` on the left and right sides.  This means the V-groove top width for grooves running parallel to the Y axis are double the border value.  If the texture is scaled in the Y direction by sqrt(3) then the groove is uniform on all six sides of the hexagon.  Border must be strictly between 0 and 0.5, default: 0.1.
+//   tex = texture("hex_grid");
+//   linear_sweep(
+//       rect(30), texture=tex, h=30,
+//       tex_size=[10,10]
+//   );
+// Example(3D): "hex_grid" texture with large border
+//   tex = texture("hex_grid", border=0.4);
+//   linear_sweep(
+//       rect(30), texture=tex, h=30,
+//       tex_size=[10,10]
+//   );
+// Example(3D): "hex_grid" scaled in Y by sqrt(3) so hexagons are regular and grooves are all the same width.  Note height of cube is also scaled so tile fits without being automatically adjusted to fit, ruining our choice of scale.
+//   tex = texture("hex_grid",border=.07);
+//   linear_sweep(
+//       rect(30), texture=tex, h=quantup(30,10*sqrt(3)),
+//       tex_size=[10,10*sqrt(3)], tex_depth=3
+//   );
+// Example(3D): "hex_grid" texture, with approximate scaling because 17 is close to sqrt(3) times 10.
+//   tex = texture("hex_grid");
+//   linear_sweep(
+//       rect(30), texture=tex, h=34,
+//       tex_size=[10,17]
+//   );
+// Example(3D): **"hills"** (Heightfield) = Wavy sine-wave hills and valleys,  Giving `n=` sets the number of heightfield samples to `n` x `n`.  Default: 12.  Set `style="quincunx"`.
+//   tex = texture("hills");
+//   linear_sweep(
+//       rect(30), texture=tex, h=30,
+//       tex_size=[10,10], style="quincunx"
+//   );
+// Example(3D): **"pyramids"** (Heightfield) = Four-sided pyramid with the edges of the base aligned with the axess.  Compare to "diamonds". Useful for knurling.  Giving `n=` sets the number of heightfield samples to `n` by `n`. Default: 2. Set style to "convex".  Note that style="concave" or style="min_edge" produce mini-diamonds with flat squares in between.
+//   tex = texture("pyramids");
+//   linear_sweep(
+//       rect(30), texture=tex, h=30,
+//       tex_size=[10,10], style="convex"
+//   );
+// Example(3D): "pyramids" texture, with "concave" produces a mini-diamond texture.  Note that "min_edge" also gives this result.
+//   tex = texture("pyramids");
+//   linear_sweep(
+//       rect(30), texture=tex, h=30,
+//       tex_size=[10,10], style="concave"
+//   );
+// Example(3D): **"pyramids_vnf"** (VNF) = VNF version of "pyramids".
+//   tex = texture("pyramids_vnf");
+//   linear_sweep(
+//       rect(30), texture=tex, h=30,
+//       tex_size=[10,10]
+//   );
+// Example(3D): **"ribs"** (Heightfield) = Vertically aligned triangular ribs.  Giving `n=` sets the number of heightfield samples to `n` by 1.  Default: 2.  The choice of style does not matter.
+//   tex = texture("ribs");
+//   linear_sweep(
+//       rect(30), texture=tex, h=30, tex_depth=3,
+//       tex_size=[10,10], style="concave"
+//   );
+// Example(3D): **"rough"** (Heightfield) = A pseudo-randomized rough texture.  Giving `n=` sets the number of heightfield samples to `n` by `n`.  Default: 32.  The texture is filled with random values ranging from 0 to 1.  To control the height of the random texture use the `tex_depth` parameter.  
+//   tex = texture("rough");
+//   linear_sweep(
+//       rect(30), texture=tex, h=30, tex_depth=0.2,
+//       tex_size=[10,10], style="min_edge"
+//   );
+// Example(3D): **"tri_grid"** (VNF) = A triangular grid defined by V-groove borders  Giving `border=` specifies that the top face of the triangular surface is smaller than the bottom by `border` along the horizontal edges (parallel to the X axis).  This means the V-groove top width of the grooves parallel to the X axis are double the border value.  (The other grooves are wider.) If the tile is scaled in the Y direction by sqrt(3) then the groove is uniform on the three sides of the triangle.  The border must be strictly between 0 and 1/6, default: 0.05.
+//   tex = texture("tri_grid");
+//   linear_sweep(
+//       rect(30), texture=tex, h=30,
+//       tex_size=[10,10]
+//   );
+// Example(3D): "tri_grid" texture with large border.  (Max border for tri_grid is 1/6.)  
+//   tex = texture("tri_grid",border=.12);
+//   linear_sweep(
+//       rect(30), texture=tex, h=30,
+//       tex_size=[10,10]
+//   );
+// Example(3D): "tri_grid" texture scaled in Y by sqrt(3) so triangles are equilateral and grooves are all the same width.  Note we have to ensure the height evenly fits the scaled texture tiles.
+//   tex = texture("tri_grid",border=.04);
+//   linear_sweep(
+//       rect(30), texture=tex, h=quantup(30,10*sqrt(3)),
+//       tex_size=[10,10*sqrt(3)], tex_depth=3
+//   );
+// Example(3D): "tri_grid" texture.  Here scale makes Y approximately sqrt(3) larger than X so triangles are close to equilateral.
+//   tex = texture("tri_grid");
+//   linear_sweep(
+//       rect(30), texture=tex, h=34,
+//       tex_size=[10,17]
+//   );
+// Example(3D): **"trunc_diamonds"** (VNF) = Truncated diamonds, four-sided pyramids with the base corners aligned with the axes and the top cut off.  Or you can interpret it as V-groove lines at 45º angles.  Giving `border=` specifies that the width and height of the top surface of the diamond are smaller by `border` at the left, right, top, and bottom.  The border is measured in the **horizontal** direction.  This means the V-groove width is sqrt(2) times the border value.  The border must be strictly between 0 and sqrt(2)/4, which is about 0.35.  Default: 0.1.
+//   tex = texture("trunc_diamonds");
+//   linear_sweep(
+//       rect(30), texture=tex, h=30,
+//       tex_size=[10,10]
+//   );
+// Example(3D): "trunc_diamonds" texture with large border. 
+//   tex = texture("trunc_diamonds",border=.25);
+//   linear_sweep(
+//       rect(30), texture=tex, h=30,
+//       tex_size=[10,10]
+//   );
+// Example(3D): **"trunc_pyramids"** (Heightfield) = Truncated pyramids, four sided pyramids with the base edges aligned to the axes and the top cut off.  Giving `n=` sets the number of heightfield samples to `n` by `n`.  Default: 6.  Set `style="convex"`.
+//   tex = texture("trunc_pyramids");
+//   linear_sweep(
+//       rect(30), texture=tex, h=30,
+//       tex_size=[10,10], style="convex"
+//   );
+// Example(3D): **"trunc_pyramids_vnf"** (VNF) = Truncated pyramids, four sided pyramids with the base edges aligned to the axes and the top cut off.  You can also regard this as a grid of V-grooves.  Giving `border=` specifies that the top face is smaller than the top by `border` on all four sides.  This means the V-groove top width is double the border value.  The border must be strictly between 0 and 0.5.  Default: 0.1.
+//   tex = texture("trunc_pyramids_vnf");
+//   linear_sweep(
+//       rect(30), texture=tex, h=30,
+//       tex_size=[10,10]
+//   );
+// Example(3D): "trunc_pyramids_vnf" texture with large border
+//   tex = texture("trunc_pyramids_vnf", border=.4);
+//   linear_sweep(
+//       rect(30), texture=tex, h=30,
+//       tex_size=[10,10]
+//   );
+// Example(3D): **"trunc_ribs"** (Heightfield) = Truncated ribs.  Vertically aligned triangular ribs with the tops cut off, and with rib separation equal to the width of the flat tops.  Giving `n=` sets the number of heightfield samples to `n` by `1`.  Default: 4.  The style does not matter.
+//   tex = texture("trunc_ribs");
+//   linear_sweep(
+//       rect(30), h=30, texture=tex,
+//       tex_depth=3, tex_size=[10,10],
+//       style="concave"
+//   );
+// Example(3D): **"trunc_ribs_vnf"** (VNF) = Vertically aligned triangular ribs with the tops cut off.  Giving `gap=` sets the bottom gap between ribs.  Giving `border=` specifies that the top rib face is smaller than its base by `border` on both the left and right sides.  The gap measures the flat part between ribs and the border the width of the sloping portion. In order to fit, gap+2*border must be less than 1.  (This is because the gap is counted once but the border counts on both sides.)  Defaults: gap=1/4, border=1/4.
+//   tex = texture("trunc_ribs_vnf", gap=0.25, border=1/6);
+//   linear_sweep(
+//       rect(30), h=30, texture=tex,
+//       tex_depth=3, tex_size=[10,10]
+//   );
+// Example(3D): **"wave_ribs"** (Heightfield) = Vertically aligned wavy ribs.  Giving `n=` sets the number of heightfield samples to `n` by `1`.  Default: 8.  The style does not matter.  
+//   tex = texture("wave_ribs");
+//   linear_sweep(
+//       rect(30), h=30, texture=tex, 
+//       tex_size=[10,10], tex_depth=3, style="concave"
+//   );
+
+
+function _tex_fn_default() = 16;
+
+
+
+function texture(tex, n, border, gap, roughness, inset) =
+    assert(num_defined([border,inset])<2, "In texture() the 'inset' parameter has been replaced by 'border'.  You cannot give both parameters.")
+    let(
+        border = is_def(inset)?echo("In texture() the argument 'inset' has been deprecated and will be removed.  Use 'border' instead")
+                               inset
+                              :border
+    )
+    assert(is_undef(n) || all_positive([n]), "\nn must be a positive value if given.")
+    assert(is_undef(border) || is_finite(border), "\nborder must be a number if given.")
+    assert(is_undef(gap) || is_finite(gap), "\ngap must be a number if given.")
+    assert(is_undef(roughness) || all_nonnegative([roughness]), "\nroughness must be a nonnegative value if given.")  
+    tex=="ribs"?
+        assert(num_defined([gap, border, roughness])==0, "\nribs texture does not accept gap, border, or roughness.")
+
+        let(
+            n = quantup(default(n,2),2)
+        ) [[
+            each lerpn(1,0,n/2,endpoint=false),
+            each lerpn(0,1,n/2,endpoint=false),
+        ]] :
+    tex=="trunc_ribs"?
+        assert(num_defined([gap, border, roughness])==0, "\ntrunc_ribs texture does not accept gap, border, or roughness.")
+        let(
+            n = quantup(default(n,4),4)
+        ) [[
+            each repeat(0,n/4),
+            each lerpn(0,1,n/4,endpoint=false),
+            each repeat(1,n/4),
+            each lerpn(1,0,n/4,endpoint=false),
+        ]] :
+    tex=="trunc_ribs_vnf"?
+        assert(is_undef(n), str(tex,__vnf_no_n_mesg))
+        let(
+            border = default(border,1/4)*2,
+            gap = default(gap,1/4)
+        )
+        assert(all_nonnegative([border,gap]), "\ntrunc_ribs_vnf texture requires gap>=0 and border>=0.")
+        assert(gap+border <= 1, "\ntrunc_ribs_vnf texture requires that 2*border+gap <= 1.")
+        [
+            [
+               each move([0.5,0.5], p=path3d(rect([1-gap,1]),0)),
+               each move([0.5,0.5], p=path3d(rect([1-gap-border,1]),1)),
+               each path3d(square(1)),
+            ], [
+                [4,7,3,0], [1,2,6,5],
+                if (gap+border < 1-_EPSILON) [4,5,6,7],
+                if (gap > _EPSILON) each [[1,9,10,2], [0,3,11,8]],
+            ]
+        ] :
+    tex=="wave_ribs"?
+        assert(num_defined([gap, border, roughness])==0, "\nwave_ribs texture does not accept gap, border, or roughness.")
+        let(
+            n = max(6,default(n,8))
+        ) [[
+            for(a=[0:360/n:360-_EPSILON])
+            (cos(a)+1)/2
+        ]] :
+    tex=="diamonds"?
+        assert(num_defined([gap, border, roughness])==0, "\ndiamonds texture does not accept gap, border, or roughness.")
+        let(
+            n = quantup(default(n,2),2)
+        ) [
+            let(
+                path = [
+                    each lerpn(0,1,n/2,endpoint=false),
+                    each lerpn(1,0,n/2,endpoint=false),
+                ]
+            )
+            for (i=[0:1:n-1]) [
+                for (j=[0:1:n-1]) min(
+                    select(path,i+j),
+                    select(path,i-j)
+                )
+            ],
+        ] :
+    tex=="diamonds_vnf"?
+        assert(is_undef(n), str(tex,__vnf_no_n_mesg))
+        assert(num_defined([gap, border, roughness])==0, "\ndiamonds_vnf texture does not accept gap, border, or roughness.")
+        [
+            [
+                [0,   1, 1], [1/2,   1, 0], [1,   1, 1],
+                [0, 1/2, 0], [1/2, 1/2, 1], [1, 1/2, 0],
+                [0,   0, 1], [1/2,   0, 0], [1,   0, 1],
+            ], [
+                [0,1,3], [2,5,1], [8,7,5], [6,3,7],
+                [1,5,4], [5,7,4], [7,3,4], [4,3,1],
+            ]
+        ] :
+    tex=="pyramids"?
+        assert(num_defined([gap, border, roughness])==0, "\npyramids texture does not accept gap, border, or roughness.")
+        let(
+            n = quantup(default(n,2),2)
+        ) [
+            for (i = [0:1:n-1]) [
+                for (j = [0:1:n-1])
+                1 - (max(abs(i-n/2), abs(j-n/2)) / (n/2))
+            ]
+        ] :
+    tex=="pyramids_vnf"?
+        assert(is_undef(n), str(tex,__vnf_no_n_mesg))
+        assert(num_defined([gap, border, roughness])==0, "\npyramids_vnf texture does not accept gap, border, or roughness.")
+        [
+            [ [0,1,0], [1,1,0], [1/2,1/2,1], [0,0,0], [1,0,0] ],
+            [ [2,0,1], [2,1,4], [2,4,3], [2,3,0] ]
+        ] :
+    tex=="trunc_pyramids"?
+        assert(num_defined([gap, border, roughness])==0, "\ntrunc_pyramids texture does not accept gap, border, or roughness.")
+        let(
+            n = quantup(default(n,6),3)
+        ) [
+            for (i = [0:1:n-1]) [
+                for (j = [0:1:n-1])
+                (1 - (max(n/6, abs(i-n/2), abs(j-n/2)) / (n/2))) * 1.5
+            ]
+        ] :
+    tex=="trunc_pyramids_vnf"?
+        assert(is_undef(n), str(tex,__vnf_no_n_mesg))
+        assert(num_defined([gap, roughness])==0, "\ntrunc_pyramids_vnf texture does not accept gap or roughness.")
+        let(
+            border = default(border,0.1)
+        )
+        assert(border>0 && border<.5, "\ntrunc_pyramids_vnf texture requires border in (0,0.5).")
+        [
+            [
+                each path3d(square(1)),
+                each move([1/2,1/2,1], p=path3d(rect(1-2*border))),
+            ], [
+                for (i=[0:3])
+                    [i, (i+1)%4, (i+1)%4+4,i+4],
+                [4,5,6,7]
+            ]
+        ] :
+    tex=="hills"?
+        assert(num_defined([gap, border, roughness])==0, "\nhills texture does not accept gap, border, or roughness.")
+        let(
+            n = default(n,12)
+        ) [
+            for (a=[0:360/n:359.999]) [
+                for (b=[0:360/n:359.999])
+                (cos(a)*cos(b)+1)/2
+            ]
+        ] :
+    tex=="bricks"?
+        assert(num_defined([gap,border])==0, "\nbricks texture does not accept gap or border.")
+        let(
+            n = quantup(default(n,24),2),
+            rough = default(roughness,0.1)
+        ) [
+            for (y = [0:1:n-1])
+               let(rand = rands(1-rough, 1, n, seed=12345+y*678))
+               [
+                for (x = [0:1:n-1])
+                   (y%(n/2) <= max(1,n/16)) ? 0 :
+                      let( even = floor(y/(n/2))%2 ? n/2 : 0 )
+                        (x+even) % n <= max(1,n/16)? 0 : rand[x]
+            ]
+        ] :
+    tex=="bricks_vnf"?
+        assert(is_undef(n), str(tex,__vnf_no_n_mesg))
+        assert(num_defined([roughness])==0, "\nbricks_vnf texture does not accept roughness.")
+        let(
+            border = default(border,0.05),
+            gap = default(gap,0.05)
+        )
+        assert(border>=0,"\nbricks_vnf texture requires nonnegative border.")
+        assert(gap>0, "\nbricks_vnf requires gap greater than 0.")
+        assert(gap+border<0.5, "\nbricks_vnf requires gap+border < 0.5.")
+          [
+            [
+                each path3d(square(1)),
+                each move([gap/2, gap/2, 0], p=path3d(square([1-gap, 0.5-gap]))),
+                each move([gap/2+border/2, gap/2+border/2, 1], p=path3d(square([1-gap-border, 0.5-gap-border]))),
+                each move([0, 0.5+gap/2, 0], p=path3d(square([0.5-gap/2, 0.5-gap]))),
+                each move([0, 0.5+gap/2+border/2, 1], p=path3d(square([0.5-gap/2-border/2, 0.5-gap-border]))),
+                each move([0.5+gap/2, 0.5+gap/2, 0], p=path3d(square([0.5-gap/2, 0.5-gap]))),
+                each move([0.5+gap/2+border/2, 0.5+gap/2+border/2, 1], p=path3d(square([0.5-gap/2-border/2, 0.5-gap-border]))),
+            ], [
+                [0,4,7,20], [4,8,11,7], [9,8,4,5], [4,0,1,5], [10,9,5,6],
+                [20,7,6,13,12,21] ,[2,3,23,22,15,14], [15,19,18,14], [22,23,27,26], [16,19,15,12],[13,6,5,1],
+                [26,25,21,22], [8,9,10,11],[7,11,10,6],[17,16,12,13],[22,21,12,15],[16,17,18,19],[24,25,26,27],[25,24,20,21]
+            ]
+        ] :
+    tex=="checkers"?
+        assert(is_undef(n), str(tex,__vnf_no_n_mesg))
+        assert(num_defined([gap, roughness])==0, "\ncheckers texture does not accept gap or roughness")
+        let(
+            border = default(border,0.05)
+        )
+        assert(border>0 && border<.5, "\ncheckers texture requires border in (0,0.5).")
+          [
+            [
+                each move([0,0], p=path3d(square(0.5-border),1)),
+                each move([0,0.5], p=path3d(square(0.5-border))),
+                each move([0.5,0], p=path3d(square(0.5-border))),
+                each move([0.5,0.5], p=path3d(square(0.5-border),1)),
+                [1/2-border/2,1/2-border/2,1/2], [0,1,1], [1/2-border,1,1],
+                [1/2,1,0], [1-border,1,0], [1,0,1], [1,1/2-border,1],
+                [1,1/2,0], [1,1-border,0], [1,1,1], [1/2-border/2,1-border/2,1/2],
+                [1-border/2,1-border/2,1/2], [1-border/2,1/2-border/2,1/2],
+            ], [
+                for (i=[0:4:12]) each [[i,i+1,i+2,i+3]],
+                [10,16,13,12,28,11],[9,0,3,16,10], [11,28,22,21,8],
+                [4,7,26,14,13,16], [7,6,17,18,26], [5,4,16,3,2],
+                [19,20,27,15,14,26], [20,25,27], [19,26,18],
+                [23,28,12,15,27,24], [23,22,28], [24,27,25]
+            ]
+        ] :
+    tex=="cones"?
+        assert(is_undef(n),str("\nTo set number of segments on cones use $fn. ", tex,__vnf_no_n_mesg))
+        assert(num_defined([gap,roughness])==0, "\ncones texture does not accept gap or roughness.")  
+        let(
+            border = default(border,0),
+            n = $fn > 0 ? quantup($fn,4) : _tex_fn_default()
+        )
+        assert(border>=0 && border<0.5)
+        [
+            [
+                each move([1/2,1/2], p=path3d(circle(d=1-2*border,$fn=n))),
+                [1/2,1/2,1],
+                each border>0 ? path3d(subdivide_path(square(1),refine=2,closed=true))
+                              : path3d(square(1))
+            ], [
+                for (i=[0:1:n-1]) [i, (i+1)%n, n],
+                if (border>0) for (i=[0:3]) [for(j=[(i+1)*n/4:-1:i*n/4]) j%n,
+                                            (2*i+7)%8+n+1,(2*i)%8+n+1, (2*i+1)%8+n+1],
+                if (border==0) for (i=[0:3]) [for(j=[(i+1)*n/4:-1:i*n/4]) j%n, i+n+1]
+            ]
+        ] :
+    tex=="cubes"?
+        assert(is_undef(n), str(tex,__vnf_no_n_mesg))
+        assert(num_defined([gap, border, roughness])==0, "\ncubes texture does not accept gap, border, or roughness.")  
+        [
+            [
+                [0,1,1/2], [1,1,1/2], [1/2,5/6,1], [0,4/6,0], [1,4/6,0],
+                [1/2,3/6,1/2], [0,2/6,1], [1,2/6,1], [1/2,1/6,0], [0,0,1/2],
+                [1,0,1/2],
+            ], [
+                [0,1,2], [0,2,3], [1,4,2], [2,5,3], [2,4,5],
+                [6,3,5], [4,7,5], [7,8,5], [6,5,8], [10,8,7],
+                [9,6,8], [10,9,8],
+            ]
+        ] :
+    tex=="trunc_diamonds"?
+        assert(is_undef(n), str(tex,__vnf_no_n_mesg))  
+        assert(num_defined([gap, roughness])==0, "\ntrunc_diamonds texture does not accept gap or roughness.")
+        let(
+            border = default(border,0.1)/sqrt(2)*2
+        )
+        assert(border>0 && border<0.5)
+        [
+            [
+                each move([1/2,1/2,0], p=path3d(circle(d=1,$fn=4))),
+                each move([1/2,1/2,1], p=path3d(circle(d=1-border*2,$fn=4))),
+                for (a=[0:90:359]) each move([1/2,1/2], p=zrot(-a, p=[[1/2,border,1], [border,1/2,1], [1/2,1/2,1]]))
+            ], [
+                for (i=[0:3]) each let(j=i*3+8) [
+                    [i,(i+1)%4,(i+1)%4+4,i+4],
+                    [j,j+1,j+2], [i, (i+3)%4,j+1, j], 
+                ],
+                [4,5,6,7],
+            ]
+        ] :
+    tex=="dimples" ? assert(false, "\nThe dimples texture has been removed; use \"dots\" with 'tex_inset=1' and negative 'tex_depth' instead.") 0 : 
+    tex=="dots" ?
+        assert(is_undef(n),str("\nTo set number of segments on ",tex," use $fn. ", tex,__vnf_no_n_mesg))
+        assert(num_defined([gap,roughness])==0, str("\n",tex," texture does not accept gap or roughness."))
+        let(
+            border = default(border,0.05),
+            n = $fn > 0 ? quantup($fn,4) : _tex_fn_default()
+        )
+        assert(border>=0 && border < 0.5)
+        let(
+            rows=ceil(n/4),
+            r=adj_ang_to_hyp(1/2-border,45),
+            dots = true,
+            cp = [1/2, 1/2, -r*sin(45)],
+            sc = 1 / (r - abs(cp.z)),
+            uverts = [
+                for (p=[0:1:rows-1], t=[0:360/n:359.999])
+                    cp + spherical_to_xyz(r, -t, 45-45*p/rows),
+                cp + r * UP, 
+                each border>0 ? path3d(subdivide_path(square(1),refine=2,closed=true))
+                              : path3d(square(1)),
+                      
+            ],
+            verts = zscale(sc, p=uverts),
+            faces = [
+                for (i=[0:1:rows-2], j=[0:1:n-1]) each [
+                    [i*n+j, i*n+(j+1)%n, (i+1)*n+(j+1)%n,(i+1)*n+j],
+                ],
+                for (i=[0:1:n-1]) [(rows-1)*n+i, (rows-1)*n+(i+1)%n, rows*n],
+                if (border>0) for (i=[0:3]) [for(j=[(i+1)*n/4:-1:i*n/4]) j%n,
+                                            (2*i+7)%8+rows*n+1,(2*i)%8+rows*n+1, (2*i+1)%8+rows*n+1],
+                if (border==0) for (i=[0:3]) [for(j=[(i+1)*n/4:-1:i*n/4]) j%n, i+rows*n+1]
+            ]
+        ) [verts, faces] :
+    tex=="tri_grid"?
+        assert(is_undef(n), str(tex,__vnf_no_n_mesg))  
+        assert(num_defined([gap, roughness])==0, str("\n",tex," texture does not accept gap or roughness."))  
+        let(
+            border = default(border,0.05)*sqrt(3)
+        )
+        assert(border>0 && border<sqrt(3)/6, "\ntri_grid texture requires border in (0,1/6).")
+        let(
+            adj = opp_ang_to_adj(border, 30),
+            y1 = border / adj_ang_to_opp(1,60),     // i/sqrt(3)
+            y2 = 2*y1,            // 2*i/sqrt(3)
+            y3 = 0.5 - y1,
+            y4 = 0.5 + y1,
+            y5 = 1 - y2,
+            y6 = 1 - y1
+        )
+        [
+            [
+                [0,0,0], [1,0,0],
+                [adj,y1,1], [1-adj,y1,1],
+                [0,y2,1], [1,y2,1],
+                [0.5,0.5-y2,1],
+                [0,y3,1], [0.5-adj,y3,1], [0.5+adj,y3,1], [1,y3,1],
+                [0,0.5,0], [0.5,0.5,0], [1,0.5,0],
+                [0,y4,1], [0.5-adj,y4,1], [0.5+adj,y4,1], [1,y4,1],
+                [0.5,0.5+y2,1],
+                [0,y5,1], [1,y5,1],
+                [adj,y6,1], [1-adj,y6,1],
+                [0,1,0], [1,1,0],
+            ], [
+               [0,2,3,1],
+               [21,23,24,22],
+               [2,6,3], [0,12,6,2], [1,3,6,12],
+               [0,4,8,12], [4,7,8], [8,7,11,12],
+               [1,12,9,5], [5,9,10], [10,9,12,13], 
+               [11,14,15,12], [19,15,14], [19,23,12,15],
+               [16,17,13,12], [16,20,17], [12,24,20,16], 
+               [21,22,18], [12,23,21,18],
+               [12,18,22,24],
+            ]
+        ] :
+    tex=="hex_grid"?
+        assert(is_undef(n), str(tex,__vnf_no_n_mesg))  
+        assert(num_defined([gap, roughness])==0, str("\n",tex," texture does not accept gap or roughness."))
+        let(
+            border=default(border,0.1)
+        )
+        assert(border>0 && border<0.5)
+        let(
+            diag=opp_ang_to_hyp(border,60),
+            side=adj_ang_to_opp(1,30),
+            hyp=adj_ang_to_hyp(0.5,30),
+            sc = 1/3/hyp,
+            hex=[ [1,2/6,0], [1/2,1/6,0], [0,2/6,0], [0,4/6,0], [1/2,5/6,0], [1,4/6,0] ]
+        ) [
+            [
+                each hex,
+                each move([0.5,0.5], p=yscale(sc, p=path3d(ellipse(d=1-2*border, circum=true, realign=false, spin=-30,$fn=6),1))),
+                hex[0]-[0,diag*sc,-1],
+                for (ang=[270+60,270-60]) hex[1]+yscale(sc, p=cylindrical_to_xyz(diag,ang,1)),
+                hex[2]-[0,diag*sc,-1],
+                [0,0,1], [0.5-border,0,1], [0.5,0,0], [0.5+border,0,1], [1,0,1],
+                hex[3]+[0,diag*sc,1],
+                for (ang=[90+60,90-60]) hex[4]+yscale(sc, p=cylindrical_to_xyz(diag,ang,1)),
+                hex[5]+[0,diag*sc,1],
+                [0,1,1], [0.5-border,1,1], [0.5,1,0], [0.5+border,1,1], [1,1,1],
+            ], [
+                count(6,s=6),
+                for (i=[0:1:5]) [i,(i+1)%6, (i+1)%6+6, i+6],
+                [20,19,13,12], [17,16,15,14],
+                [21,25,26,22], [23,28,29,24],
+                [0,12,13,1], [1,14,15,2],
+                [3,21,22,4], [4,23,24,5],
+                [1,13,19,18], [1,18,17,14], 
+                [4,22,26,27], [4,27,28,23],
+            ]
+        ] :
+    tex=="rough"?
+        assert(num_defined([gap,border])==0, str("\n",tex," texture does not accept gap or border."))
+        assert(num_defined([roughness])==0, str("\n",tex," texture no longer accepts 'roughness'. Use tex_depth to control roughness (0.2 was the old default)."))  
+        let(
+            n = default(n,32)
+        ) [
+            for (y = [0:1:n-1])
+            rands(0, 1, n, seed=123456+29*y)
+        ] :
+    assert(false, str("\nUnrecognized texture name: ", tex));
+
+
+/// Function&Module: _textured_linear_sweep()
+/// Usage: As Function
+///   vnf = _textured_linear_sweep(region, texture, tex_size, h, ...);
+///   vnf = _textured_linear_sweep(region, texture, counts=, h=, ...);
+/// Usage: As Module
+///   _textured_linear_sweep(region, texture, tex_size, h, ...) [ATTACHMENTS];
+///   _textured_linear_sweep(region, texture, counts=, h=, ...) [ATTACHMENTS];
+/// Topics: Sweep, Extrusion, Textures, Knurling
+/// Description:
+///   Given a [[Region|regions.scad]], creates a linear extrusion of it vertically, optionally twisted, scaled, and/or shifted,
+///   with a given texture tiled evenly over the side surfaces.  The texture can be given in one of three ways:
+///   - As a texture name string. (See {{texture()}} for supported named textures.)
+///   - As a 2D array of evenly spread height values. (AKA a heightfield.)
+///   - As a VNF texture tile.  A VNF tile exactly defines a surface from `[0,0]` to `[1,1]`, with the Z coordinates
+///     being the height of the texture point from the surface.  VNF tiles MUST be able to tile in both X and Y
+///     directions with no gaps, with the front and back edges aligned exactly, and the left and right edges as well.
+///   . 
+///   One script to convert a grayscale image to a texture heightfield array in a .scad file can be found at:
+///   https://raw.githubusercontent.com/BelfrySCAD/BOSL2/master/scripts/img2scad.py
+/// Arguments:
+///   region = The [[Region|regions.scad]] to sweep/extrude.
+///   texture = A texture name string, or a rectangular array of scalar height values (0.0 to 1.0), or a VNF tile that defines the texture to apply to vertical surfaces.  See {{texture()}} for what named textures are supported.
+///   tex_size = An optional 2D target size for the textures.  Actual texture sizes are scaled somewhat to evenly fit the available surface. Default: `[5,5]`
+///   h / l = The height to extrude/sweep the path.
+///   ---
+///   counts = If given instead of tex_size, gives the tile repetition counts for textures over the surface length and height.
+///   inset = If numeric, lowers the texture into the surface by that amount, before the tex_scale multiplier is applied.  If `true`, insets by exactly `1`.  Default: `false`
+///   rot = If true, rotates the texture 90º.
+///   tex_scale = Scaling multiplier for the texture depth.
+///   twist = Degrees of twist for the top of the extrustion/sweep, compared to the bottom.  Default: 0
+///   scale = Scaling multiplier for the top of the extrustion/sweep, compared to the bottom.  Default: 1
+///   shift = [X,Y] amount to translate the top, relative to the bottom.  Default: [0,0]
+///   style = The triangulation style used.  See {{vnf_vertex_array()}} for valid styles.  Used only with heightfield type textures. Default: `"min_edge"`
+///   samples = Minimum number of "bend points" to have in VNF texture tiles.  Default: 8
+///   anchor = Translate so anchor point is at origin (0,0,0).  See [anchor](attachments.scad#subsection-anchor).  Default: `CENTER`
+///   spin = Rotate this many degrees around the Z axis after anchor.  See [spin](attachments.scad#subsection-spin).  Default: `0`
+///   orient = Vector to rotate top toward, after spin.  See [orient](attachments.scad#subsection-orient).  Default: `UP`
+/// Named Anchors:
+///   "centroid_top" = The centroid of the top of the shape, oriented UP.
+///   "centroid" = The centroid of the center of the shape, oriented UP.
+///   "centroid_bot" = The centroid of the bottom of the shape, oriented DOWN.
+
+function _get_vnf_tile_edges(texture) =
+    let(
+        verts = texture[0],
+        faces = texture[1],
+        everts = [for (v = verts) (v.x==0 || v.y==0 || v.x==1 || v.y==1)],
+        uc = unique_count([
+            for (face = faces, i = idx(face))
+            let(edge = select(face,i,i+1), i1 = min(edge), i2 = max(edge))
+            if (everts[i1] && everts[i2])
+            [i1, i2]
+        ]),
+        edges = uc[0], counts = uc[1],
+        uedges = [for (i = idx(edges)) if (counts[i] == 1) edges[i] ]
+    ) uedges;
+
+
+function _validate_texture(texture) =
+    is_vnf(texture)
+      ? let( // Validate VNF tile texture
+            bounds = pointlist_bounds(texture[0]),
+            min_xy = point2d(bounds[0]),
+            max_xy = point2d(bounds[1])
+        )
+        assert(all_nonnegative(concat(min_xy,[1,1]-max_xy)), "\nVNF tile X and Y components must be between 0 and 1.")
+        let(
+            verts = texture[0],
+            uedges = _get_vnf_tile_edges(texture),
+            edge_verts = [for (i = unique(flatten(uedges))) verts[i] ],
+            hverts = [for(v = edge_verts) if(v.x==0 || v.x==1) v],
+            vverts = [for(v = edge_verts) if(v.y==0 || v.y==1) v],
+            allgoodx = all(hverts, function(v) any(hverts, function(w) approx(w,[1-v.x, v.y, v.z]))),
+            allgoody = all(vverts, function(v) any(vverts, function(w) approx(w,[v.x, 1-v.y, v.z])))
+        )
+        assert(allgoodx && allgoody, "\nAll VNF tile edge vertices must line up with a vertex on the opposite side of the tile.")
+        true
+      : // Validate heightfield texture.
+        assert(is_matrix(texture), "\nMalformed texture.")
+        let( tex_dim = list_shape(texture) )
+        assert(len(tex_dim) == 2, "\nHeightfield texture must be a 2D square array of scalar heights.")
+        assert(all_defined(tex_dim), "\nHeightfield texture must be a 2D square array of scalar heights.")
+        true;
+
+
+
+function _tex_height(scale, inset, z) =  scale<0 ? -(1-z - inset) * scale
+                                                 :  (z - inset) * scale;
+ 
+function _get_texture(texture, tex_rot) =
+    let(
+         tex_rot=!is_bool(tex_rot)? tex_rot
+                : echo("boolean value for tex_rot is deprecated.  Use a numerical angle divisible by 90.") tex_rot?90:0
+    )
+    assert(is_finite(tex_rot) && posmod(tex_rot,90)==0, "\ntex_rot must be a multiple of 90 degrees.")
+    let(
+        tex = is_string(texture)? texture(texture,$fn=_tex_fn_default()) : texture,
+        check_tex = _validate_texture(tex),       
+        tex_rot = posmod(tex_rot,360)
+    )
+    tex_rot==0 ? tex
+  : is_vnf(tex)? zrot(tex_rot, cp=[1/2,1/2], p=tex)
+  : tex_rot==180? reverse([for (row=tex) reverse(row)])
+  : tex_rot==270? [for (row=transpose(tex)) reverse(row)]
+  : reverse(transpose(tex));
+
+
+
+function _textured_linear_sweep(
+    region, texture, tex_size=[5,5],
+    h, counts, inset=false, rot=0,
+    tex_scale=1, twist, scale, shift,
+    style="min_edge", l, caps=true, 
+    height, length, samples,
+    anchor=CENTER, spin=0, orient=UP
+) =
+    assert(is_path(region,[2]) || is_region(region))
+    assert(is_undef(samples) || (is_int(samples) && samples>0), "\ntex_samples must be a positive integer.")
+    assert(counts==undef || (is_int(counts) && counts>0) || (is_vector(counts,2) && all_integer(counts) && all_positive(counts)), "\ntex_reps must be a positive integer or a list of two positive integers.")
+    assert(tex_size==undef || (is_finite(tex_size) && tex_size>0) || (is_vector(tex_size,2) && all_positive(tex_size)), "\ntex_size must be positive.")
+    assert(is_bool(caps) || is_bool_list(caps,2))
+    let(
+        counts = is_undef(counts) ? undef : force_list(counts,2),
+        tex_size = force_list(tex_size,2),
+        transform_pt = function(tileind,tilex,tilez,samples,inset,scale,bases,norms) 
+               let(
+                   pos = (tileind + tilex) * samples,    // tileind is which tile, tilex is position in a tile
+                   ind = floor(pos),
+                   frac = pos-ind,
+                   texh = scale<0 ? -(1-tilez - inset) * scale
+                                  : (tilez - inset) * scale,
+                   base = lerp(select(bases,ind), select(bases,ind+1), frac),
+                   norm = unit(lerp(select(norms,ind), select(norms,ind+1), frac))
+              )
+              base + norm * texh,
+        
+        caps = is_bool(caps) ? [caps,caps] : caps,
+        regions = is_path(region,2)? [[region]] : region_parts(region),
+        texture = _get_texture(texture, rot),
+        dummy = assert(is_undef(samples) || is_vnf(texture), "\nYou gave the tex_samples argument with a heightfield texture, which is not permitted. Use the n= argument to texture() instead."),
+        h = first_defined([h, l, height, length, 1]),
+        inset = is_num(inset)? inset : inset? 1 : 0,
+        twist = default(twist, 0),
+        shift = default(shift, [0,0]),
+        scale = scale==undef? [1,1,1] : point3d(scale,1),
+        samples = !is_vnf(texture)? len(texture[0]) :
+            is_num(samples)? samples : 8,
+        vnf_tile =
+            !is_vnf(texture) || samples==1 ? texture
+          :
+            let(
+                s = 1 / max(1, samples),
+                slice_us = list([s:s:1-s/2]),
+                vnf_x = vnf_slice(texture, "X", slice_us),
+                vnf_xy = twist? vnf_slice(vnf_x, "Y", slice_us) : vnf_x
+            ) vnf_quantize(vnf_xy,1e-4), 
+        edge_paths = is_vnf(texture) ? _tile_edge_path_list(vnf_tile,1) : undef,
+        tpath = is_def(edge_paths) 
+            ? len(edge_paths[0])==0 ? [] : hstack([column(edge_paths[0][0],0), column(edge_paths[0][0],2)])
+            : let(
+                  row = texture[0],
+                  rlen = len(row)
+              ) [for (i = [0:1:rlen]) [i/rlen, row[i%rlen]]],
+        edge_closed_paths = is_def(edge_paths) ? edge_paths[1] : [],
+        tmat = scale(scale) * zrot(-twist) * up(h/2),
+        texcnt = is_vnf(texture) ? undef
+               : [len(texture[0]), len(texture)],
+        pre_skew_vnf = vnf_join([
+            for (rgn = regions) let(
+                walls_vnf = vnf_join([
+                    for (path = rgn) let(
+                        path = reverse(path),
+                        plen = path_length(path, closed=true),
+                        counts = is_def(counts) ? counts : [max(1,round(plen/tex_size.x)), max(1,round(h/tex_size.y)) ],
+                        bases = resample_path(path, n=counts.x * samples, closed=true),
+                        norms = path_normals(bases, closed=true),
+                        vnf = is_vnf(texture)
+                          ? vnf_join( // VNF tile texture
+                                let(
+                                    row_vnf = vnf_join([
+                                        for (i = [0:1:(scale==1?0:counts.y-1)], j = [0:1:counts.x-1]) [
+                                            [
+                                              for (vert=vnf_tile[0])
+                                                   let(
+                                                        xy = transform_pt(j,vert.x,vert.z,samples, inset, tex_scale, bases, norms),
+                                                        pt = point3d(xy,vert.y),
+                                                        v = vert.y / counts.y,
+                                                        vv = i / counts.y,
+                                                        sc = lerp([1,1,1], scale, vv+v),
+                                                        mat =
+                                                            up((vv-0.5)*h) *
+                                                            scale(sc) *
+                                                            zrot(-twist*(v+vv)) *
+                                                            zscale(h/counts.y)
+                                                    ) apply(mat, pt)
+                                            ],
+                                            vnf_tile[1]
+                                        ]
+                                    ])
+                                ) [
+                                    for (i = [0:1:0*(scale!=1?0:counts.y-1)])
+                                    let(
+                                        v = i / (scale==1?counts.y:1),
+                                        sc = lerp([1,1,1], scale, v),
+                                        mat =
+                                            up((v)*h) *
+                                            scale(sc) *
+                                            zrot(-twist*v)
+                                    )
+                                    apply(mat, row_vnf)
+                                ]
+                            )
+                          : let( // Heightfield texture
+                                tile_rows = [
+                                    for (ti = [0:1:texcnt.y-1])
+                                      path3d([
+                                          for (j = [0:1:counts.x], tj = [0:1:texcnt.x-1])
+                                            if (j != counts.x || tj == 0)
+                                              transform_pt(j, tj/texcnt.x, texture[ti][tj], samples, inset, tex_scale, bases, norms)
+                                    ])
+                                ],
+                                tiles = [
+                                    for (i = [0:1:counts.y], ti = [0:1:texcnt.y-1])
+                                    if (i != counts.y || ti == 0)
+                                    let(
+                                        v = (i + (ti/texcnt.y)) / counts.y,
+                                        sc = lerp([1, 1, 1], scale, v),
+                                        mat = up((v-0.5)*h) *
+                                              scale(sc) *
+                                              zrot(-twist*v)
+                                    ) apply(mat, tile_rows[(texcnt.y-ti)%texcnt.y])
+                                ]
+                            ) vnf_vertex_array(
+                                tiles, caps=false, style=style,
+                                col_wrap=true, row_wrap=false,
+                                reverse=true
+                            )
+                    ) vnf
+                ]),
+                brgn = [
+                    for (path = rgn) let(
+                        path = reverse(path),
+                        plen = path_length(path, closed=true),
+                        counts = is_def(counts) ? counts : [max(1,round(plen/tex_size.x)), max(1,round(h/tex_size.y)) ],
+                        bases = resample_path(path, n=counts.x * samples, closed=true),
+                        norms = path_normals(bases, closed=true),
+                        nupath = [
+                            for (j = [0:1:counts.x-1], vert = tpath)
+                                transform_pt(j,vert.x,vert.y,samples,inset,tex_scale,bases,norms)
+                        ]
+                    ) nupath
+                ],
+                extra_edge_paths = edge_closed_paths==[] ? []
+                 : [
+                    for (path=rgn)
+                      let(
+                          path = reverse(path),
+                          plen = path_length(path, closed=true),
+                          counts = is_def(counts) ? counts : [max(1,round(plen/tex_size.x)), max(1,round(h/tex_size.y))],
+                          bases = resample_path(path, n=counts.x * samples, closed=true),
+                          norms = path_normals(bases, closed=true),
+                          modpaths = [for (j = [0:1:counts.x-1], cpath = edge_closed_paths)
+                                        [for(vert = cpath)
+                                           transform_pt(j,vert.x,vert.z,samples,inset,tex_scale,bases, norms)]
+                                     ]
+                      )
+                      each modpaths
+                    ],
+                brgn_empty = [for(item=brgn) if(item!=[]) 1]==[],
+                bot_vnf = !caps[0] || brgn_empty ? EMPTY_VNF
+                    : vnf_from_region(brgn, down(h/2), reverse=true),
+                top_vnf = !caps[1] || brgn_empty ? EMPTY_VNF
+                    : vnf_from_region(brgn, tmat, reverse=false),
+                extra_vnfs = [
+                   if (caps[0] && len(extra_edge_paths)>0) for(path=extra_edge_paths) [path3d(path,-h/2),[count(len(path))]], 
+                   if (caps[1] && len(extra_edge_paths)>0) for(path=extra_edge_paths) [apply(tmat,path3d(path,0)),[count(len(path), reverse=true)]]
+                ]
+            ) vnf_join([walls_vnf, bot_vnf, top_vnf,each extra_vnfs])
+        ]),
+        skmat = down(h/2) * skew(sxz=shift.x/h, syz=shift.y/h) * up(h/2),
+        final_vnf = apply(skmat, pre_skew_vnf),
+        cent = centroid(region),
+        anchors = [
+            named_anchor("centroid_top", point3d(cent, h/2), UP),
+            named_anchor("centroid",     point3d(cent),      UP),
+            named_anchor("centroid_bot", point3d(cent,-h/2), DOWN)
+        ]
+    ) reorient(anchor,spin,orient, vnf=final_vnf, extent=true, anchors=anchors, p=final_vnf);
+
+
+
+// Given a VNF texture tile finds the paths on either the x=0 (axis=0) or the y=0 (axis=1) cases.
+// Would also find the z=0 paths if you gave axis=2.
+//
+// It returns two lists, a list of open paths and a list of closed paths.  By default a max of
+// one open path is permitted; either list can be empty.  The paths go in the direction of the segments
+// in the VNF.  
+
+function _tile_edge_path_list(vnf, axis, maxopen=1) =
+    let(
+        verts = vnf[0],
+        faces = vnf[1],
+        segs = [for(face=faces, edge=pair(select(verts,face),wrap=true)) if (approx(edge[0][axis],0) && approx(edge[1][axis],0)) [edge[1],edge[0]]],
+        paths = _assemble_partial_paths(segs),
+        closedlist = [
+            for(path=paths)
+              if (len(path)>3 && approx(path[0],last(path))) list_unwrap(path)
+        ],
+        openlist = [
+            for(path=paths)
+              if (path[0]!=last(path)) path
+        ]
+    )
+    assert(len(openlist)<=1, str("\nVNF has ",len(openlist)," open paths on an edge and at most ",maxopen," is supported."))
+    [openlist,closedlist];
+
+
+
+/// Function&Module: _textured_revolution()
+/// Usage: As Function
+///   vnf = _textured_revolution(shape, texture, tex_size, [tex_scale=], ...);
+///   vnf = _textured_revolution(shape, texture, counts=, [tex_scale=], ...);
+/// Usage: As Module
+///   _textured_revolution(shape, texture, tex_size, [tex_scale=], ...) [ATTACHMENTS];
+///   _textured_revolution(shape, texture, counts=, [tex_scale=], ...) [ATTACHMENTS];
+/// Topics: Sweep, Extrusion, Textures, Knurling
+/// Description:
+///   Given a 2D region or path, fully in the X+ half-plane, revolves that shape around the Z axis (after rotating its Y+ to Z+).
+///   This creates a solid from that surface of revolution, possibly capped top and bottom, with the sides covered in a given tiled texture.
+///   The texture can be given in one of three ways:
+///   - As a texture name string. (See {{texture()}} for supported named textures.)
+///   - As a 2D array of evenly spread height values. (AKA a heightfield.)
+///   - As a VNF texture tile.  A VNF tile exactly defines a surface from `[0,0]` to `[1,1]`, with the Z coordinates
+///     being the height of the texture point from the surface.  VNF tiles MUST be able to tile in both X and Y
+///     directions with no gaps, with the front and back edges aligned exactly, and the left and right edges as well.
+///   .
+///   One script to convert a grayscale image to a texture heightfield array in a .scad file can be found at:
+///   https://raw.githubusercontent.com/BelfrySCAD/BOSL2/master/scripts/img2scad.py
+/// Arguments:
+///   shape = The path or region to sweep/extrude.
+///   texture = A texture name string, or a rectangular array of scalar height values (0.0 to 1.0), or a VNF tile that defines the texture to apply to the revolution surface.  See {{texture()}} for what named textures are supported.
+///   tex_size = An optional 2D target size for the textures.  Actual texture sizes are scaled somewhat to evenly fit the available surface. 
+///   tex_scale = Scaling multiplier for the texture depth.
+///   ---
+///   inset = If numeric, lowers the texture into the surface by that amount, before the tex_scale multiplier is applied.  If `true`, insets by exactly `1`.  Default: `false`
+///   rot = If true, rotates the texture 90º.
+///   shift = [X,Y] amount to translate the top, relative to the bottom.  Default: [0,0]
+///   closed = if true and the shape is a path then treat it as a closed path and make a torus.  If false then connect the path to the axis of rotation with horizontal caps that do not receive any specified texture.  If the shape is a region this option has no effect.  Default: `true`
+///   taper = If given, and `closed=false`, tapers the texture height to zero over the first and last given percentage of the path.  If given as a lookup table with indices between 0 and 100, uses the percentage lookup table to ramp the texture heights.  Default: `undef` (no taper)
+///   angle = The number of degrees counter-clockwise from X+ to revolve around the Z axis.  Default: `360`
+///   style = The triangulation style used.  See {{vnf_vertex_array()}} for valid styles.  Used only with heightfield type textures. Default: `"min_edge"`
+///   counts = If given instead of tex_size, gives the tile repetition counts for textures over the surface length and height.
+///   samples = Minimum number of "bend points" to have in VNF texture tiles.  Default: 8
+///   anchor = Translate so anchor point is at origin (0,0,0).  See [anchor](attachments.scad#subsection-anchor).  Default: `CENTER`
+///   spin = Rotate this many degrees around the Z axis after anchor.  See [spin](attachments.scad#subsection-spin).  Default: `0`
+///   orient = Vector to rotate top toward, after spin.  See [orient](attachments.scad#subsection-orient).  Default: `UP`
+/// Anchor Types:
+///   "hull" = Anchors to the virtual convex hull of the shape.
+///   "intersect" = Anchors to the surface of the shape.
+
+
+function _textured_revolution(
+    shape, texture, tex_size, tex_scale=1,
+    inset=false, rot=false, shift=[0,0],
+    taper, closed=true, angle=360,
+    inhibit_y_slicing,tex_aspect, pixel_aspect, 
+    counts, samples, start=0,tex_extra,
+    style="min_edge", atype="intersect",
+    anchor=CENTER, spin=0, orient=UP, cp="centroid", _return_info=false
+) =
+    assert(is_path(shape,[2]) || is_region(shape))
+    assert(is_undef(samples) || (is_int(samples) && samples>0), "\ntex_samples must be a positive integer.")
+    assert(is_bool(closed))
+    assert(counts==undef || (is_int(counts) && counts>0) || (is_vector(counts,2) && all_integer(counts) && all_positive(counts)), "\ntex_reps must be a positive integer or a list of two positive integers.")
+    assert(tex_size==undef || (is_finite(tex_size) && tex_size>0) || (is_vector(tex_size,2) && all_positive(tex_size)), "\ntex_size must be positive.")
+    assert(in_list(atype, _ANCHOR_TYPES), "\nAnchor type must be \"hull\" or \"intersect\".")
+    assert(is_undef(tex_extra) || is_finite(tex_extra) || is_vector(tex_extra,2), "\ntex_extra must be a number of 2-vector.")
+    assert(num_defined([tex_aspect, pixel_aspect])<=1, "\nCannot give both tex_aspect and pixel_aspect.")
+    assert(is_undef(taper) || !closed, "\nCannot give tex_taper if caps=false.")
+    //assert(num_defined([tex_aspect, pixel_aspect])==0 || is_undef(angle), "\nCannot give tex_aspect or pixel_aspect if you give angle.")
+    let(
+        inhibit_y_slicing = default(inhibit_y_slicing, is_path(shape) && len(shape)==2 ? true : false), 
+        regions = !is_path(shape,2)? region_parts(shape)
+                : closed? region_parts([shape]) 
+                : let(
+                      testpoly = [[0,shape[0].y], each shape, [0,last(shape).y]]
+                  )
+                  [[is_polygon_clockwise(testpoly) ? shape : reverse(shape)]],
+
+
+
+        
+        checks = [
+            for (rgn=regions, path=rgn)
+                assert(all(path, function(pt) pt.x>=0),"\nAll points in the shape must have non-negative x value."),
+            //for(reg=regions, path=reg, edge=pair(path,wrap=closed))
+            //              assert(edge[0].x>0 || edge[1].x>0,
+            //                     str("\nThe shape cannot have any edges on the axis of rotation",closed?" (including the segment that closes the shape).":"."))
+        ]
+    )
+    assert(closed || is_path(shape,2), "\ncaps=true is allowed only with paths")
+    let(
+        counts = is_undef(counts) ? undef : force_list(counts,2),
+        tex_size = force_list(tex_size,2),
+        texture = _get_texture(texture, rot),
+        tex_extra_try = is_vnf(texture) ? [1,1]
+                      : is_def(tex_extra) ? force_list(tex_extra,2)
+                      : counts==[1,1] ? [0,0]
+                      : [1,1],
+        tex_extra = angle==360 && num_defined([tex_aspect,pixel_aspect])==0 ? [1,tex_extra_try.y] : tex_extra_try,
+        dummy = assert(is_def(counts) || num_defined([pixel_aspect,tex_aspect])==0, "\nMust specify tex_counts (not tex_size) when using pixel_aspect or tex_aspect.")
+                assert(is_undef(pixel_aspect) || !is_vnf(texture), "\nCannot give pixel_aspect with a VNF texture.")
+                assert(is_undef(samples) || is_vnf(texture), "\nYou gave the tex_samples argument with a heightfield texture, which is not permitted.  Use the n= argument to texture() instead."),
+        inset = is_num(inset)? inset : inset? 1 : 0,
+        samples = !is_vnf(texture)? len(texture)
+                : is_num(samples)? samples
+                : 8,
+        bounds = pointlist_bounds(flatten(flatten(regions))),
+        maxx = bounds[1].x,
+        miny = bounds[0].y,
+        maxy = bounds[1].y,
+        h = maxy - miny,
+        circumf = 2 * PI * maxx,
+        texcnt = is_vnf(texture) ? undef : [len(texture[0]), len(texture)],
+        angle = num_defined([tex_aspect,pixel_aspect])==0 ? angle
+              : let(
+                     paths = flatten(regions),
+                     lengths = [for(path=paths) path_length(path,closed=closed)],
+                     ind = max_index(lengths),
+                     rpath = resample_path(paths[ind], n=counts.y * samples + (closed?0:tex_extra.y), closed=closed),
+                     h = path_length(rpath), 
+                     r = mean(column(rpath,0)),
+                     pixel_width = is_def(pixel_aspect) ? texcnt.x*counts.x+tex_extra.x-1 : undef,
+                     pixel_height = is_def(pixel_aspect) ? texcnt.y*counts.y+(closed?0:tex_extra.y)-1 : undef,
+                     aspect_check = assert(is_undef(pixel_aspect) || (is_finite(pixel_aspect) && pixel_aspect>0 && pixel_width>0 && pixel_height>0),
+                                           "\npixel_aspect requires a positive ratio and at least two samples on each axis.")
+                                    assert(is_undef(tex_aspect) || (is_finite(tex_aspect) && tex_aspect>0), "\ntex_aspect must be positive."),
+                     width = (is_def(pixel_aspect) ? pixel_aspect*pixel_width/pixel_height : counts.x/counts.y*tex_aspect) * h,
+                     ang = 360 * width / (2*PI*r)
+                )
+                assert(ang<=360, str("\nAngle required for requested tile counts and aspect is ",ang, ", which exceeds 360°."))
+                360 * width / (2*PI*r),
+
+        tile = !is_vnf(texture) || samples==1 ? texture
+             :
+              let(
+                  s = 1 / samples,
+                  slices = list([s : s : 1-s/2]),
+                  vnfx = vnf_slice(texture, "X", slices),
+                  vnfy = inhibit_y_slicing? vnfx : vnf_slice(vnfx, "Y", slices),
+                  zvnf = vnf_triangulate(vnf_quantize(vnfy,1e-4))
+              ) zvnf,
+        edge_paths = is_vnf(tile) ? _tile_edge_path_list(tile,1) : undef,
+        edge_closed_paths = is_def(edge_paths) ? edge_paths[1] : [],
+        side_paths = angle==360 || !is_vnf(tile) ? undef
+                   : _tile_edge_path_list(tile,0),
+        side_open_path = is_undef(side_paths) ? undef : len(side_paths[0])==0 ? [] : side_paths[0][0],
+        side_closed_paths = is_undef(side_paths) ? [] : side_paths[1], 
+        counts_x = is_def(counts)? counts.x : max(1,round(angle/360*circumf/tex_size.x)),
+        adj_angle = is_vnf(texture)?angle
+                  : angle*(1-(tex_extra.x-1)/(texcnt.x*counts_x+tex_extra.x-1)),  // adjusted angle for strip positions taking tex_extra into account
+        taperfunc = closed || is_undef(taper)? function (x) 1
+                  : is_finite(taper)?
+                         let(
+                              taper = taper<=1 ? taper
+                                    : echo("The tex_taper now uses a value from 0-1.  Your entry was larger than 1 and has been scaled by 1/100.")
+                                      taper/100
+                         )
+                         assert(taper>=0 && taper<=0.5, str("\ntex_taper must be between 0 and 0.5 but was ",taper,"."))
+                         function (x) lookup(x, [[0,0],
+                                                 if (taper==0.5) [taper,1]
+                                                 else each [[taper+_EPSILON,1],[1-taper-_EPSILON,1]],
+                                                 [1,0]])
+                  : is_path(taper,2) ?
+                         let(
+                             taper = max(column(taper,0)) <= 1 ? taper
+                                   : echo("The tex_taper table now uses values from 0-1. Your entry was larger than 1 and has been scaled by 1/100.")
+                                     xscale(1/100,taper)
+                         )
+                         function(x) lookup(x,taper)
+                  : is_function(taper) ? taper
+                  : assert(false,"\ntex_taper must be a function, scalar, or list of pairs."),
+        // Checks a path to see if it has segments on the Y axis.  More than 1 is an error.  If no segments return
+        // path unchanged with closed=true.  If there is 1 segment, delete that segment (by rotating the path so it's
+        // at the end) and return closed=false.  This prevents textures from continuing into the inside of a shape.  
+        open_axis_paths = function(path,closed)
+                            !closed ? [path,closed]
+                          : let(
+                               axind = [for(i=[0:1:len(path)-1]) if (approx(path[i].x,0) && approx(select(path,i+1).x,0)) i],
+                               dummy = assert(len(axind)<=1, "\nFound path with more than 1 segment on the Y axis, which is not supported with texturing.")
+                            )
+                            len(axind)==0 ? [path,true]
+                          :
+                            [list_rotate(path, (axind[0]+1)%len(path)), false],
+        transform_point = function(tileind, tilez, counts_y, bases, norms)
+                             let(
+                                 part = tileind * samples,
+                                 ind = floor(part),
+                                 frac = part - ind,
+                                 base = lerp(select(bases,ind), select(bases,ind+1), frac),
+                                 norm = unit(lerp(select(norms,ind), select(norms,ind+1), frac)),
+                                 scale = tex_scale * taperfunc(1-tileind/counts_y) * base.x/maxx,
+                                 texh = scale<0 ? -(1-tilez - inset) * scale
+                                                :  (tilez - inset) * scale
+                             )
+                             base - norm * texh,
+        full_vnf = vnf_join([
+            for (rgn = regions) let(
+                rgn_wall_vnf = vnf_join(
+                   [for (path = rgn) let(
+                        path_closed = open_axis_paths(path,closed),
+                        path = path_closed[0],
+                        closed = path_closed[1], 
+                        plen = path_length(path, closed=closed),
+                        counts_y = is_def(counts) ? counts.y : max(1,round(plen/tex_size.y)),
+                        obases = resample_path(path, n=counts_y * samples + (closed?0:tex_extra.y), closed=closed),
+                        onorms = path_normals(obases, closed=closed),
+                        bases = xrot(90, p=path3d(obases)),
+                        norms = xrot(90, p=path3d(onorms)),
+                        vnf = is_vnf(texture)
+                          ? let(strip=
+                                  vnf_join([ // VNF tile texture
+                                             for (j = [0:1:counts_y-1])
+                                                [
+                                                   [
+                                                       for (vert = tile[0])
+                                                            let(xyz = transform_point(j + (1-vert.y),vert.z,counts_y,bases, norms))
+                                                            zrot(vert.x*angle/counts_x, p=xyz)
+                                                   ],
+                                                tile[1]
+                                                ]
+                                           ]),
+                                full_wall = vnf_join([
+                                              for (i = [0:1:counts_x-1])
+                                                 zrot(i*angle/counts_x, strip)
+                                            ])
+                            )
+                            full_wall
+                          : let( // Heightfield texture
+                                tiles = [
+                                    for (j = [0,1], tj = [0:1:texcnt.x-1])
+                                      if (j == 0 || tj < max(1,tex_extra.x))
+                                        let(
+                                            v = (j * texcnt.x + tj) / (texcnt.x*counts_x+tex_extra.x-1),
+                                            mat = zrot(v*angle)
+                                        )
+                                        apply(mat, [
+                                                    for (i = [0:1:counts_y-(closed?1:0)], ti = [0:1:texcnt.y-1])
+                                                      if (i != counts_y || ti < tex_extra.y)
+                                                         transform_point(i + (ti/texcnt.y),texture[ti][tj],counts_y, bases, norms)
+                                               ])
+                                ],
+                                strip_pts = transpose(select(tiles,0,texcnt.x)),
+                                last_pts = transpose(select(tiles,0,texcnt.x-1+tex_extra.x)),
+                                strip_vnf = vnf_vertex_array(strip_pts, caps=false, style=style,col_wrap=false, row_wrap=closed),
+                                last_vnf = vnf_vertex_array(last_pts, caps=false, style=style,col_wrap=false, row_wrap=closed),
+                                full_wall = vnf_join([
+                                                       for (i = [0:1:counts_x-2]) zrot(i*adj_angle/counts_x, strip_vnf),
+                                                       zrot((counts_x-1)*adj_angle/counts_x, last_vnf)
+                                                     ])
+                            )
+                            full_wall
+                      )
+                      vnf
+                   ]),
+                sidecap_vnf = angle == 360? EMPTY_VNF :
+                    let(
+                        cap_rgn = side_open_path == [] ? [] 
+                           : [ for (path = rgn)
+                                 let(
+                                   path_closed = open_axis_paths(path,closed),
+                                   path = path_closed[0],
+                                   closed = path_closed[1], 
+                                   plen = path_length(path, closed=closed),
+                                   counts_y = is_def(counts) ? counts.y : max(1,round(plen/tex_size.y)),
+                                   bases = resample_path(path, n=counts_y * samples + (closed?0:tex_extra.y), closed=closed),
+                                   norms = path_normals(bases, closed=closed),
+                                   ppath = is_vnf(texture)
+                                         ? let( onepath = [ // VNF tile texture
+                                                             for (j = [0:1:counts_y-1], vert=side_open_path)
+                                                               transform_point(j + (1 - vert.y),vert.z,counts_y,bases, norms)
+                                                          ]
+                                           )
+                                           [onepath,onepath]
+                                        :
+                                           [for(j=[0,1])    // Heightfield texture
+                                              [ 
+                                               for (i = [0:1:counts_y-(closed?1:0)], ti = [0:1:texcnt.y-1])
+                                                 if (i != counts_y || ti < tex_extra.y)
+                                                   transform_point(i + (ti/texcnt.y),texture[ti][(j*(texcnt.x-1+tex_extra.x))%texcnt.x],counts_y, bases, norms)
+                                              ]
+                                          ], 
+                                   paths = [for(p=ppath)
+                                              deduplicate([
+                                                           if (!closed) [0, p[0].y],
+                                                           each p,
+                                                           if (!closed) [0, last(p).y]
+                                                          ],
+                                                          closed=closed)]
+                                 )
+                                 paths
+                             ],
+                        cap_vnfs = cap_rgn == [] ? [EMPTY_VNF]
+                                 : [for(i=[0,1]) vnf_from_region(column(cap_rgn,i), rot([90,0,i*angle]), reverse=i==1)],
+                        extra_paths = side_closed_paths==[] ? [] 
+                           : [for (path = rgn) let(
+                                path_closed = open_axis_paths(path,closed),
+                                path = path_closed[0],
+                                closed = path_closed[1], 
+                            
+                                plen = path_length(path, closed=closed),
+                                counts_y = is_def(counts) ? counts.y : max(1,round(plen/tex_size.y)),
+                                bases = resample_path(path, n=counts_y * samples + (closed?0:1), closed=closed),
+                                norms = path_normals(bases, closed=closed),
+                                modpaths = [for (j = [0:1:counts_y-1], cpath=side_closed_paths)
+                                              [for(vert=cpath)
+                                                 transform_point(j + (1 - vert.y),vert.z,counts_y,bases, norms)]
+                                           ]
+                             )
+                             each modpaths
+                            ],
+                        extra_vnfs = [
+                           if (len(extra_paths)>0) for(path=extra_paths) [xrot(90,path3d(path)), [count(len(path))]],
+                           if (len(extra_paths)>0) for(path=extra_paths) [rot([90,0,angle],p=path3d(path)), [count(len(path),reverse=true)]],
+                        ]
+                    ) vnf_join(concat(cap_vnfs, extra_vnfs)),
+                endcaps_vnf = closed? EMPTY_VNF :
+                    let(
+                        path_closed = open_axis_paths(rgn[0],closed),
+                        path = path_closed[0],
+                        closed = path_closed[1], 
+                        plen = path_length(path, closed=closed),
+                        counts_y = is_def(counts) ? counts.y : max(1,round(plen/tex_size.y)),
+                        obases = resample_path(path, n=counts_y * samples + (closed?0:tex_extra.y), closed=closed),
+                        onorms = path_normals(obases, closed=closed),
+                        bases = xrot(90, p=path3d(obases)),
+                        norms = xrot(90, p=path3d(onorms)),
+                        bpath = is_def(edge_paths)
+                                   ? len(edge_paths[0])==0 ? [] : repeat(hstack([column(edge_paths[0][0],0), column(edge_paths[0][0],2)]),2)
+                                   :  
+                                     [ for(j=[texcnt.y-1+tex_extra.y,0])
+                                         [for (i = [0:1:texcnt.x-1+max(1,tex_extra.x)])
+                                             [i/texcnt.x, texture[j%texcnt.y][i%texcnt.x]]]],
+                        caps_vnf = vnf_join([
+                            for (epath=edge_closed_paths, j = [-1,0])
+                                    let(
+                                        base = select(bases,j),
+                                        norm = unit(select(norms,j)),
+                                        ppath = [
+                                            for (vert = epath) let(
+                                                uang = vert.x / counts_x,
+                                                tex_scale = tex_scale * taperfunc(j+1),
+                                                texh = tex_scale<0 ? -(1-vert.z - inset) * tex_scale * (base.x / maxx)
+                                                                   : (vert.z - inset) * tex_scale * (base.x / maxx),
+                                                xyz = base - norm * texh
+                                            ) zrot(angle*uang, p=xyz)
+                                        ],
+                                        faces = [count(ppath,reverse=j==0)]
+                                    )
+                                    for(i=[0:1:counts_x-1])
+                                        [zrot(i*angle/counts_x, ppath), faces],
+                            if (len(bpath)>0)
+                                for (j = [-1,0])
+                                    let(
+                                         base = select(bases,j),
+                                         norm = unit(select(norms,j)),
+                                         ppath = [
+                                             for (vert = bpath[j+1]) let(
+                                                 uang = vert.x / counts_x,
+                                                 tex_scale = tex_scale * taperfunc(j+1),
+                                                 texh = tex_scale<0 ? -(1-vert.y - inset) * tex_scale * (base.x / maxx)
+                                                                    : (vert.y - inset) * tex_scale * (base.x / maxx),
+                                                 xyz = base - norm * texh
+                                             ) zrot(adj_angle*uang, p=xyz)
+                                         ],
+                                         pplen = is_def(texcnt) ? texcnt.x+1 : len(ppath), 
+                                         last_len = len(ppath)-(tex_extra.x==0?1:0), 
+                                         zed = j<0? max(column(ppath,2)): min(column(ppath,2)),
+                                         slice_vnf = [
+                                             [
+                                                 each select(ppath,0,pplen-1),
+                                                 [0, 0, zed],
+                                             ], [
+                                                 for (i = [0:1:pplen-2])
+                                                     j<0? [pplen, i, (i+1)%pplen]
+                                                        : [pplen, (i+1)%pplen, i]
+                                             ]
+                                         ],
+                                         last_slice = [
+                                             [
+                                                 each select(ppath,0,last_len-1),
+                                                 [0, 0, zed],
+                                             ], [
+                                                 for (i = [0:1:last_len-2])
+                                                     j<0? [last_len, i, (i+1)%last_len]
+                                                        : [last_len, (i+1)%last_len, i]
+                                             ]
+                                         ]
+                                    )
+                                    for (i = [0:counts_x-1])
+                                       i<counts_x-1 ? zrot(i*adj_angle/counts_x, slice_vnf)
+                                                    : zrot((counts_x-1)*adj_angle/counts_x, last_slice)
+                        ])
+                    ) caps_vnf
+            ) vnf_join([rgn_wall_vnf, sidecap_vnf, endcaps_vnf])
+        ]),
+        skmat = _rotate_sweep_shear(miny,h,shift) * zrot(start),
+        skvnf = apply(skmat, full_vnf),
+        geom = atype=="intersect"
+              ? attach_geom(vnf=skvnf, extent=false, cp=cp)
+              : attach_geom(vnf=skvnf, extent=true, cp=cp)
+    ) _return_info ? [skvnf,angle] : reorient(anchor,spin,orient, geom=geom, p=skvnf);
+
+
+
+module _textured_revolution(
+    shape, texture, tex_size, tex_scale=1,
+    inset=false, rot=false, shift=[0,0],
+    taper, closed=true, angle=360,
+    style="min_edge", atype="intersect",tex_aspect, pixel_aspect, 
+    inhibit_y_slicing=false,tex_extra,
+    convexity=10, counts, samples, start=0,
+    anchor=CENTER, spin=0, orient=UP, cp="centroid"
+) {
+    dummy = assert(in_list(atype, _ANCHOR_TYPES), "\nAnchor type must be \"hull\" or \"intersect\".");
+    vnf = _textured_revolution(
+        shape, texture, tex_size=tex_size,
+        tex_scale=tex_scale, inset=inset, rot=rot,
+        taper=taper, closed=closed, style=style,tex_aspect=tex_aspect, pixel_aspect=pixel_aspect, 
+        shift=shift, angle=angle,tex_extra=tex_extra,
+        samples=samples, counts=counts, start=start, 
+        inhibit_y_slicing=inhibit_y_slicing, anchor="origin"
+    );
+    geom = atype=="intersect"
+          ? attach_geom(vnf=vnf, extent=false, cp=cp)
+          : attach_geom(vnf=vnf, extent=true, cp=cp);
+    attachable(anchor,spin,orient, geom=geom) {
+        vnf_polyhedron(vnf, convexity=convexity);
+        children();
+    }
+}
+
+
+function _textured_point_array(points, texture, tex_reps, tex_size, tex_samples, tex_inset=false, tex_rot=0, triangulate=false, tex_scaling="default",return_edges=false, 
+                col_wrap=false, tex_depth=1, row_wrap=false, caps, cap1, cap2, reverse=false, style="min_edge", tex_extra, tex_skip, sidecaps,sidecap1,sidecap2,normals) =
+    assert(tex_reps==undef || (is_int(tex_reps) && tex_reps>0) || (is_vector(tex_reps,2) && all_integer(tex_reps) && all_positive(tex_reps)), "\ntex_reps must be a positive integer or a list of two positive integers.")
+    assert(is_undef(tex_samples) || (is_int(tex_samples) && tex_samples>0), "\ntex_samples must be a positive integer.")
+    assert(tex_size==undef || is_num(tex_size) || is_vector(tex_size,2), "\ntex_size must be a scalar or 2-vector.")
+    assert(num_defined([tex_size, tex_reps])==1, "\nMust give exactly one of tex_size and tex_reps.")
+    assert(in_list(style,["default","alt","quincunx", "convex","concave", "min_edge","min_area","flip1","flip2"]))
+    assert(is_matrix(points[0], n=3),"\nPoint array has the wrong shape or points are not 3D.")
+    assert(is_consistent(points), "\nNon-rectangular or invalid point array.")
+    let(
+        cap1 = first_defined([cap1,caps,false]),
+        cap2 = first_defined([cap2,caps,false]),
+        sidecap1 = first_defined([sidecap1,sidecaps,false]),
+        sidecap2 = first_defined([sidecap2,sidecaps,false]),
+        tex_inset = is_num(tex_inset)? tex_inset : tex_inset? 1 : 0,
+        texture = _get_texture(texture, tex_rot),
+        dummy = assert(is_undef(tex_samples) || is_vnf(texture),
+                       "\nYou gave the tex_samples argument with a heightfield texture, which is not permitted. Use the n= argument to texture() instead."),
+        ptsize=[len(points[0]), len(points)],
+        tex_reps = is_def(tex_reps) ? force_list(tex_reps,2)
+                 : let(
+                       tex_size = force_list(tex_size,2),
+                       xsize = norm(points[0][0]-points[0][1])*(ptsize.x+(col_wrap?1:0)),
+                       ysize = norm(points[0][0]-points[1][0])*(ptsize.y+(row_wrap?1:0))
+                   )
+                   [max(1,round(xsize/tex_size.x)), max(1,round(ysize/tex_size.y))],
+        normals = default(normals,surface_normals(points, col_wrap=col_wrap, row_wrap=row_wrap)),
+        getscale = tex_scaling=="default" ? function(x,y) (x+y)/2
+                 : tex_scaling=="const" ? function(x,y) 1
+                 : assert(false, "\nUnknown tex_scaling value. Must be either \"default\" or \"const\".")
+    )
+    !is_vnf(texture) ?  // heightmap case
+        let(
+            extra = is_def(tex_extra) ? force_list(tex_extra,2)
+                  : [col_wrap?0:1, row_wrap?0:1],
+            skip = is_def(tex_skip) ? force_list(tex_skip,2) : [0,0],
+            texsize = [len(texture[0]), len(texture)],
+            fullsize = [texsize.x*tex_reps.x+extra.x-skip.x, texsize.y*tex_reps.y+extra.y-skip.y],
+            res_points = _resample_point_array(points,fullsize, col_wrap=col_wrap, row_wrap=row_wrap),
+            res_normals= _resample_point_array(normals,fullsize, col_wrap=col_wrap, row_wrap=row_wrap),
+            local_scale = [for(y=[0:1:fullsize.y-1])
+                             [for(x=[0:1:fullsize.x-1])
+                                let(
+                                     xlen = [
+                                              if(x>0 || col_wrap) norm(res_points[y][x] - select(res_points[y], x-1)),
+                                              if(x<fullsize.x-1 || col_wrap) norm(res_points[y][x] - select(res_points[y], x+1))
+                                            ],
+                                     ylen = [
+                                              if(y>0 || row_wrap) norm(res_points[y][x] - select(res_points,y-1)[x]),
+                                              if(y<fullsize.y-1 || row_wrap) norm(res_points[y][x] - select(res_points,y+1)[x])
+                                            ]
+                                 )
+                                 getscale(mean(xlen),mean(ylen))
+                              ]
+                           ],
+            tex_surf =
+              [for(y=[0:1:fullsize.y-1])
+                 [for(x=[0:1:fullsize.x-1])
+                    let(yind = (y+skip.y)%texsize.y,
+                        xind = (x+skip.x)%texsize.x
+                    )
+                    res_points[y][x] + _tex_height(tex_depth,tex_inset,texture[yind][xind]) * res_normals[y][x]*(reverse?-1:1)*local_scale[y][x]/local_scale[0][0]
+                  ]
+              ]
+        )  
+        vnf_vertex_array(tex_surf, row_wrap=row_wrap, col_wrap=col_wrap, reverse=reverse,style=style,
+                         caps=caps, cap1=cap1, cap2=cap2, triangulate=triangulate, return_edges=return_edges)
+   : // VNF case
+        let(
+            local_scale = [for(y=[-1:1:ptsize.y])
+                             [for(x=[-1:1:ptsize.x])
+                               ((!col_wrap && (x<0 || x>=ptsize.x-1))
+                                   || (!row_wrap && (y<0 || y>=ptsize.y-1))) ? undef
+                              : let(
+                                     dx = [norm(select(select(points,y),x) - select(select(points,y),x+1)),
+                                          norm(select(select(points,y+1),x) - select(select(points,y+1),x+1))],
+                                     dy = [norm(select(select(points,y),x) - select(select(points,y+1),x)),
+                                          norm(select(select(points,y),x+1) - select(select(points,y+1),x+1))]
+                                )
+                                getscale(mean(dx),mean(dy))]],
+            samples = default(tex_samples,8),
+            vnf = samples==1? texture
+                :
+                  let(
+                      s = 1 / samples,
+                      slice_us = list([s:s:1-s/2]),
+                      vnf_x = vnf_slice(texture, "X", slice_us),
+                      vnf_xy = vnf_slice(vnf_x, "Y", slice_us),
+                      vnf_q = vnf_quantize(vnf_xy,1e-4)
+                  )
+                  vnf_triangulate(vnf_q),
+            yedge_paths = !row_wrap ? _tile_edge_path_list(vnf,1) : undef,
+            xedge_paths = !col_wrap ? _tile_edge_path_list(vnf,0) : undef,
+            trans_pt = function(x,y,pt)
+               let(
+                   tileindx = x+pt.x,
+                   tileindy = y+(1-pt.y),
+
+                   refx = tileindx/tex_reps.x*(ptsize.x-(col_wrap?0:1)),
+                   refy = tileindy/tex_reps.y*(ptsize.y-(row_wrap?0:1)),
+                   xind = floor(refx),
+                   yind = floor(refy),
+                   xfrac = refx-xind,
+                   yfrac = refy-yind, 
+                   corners = [points[yind%ptsize.y][xind%ptsize.x],     points[(yind+1)%ptsize.y][xind%ptsize.x],
+                              points[yind%ptsize.y][(xind+1)%ptsize.x], points[(yind+1)%ptsize.y][(xind+1)%ptsize.x]],
+                   base = bilerp(corners,yfrac, xfrac),
+                   scale_list = xfrac==0 && yfrac==0 ? [local_scale[yind][xind], local_scale[yind][xind+1], local_scale[yind+1][xind], local_scale[yind+1][xind+1]]
+                              : xfrac==0 ? [local_scale[yind+1][xind], local_scale[yind+1][xind+1]]
+                              : yfrac==0 ? [local_scale[yind][xind+1], local_scale[yind+1][xind+1]]
+                              :            [ local_scale[yind+1][xind+1]],
+                   scale = mean([for(s=scale_list) if (is_def(s)) s])/local_scale[1][1],
+                   normal = bilerp([normals[yind%ptsize.y][xind%ptsize.x],     normals[(yind+1)%ptsize.y][xind%ptsize.x],
+                                    normals[yind%ptsize.y][(xind+1)%ptsize.x], normals[(yind+1)%ptsize.y][(xind+1)%ptsize.x]],
+                                    yfrac, xfrac)
+               )
+               base + _tex_height(tex_depth,tex_inset,pt.z) * normal*(reverse?-1:1) * scale,
+            fullvnf = vnf_join([
+                           for(y=[0:1:tex_reps.y-1], x=[0:1:tex_reps.x-1])   // Main body of the textured shape
+                             [
+                              [for(pt=vnf[0]) trans_pt(x,y,pt)],
+                              vnf[1]
+                             ],
+                           for(end=[if (cap1) 0, if (cap2) 1])
+                             let(y=end*(tex_reps.y-1),
+                                 cap_paths = [
+                                              if (col_wrap && len(yedge_paths[0])>0)
+                                                 [for(x=[0:1:tex_reps.x-1], pt=yedge_paths[0][0])
+                                                     trans_pt(x,y,[pt.x,1-end,pt.z])],
+                                              if (!row_wrap)      
+                                                for(closed_path=yedge_paths[1], x=[0:1:tex_reps.x-1])
+                                                   [for(pt = closed_path) trans_pt(x,y,[pt.x,1-end,pt.z])]
+                                             ]
+                             )
+                             for(path=cap_paths) [path, [count(len(path),reverse=end==0)]],
+                           if (!col_wrap)
+                             for(end=[if (sidecap1) 0, if (sidecap2) 1])
+                                let(x=end*(tex_reps.x-1), 
+                                   cap_paths = [for(closed_path=xedge_paths[1], y=[0:1:tex_reps.y-1])
+                                                   [for(pt = closed_path) trans_pt(x,y,[end,pt.y,pt.z])]]
+                                )
+                                for(path=cap_paths) [path, [count(len(path),reverse=end!=0)]]
+                      ]),
+            edgepaths = !return_edges ? undef
+                      : [
+                          if (!col_wrap)
+                             for(end=[0,1])
+                               let(x=end*(tex_reps.x-1))
+                                   [for(y=[0:1:tex_reps.y-1],pt=xedge_paths[0][0])
+                                                   trans_pt(x,y,[end,pt.y,pt.z])]
+                          else each [[],[]],
+                                 
+                          if (!row_wrap && len(yedge_paths[0])>0)
+                             for(ind=[0,1])
+                               if ([cap1,cap2][ind]) []
+                               else let(y=[0,tex_reps.y-1][ind])
+                               [for(x=[0:1:tex_reps.x-1], pt=yedge_paths[0][0])
+                                                     trans_pt(x,y,[pt.x,1-ind,pt.z])]
+                          else each [[],[]]
+                        ],
+            revvnf = reverse ? vnf_reverse_faces(fullvnf) : fullvnf
+                          
+       )
+       !return_edges ? revvnf : [revvnf, edgepaths];
+
+
+// Resamples a point array to the specified size.
+// In use above, data is a list of points in R^3 on a grid 
+// and size is the desired dimensions of the output array covering the
+// same data. 
+
+function _resample_point_array(data, size, col_wrap=false, row_wrap=false) =
+  let(
+      xL=len(data[0]),
+      yL=len(data),
+      lastx=xL-(col_wrap?0:1),
+      lasty=yL-(row_wrap?0:1),
+      lastoutx = size.x - (col_wrap?0:1),
+      lastouty = size.y - (row_wrap?0:1),      
+      xscale = lastx/lastoutx,
+      yscale = lasty/lastouty
+  )
+  [
+    for(y=[0:1:lastouty])
+      [
+        for(x=[0:1:lastoutx])
+           let(
+                sx = xscale*x,
+                sy = yscale*y,
+                xind=floor(sx),
+                yind=floor(sy)
+           )
+           bilerp([data[yind%yL][xind%xL],     data[(yind+1)%yL][xind%xL],
+                   data[yind%yL][(xind+1)%xL], data[(yind+1)%yL][(xind+1)%xL]],
+                  sy-yind, sx-xind)
+      ]
+  ];
+
+// vim: expandtab tabstop=4 shiftwidth=4 softtabstop=4 nowrap
