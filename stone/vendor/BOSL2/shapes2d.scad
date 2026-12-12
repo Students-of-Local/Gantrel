@@ -1692,7 +1692,7 @@ function ring(n,ring_width,r,r1,r2,angle,d,d1,d2,cp,points,corner, width,thickne
        let(
            newr1 = is_def(r1) ? min(r1,r2) : min(r,r+ring_width),
            newr2 = is_def(r2) ? max(r2,r1) : max(r,r+ring_width),
-           data = circle_2tangents(newr2,corner[0],corner[1],corner[2]),
+           data = circle_2tangents(default(r,newr2),corner[0],corner[1],corner[2]),
            cp=data[0]
        )
        [move(cp,circle($fn=is_def(n) ? n : $fn, r=newr2)),move(cp, circle( $fn=is_def(n) ? n : $fn, r=newr1))]
@@ -1723,16 +1723,18 @@ function ring(n,ring_width,r,r1,r2,angle,d,d1,d2,cp,points,corner, width,thickne
          pass_r = any_defined([points,thickness]) ? assert(!any_defined([r1,r2]),"Cannot give r1, d1, r2, or d2 with a point list or width & thickness")
                                                     assert(num_defined([ring_width,r])==1, "Must defined exactly one of r and ring_width when using a pointlist or width & thickness")
                                                     undef 
-                : assert(num_defined([r,r2])==1,"Cannot give r or d and r1 or d1") first_defined([r,r2]),
+                : assert(parmRok, "Must give (r1 and r2) or (r and ring_width)")
+                  is_def(r) ? r : max(r1,r2),
          base_arc = clockwise_polygon(arc(r=pass_r,n=n,angle=angle,cp=cp,points=points, corner=corner, width=width, thickness=thickness,start=start, long=long, cw=cw,ccw=ccw,wedge=true)),
          center = base_arc[0],
          arc1 = list_tail(base_arc,1),
          r_actual = norm(center-arc1[0]),
          new_r = is_def(ring_width) ? r_actual+ring_width
-               : first_defined([r,r1]),
-         pts = [center+new_r*unit(arc1[0]-center), center+new_r*unit(arc1[floor(len(arc1)/2)]-center), center+new_r*unit(last(arc1)-center)],
-         second=arc(n=n,points=pts),
-         arc2 = is_polygon_clockwise(second) ? second : reverse(second) 
+               : is_def(r) ? r : min(r1,r2),
+         // Two samples give directions, but cannot define a three-point arc.
+         ends = [for(p=[arc1[0],last(arc1)]) center+new_r*unit(p-center)],
+         arc2 = assert(new_r>0 && new_r!=r_actual, "Invalid ring width")
+                arc(n=n,cp=center,points=ends,cw=true)
      ) new_r>r_actual ? concat(arc2, reverse(arc1)) : concat(arc1,reverse(arc2));
 
 
@@ -2662,8 +2664,8 @@ function _squircle_bz(size, squareness) =
 function keyhole(l, r1, r2, shoulder_r=0, d1, d2, length, anchor=CTR, spin=0) =
     let(
         l = first_defined([l,length,15]),
-        r1 = get_radius(r=r1, d=d1, dflt=5),
-        r2 = get_radius(r=r2, d=d2, dflt=10)
+        r1 = get_radius(r=r1, d=d1, dflt=2.5),
+        r2 = get_radius(r=r2, d=d2, dflt=5)
     )
     assert(is_num(l) && l>0)
     assert(l>=max(r1,r2))
