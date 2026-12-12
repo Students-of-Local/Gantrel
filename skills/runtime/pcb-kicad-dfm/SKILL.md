@@ -24,7 +24,7 @@ Catch fabrication, thermal, signal-integrity, EMC, and BOM errors before generat
    | `rc` | `r_ohm c_farad` |
    | `trace` | `current_a temp_rise_c copper_oz external` (true or false) |
 
-2. For `fab`, use the profile below only when requested. Supply the shop's actual limits with `min_trace_mm min_space_mm min_drill_mm min_annular_ring_mm min_edge_mm`. Confirm the echoed inputs, including defaults, against the source before accepting a result.
+2. For `fab`, add `profile=standard` only when the standard profile below is requested. Otherwise omit the profile and supply all five shop limits with `min_trace_mm min_space_mm min_drill_mm min_annular_ring_mm min_edge_mm`. Confirm the echoed inputs, including defaults, against the source before accepting a result.
 3. `INCOMPLETE` means ask for the missing or invalid values. Report all `FAIL` errors. `CALCULATED` gives a value without a pass decision. A `PASS` covers only the named check. Require independent ERC, DRC, datasheet and BOM checks before release.
 4. For a JSON request, return only the requested keys, numeric results and booleans in a valid JSON object.
 

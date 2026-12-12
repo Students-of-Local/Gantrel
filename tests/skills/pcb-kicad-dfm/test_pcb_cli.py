@@ -10,7 +10,9 @@ import pytest
 from gantrel_printer.plan import pcb_verify
 
 CHECKER = Path(pcb_verify.__file__)
-FAB = "fab trace_mm=0.127 space_mm=0.13 via_drill_mm=0.4 via_pad_mm=0.7 copper_to_edge_mm=0.3"
+GEOMETRY = "fab trace_mm=0.127 space_mm=0.13 via_drill_mm=0.4 via_pad_mm=0.7 copper_to_edge_mm=0.3"
+FAB = GEOMETRY + " profile=standard"
+SHOP = " min_trace_mm=0.2 min_space_mm=0.15 min_drill_mm=0.3 min_annular_ring_mm=0.15 min_edge_mm=0.3"
 LDO = "ldo vin_v=5 vout_v=3.3 iout_a=0.5 ta_c=25 rth_ja_c_per_w=50 tj_max_c=67.5"
 
 
@@ -27,7 +29,7 @@ def test_geometry_at_the_limit_and_below():
     for dim, smaller in [("0.127", "0.1269999"), ("0.7", "0.6999999")]:
         failed = run(FAB.replace(dim, smaller), 1, "FAIL")
         assert len(failed["errors"]) == 1
-    assert "trace width" in run(FAB + " min_trace_mm=0.2", 1, "FAIL")["errors"][0]
+    assert "trace width" in run(GEOMETRY + SHOP, 1, "FAIL")["errors"][0]
 
 
 def test_thermal_boundary_and_calculations():
@@ -59,3 +61,40 @@ def test_python_api_cannot_pass_non_finite_or_negative_inputs():
                                      via_pad_mm=.6, copper_to_edge_mm=.4)
     with pytest.raises(ValueError):
         pcb_verify.check_ldo_thermal(vin_v=5, vout_v=3, iout_a=-2, ta_c=20, rth_ja_c_per_w=10)
+
+
+def test_shop_limits_are_complete_or_explicitly_standard():
+    assert "profile=standard" in str(run(GEOMETRY, 2, "INCOMPLETE")["errors"])
+    errors = str(run(GEOMETRY + " min_trace_mm=0.127", 2, "INCOMPLETE")["errors"])
+    for name in ("min_space_mm", "min_drill_mm", "min_annular_ring_mm", "min_edge_mm"):
+        assert name in errors
+    for cmd in (FAB + SHOP, FAB + " profile=standard", GEOMETRY + " profile=custom"):
+        run(cmd, 2, "INCOMPLETE")
+    assert run(FAB, 0, "PASS")["inputs"]["min_space_mm"] == 0.127
+    shop = run(GEOMETRY + SHOP, 1, "FAIL")
+    assert len(shop["errors"]) == 2
+    assert shop["inputs"]["min_space_mm"] == 0.15 and shop["inputs"]["space_mm"] == 0.13
+
+
+def test_zero_clearances_report_both_violations():
+    failures = run(FAB.replace("0.13 ", "0 ").replace("edge_mm=0.3", "edge_mm=0"), 1, "FAIL")
+    assert len(failures["errors"]) == 2
+    assert "trace spacing" in failures["errors"][0] and "copper-to-edge" in failures["errors"][1]
+
+
+def test_incomplete_diagnostics_and_trace_direction():
+    for command, name in ((FAB.replace(" space_mm=0.13", ""), "space_mm"),
+                          (LDO.split(" tj_max")[0], "tj_max_c"),
+                          ("trace current_a=2 temp_rise_c=10 copper_oz=1", "external")):
+        assert name in str(run(command, 2, "INCOMPLETE")["errors"])
+    trace = run("trace current_a=2 temp_rise_c=10 copper_oz=1 external=false", 0, "CALCULATED")
+    assert trace["inputs"]["external"] is False
+
+
+def test_callers_decimal_precision_cannot_round_a_failure_to_a_pass():
+    from decimal import localcontext
+
+    with localcontext() as context:
+        context.prec = 3
+        assert pcb_verify.evaluate(FAB.replace("0.7 ", "0.6999 ").split())["verdict"] == "FAIL"
+        assert pcb_verify.evaluate(LDO.replace("0.5 ", "0.5001 ").split())["verdict"] == "FAIL"

@@ -12,6 +12,7 @@ EMC, layout, ERC and DRC still require independent evidence.
 from __future__ import annotations
 
 from decimal import Decimal
+from fractions import Fraction
 import inspect
 import json
 import math
@@ -74,7 +75,7 @@ def check_ldo_thermal(
     if iout_a < 0 or min(ta_c, tj_max_c) < -273.15:
         raise ValueError("check load current and absolute temperature limits")
     vin, vout, current, ambient, resistance, limit = (
-        Decimal(str(n)) for n in (vin_v, vout_v, iout_a, ta_c, rth_ja_c_per_w, tj_max_c)
+        Fraction(str(n)) for n in (vin_v, vout_v, iout_a, ta_c, rth_ja_c_per_w, tj_max_c)
     )
     pd_w = (vin - vout) * current
     tj_c = ambient + pd_w * resistance
@@ -83,7 +84,7 @@ def check_ldo_thermal(
     if vin_v <= vout_v:
         errors.append("Vin must exceed Vout for linear regulation")
     if tj_c > limit:
-        errors.append(f"junction temp {tj_c} C exceeds Tj_max {tj_max_c} C")
+        errors.append(f"junction temp {float(tj_c)} C exceeds Tj_max {tj_max_c} C")
     return {
         "ok": not errors,
         "power_w": float(pd_w),
@@ -116,17 +117,21 @@ def check_pcb_fab_dfm(
     min_edge_mm: float = 0.30,
 ) -> dict[str, Any]:
     """Verify standard 2/4-layer PCB fab minimums (annular ring = (pad - drill) / 2)."""
-    _positive(**locals())
-    # Decimal subtraction keeps 0.7 mm pad / 0.4 mm drill exactly at a 0.15 mm ring.
-    annular = (Decimal(str(via_pad_mm)) - Decimal(str(via_drill_mm))) / 2
+    _finite(space_mm=space_mm, copper_to_edge_mm=copper_to_edge_mm)
+    if space_mm < 0 or copper_to_edge_mm < 0:
+        raise ValueError("measured spacing and edge clearance cannot be negative")
+    _positive(**{key: value for key, value in locals().items()
+                 if key not in ("space_mm", "copper_to_edge_mm")})
+    # Exact subtraction keeps 0.7 mm pad / 0.4 mm drill exactly at a 0.15 mm ring.
+    annular = (Fraction(str(via_pad_mm)) - Fraction(str(via_drill_mm))) / 2
     checks = [
         ("trace width", trace_mm, min_trace_mm),
         ("trace spacing", space_mm, min_space_mm),
         ("via drill", via_drill_mm, min_drill_mm),
-        ("annular ring", annular, Decimal(str(min_annular_ring_mm))),
+        ("annular ring", annular, Fraction(str(min_annular_ring_mm))),
         ("copper-to-edge", copper_to_edge_mm, min_edge_mm),
     ]
-    errors = [f"{name} {actual} mm < {minimum} mm" for name, actual, minimum in checks if actual < minimum]
+    errors = [f"{name} {float(actual)} mm < {float(minimum)} mm" for name, actual, minimum in checks if actual < minimum]
     return {"ok": not errors, "annular_ring_mm": float(annular), "errors": errors}
 
 
@@ -143,7 +148,11 @@ def evaluate(args: list[str]) -> dict:
     signature = inspect.signature(check)
     parameters = signature.parameters
     fields = {}
+    standard = False
     for arg in args[1:]:
+        if mode == "fab" and arg == "profile=standard" and not standard:
+            standard = True
+            continue
         name, sep, raw = arg.partition("=")
         if not sep or name not in parameters or name in fields:
             raise ValueError(f"expected a unique named input from: {', '.join(parameters)}")
@@ -156,8 +165,12 @@ def evaluate(args: list[str]) -> dict:
             if not math.isfinite(number) or Decimal(raw) != Decimal(str(number)):
                 raise ValueError(f"{name} needs a finite value representable without rounding")
             fields[name] = number
+    if standard and any(name.startswith("min_") for name in fields):
+        raise ValueError("choose profile=standard or supply all five shop limits separately")
     missing = [name for name in parameters if name not in fields and
-               not (mode == "fab" and name.startswith("min_"))]
+               not (standard and name.startswith("min_"))]
+    if mode == "fab" and not standard and not any(name.startswith("min_") for name in fields):
+        raise ValueError("supply profile=standard only if requested, or supply " + ", ".join(missing))
     if missing:
         raise ValueError("supply " + ", ".join(missing))
     bound = signature.bind(**fields)
