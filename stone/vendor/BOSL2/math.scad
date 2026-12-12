@@ -204,17 +204,17 @@ function bilerp(points,x,y) =
 //   u = The proportion from `v1` to `v2` to calculate. Standard range is 0.0 to 1.0, inclusive. If given as a list or range of values, returns a list of results.
 function slerp(v1, v2, u) =
     assert(is_vector(v1,3) && is_vector(v2,3), "\nv1 and v2 must be 3-vectors.")
+    let(a=unit(v1), b=unit(v2), axis=_direction_cross(a,b), size=norm(axis))
+    assert(a*b>=0 || size>1e-15, "\nNo solution when vectors v1 and v2 are 180° apart.")
     let(
-        a = unit(v1),
-        b = unit(v2),
-        theta = acos(max(-1, min(1, a*b))),
-        err = assert(abs(theta-180)>_EPSILON, "\nNo solution when vectors v1 and v2 are 180° apart."),
-        sin_theta = sin(theta)
+        theta = atan2(size,a*b),
+        // The tangent stays well conditioned even when the endpoints nearly cancel.
+        tangent = size==0 ? [0,0,0] : cross(axis/size,a),
+        sample = function(t) t==0 ? a : t==1 ? b
+                 : a*b>0 && size<_EPSILON ? unit((1-t)*a+t*b)
+                 : a*cos(t*theta) + tangent*sin(t*theta)
     )
-    is_finite(u) ? (sin_theta < _EPSILON ? unit(a+b)
-                                         : (a * sin((1 - u) * theta) + b * sin(u * theta)) / sin_theta)
-  : [for(t=u) sin_theta < _EPSILON ? unit(a+b)
-                                   : (a * sin((1 - t) * theta) + b * sin(t * theta)) / sin_theta];
+    is_finite(u) ? sample(u) : [for(t=u) sample(t)];
 
 
 // Function: slerpn()
@@ -243,19 +243,8 @@ function slerpn(v1, v2, n, endpoint=true) =
     assert(n!=1 || !endpoint, "\nAt least two samples are required when endpoint=true.")
     n==0 ? [] :
     n==1 ? [unit(v1)] :
-    let(
-        a = unit(v1),
-        b = unit(v2),
-        theta = acos(max(-1, min(1, a*b))),
-        err = assert(abs(theta-180)>_EPSILON, "\nNo solution when vectors v1 and v2 are 180° apart."),
-        sin_theta = sin(theta),
-        d = n - (endpoint ? 1 : 0)
-    ) [
-    for(i=[0:1:n-1]) let(u=i/d)
-        sin_theta < _EPSILON ? unit(a+b) // fallback
-        : (a * sin((1 - u) * theta) + b * sin(u * theta)) / sin_theta
-];
-
+    let(d = n - (endpoint ? 1 : 0))
+    slerp(v1, v2, [for(i=[0:1:n-1]) i/d]);
 
 
 // Section: Miscellaneous Functions 
@@ -1230,15 +1219,10 @@ function exponential_rands(n=1, lambda=1, seed) =
 function spherical_random_points(n=1, radius=1, seed) =
     assert( is_int(n) && n>=1, "\nThe number of points should be an integer greater than zero.")
     assert( is_num(radius) && radius>0, "\nThe radius should be a non-negative number.")
-    let( theta = is_undef(seed) 
-                ? rands(0,360,n)
-                : rands(0,360,n, seed),
-         cosphi = rands(-1,1,n))
-    [for(i=[0:1:n-1]) let(
-                          sin_phi=sqrt(1-cosphi[i]*cosphi[i])
-                      )
-                      radius*[sin_phi*cos(theta[i]),sin_phi*sin(theta[i]), cosphi[i]]];
-
+    let(draws = is_undef(seed) ? rands(0,1,2*n) : rands(0,1,2*n,seed))
+    [for(i=[0:1:n-1])
+        let(theta=360*draws[2*i], z=2*draws[2*i+1]-1, r=sqrt(1-z*z))
+        radius*[r*cos(theta),r*sin(theta),z]];
 
 
 // Function: random_polygon()

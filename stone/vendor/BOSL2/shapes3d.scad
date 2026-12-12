@@ -1069,22 +1069,24 @@ function regular_prism(n,
     )
 
     assert(is_undef(ang) || (is_finite(ang) && ang>0 && ang<180), "\nang must be a number between 0 and 180")
-    assert(is_undef(ang) || num_true([is_def(height), r1def, r2def])<3, "\nCannot give ang with specification for r1, r2 and height")
+    assert(is_undef(ang) || num_true([is_def(height), r1def || rgen_def, r2def])<3, "\nCannot give ang with specification for r1, r2 and height")
     assert(num_defined([side,od,id,or,ir])<=1, "\nCan define only one of side, id, od, ir, and or.")
     let(
+         // Measure the taper across faces. The apothem is the circumradius divided by sc.
          hgiven = is_def(height),
          height = !hgiven && is_def(ang) && r1def && r2def ?
                        let(
-                         dr=r1-r2,
+                         dr=assert(ang!=90 && r1!=r2, "Cannot determine height") (r1-r2)/sc,
                          height=abs(tan(ang)*dr)
                        )
                        height
                 : height
     )
-    assert(is_finite(height), "\nl/h/length/height must be a finite number")
+    assert(is_finite(height) && height>0, "Prism height must be positive and finite")
     let(
-         r1 = !hgiven || is_undef(ang) || r1def || rgen_def ? r1 : u_add(r2,height/tan(ang)),
-         r2 = !hgiven || is_undef(ang) || r2def ? r2 : u_add(r1, - height/tan(ang))
+         delta = is_def(ang) ? sc*height*cos(ang)/sin(ang) : undef,
+         r1 = !hgiven || is_undef(ang) || r1def || rgen_def ? r1 : u_add(r2,delta),
+         r2 = !hgiven || is_undef(ang) || r2def ? r2 : u_add(r1,-delta)
     )
     assert(is_finite(r1), "\nMust specify finite number for prism bottom radius / diameter / side length.")
     assert(is_finite(r2), "\nMust specify finite number for prism top radius / diameter / side length.")
@@ -1770,8 +1772,8 @@ module rect_tube(
         assert(checkconflict2, "\nirounding2 and ichamfer2 (possibly inherited from irounding and ichamfer) cannot both be nonzero at the same corner.");
     irounding1 = _rect_tube_rounding(1,irounding1_temp, rounding1, ichamfer1_temp, size1, isize1);
     irounding2 = _rect_tube_rounding(1,irounding2_temp, rounding2, ichamfer2_temp, size2, isize2);
-    ichamfer1 = _rect_tube_rounding(1/sqrt(2),ichamfer1_temp, chamfer1, irounding1_temp, size1, isize1);
-    ichamfer2 = _rect_tube_rounding(1/sqrt(2),ichamfer2_temp, chamfer2, irounding2_temp, size2, isize2);
+    ichamfer1 = _rect_tube_rounding(2-sqrt(2),ichamfer1_temp, chamfer1, irounding1_temp, size1, isize1);
+    ichamfer2 = _rect_tube_rounding(2-sqrt(2),ichamfer2_temp, chamfer2, irounding2_temp, size2, isize2);
     anchor = get_anchor(anchor, center, BOT, BOT);
     parts = [
               define_part("inside", attach_geom(size=[each isize1, h], size2=isize2, shift=shift), inside=true)
@@ -1785,8 +1787,9 @@ module rect_tube(
                     chamfer1=chamfer1, chamfer2=chamfer2,
                     anchor=BOT
                 );
-                down(0.01) prismoid(
-                    isize1, isize2, h=h+0.02, shift=shift,
+                // Keep both profiles at their specified heights so shift and taper are exact.
+                prismoid(
+                    isize1, isize2, h=h, shift=shift,
                     rounding1=irounding1, rounding2=irounding2,
                     chamfer1=ichamfer1, chamfer2=ichamfer2,
                     anchor=BOT
@@ -2037,6 +2040,7 @@ module cylinder(h, r1, r2, center, r, d, d1, d2, anchor, spin=0, orient=UP)
     h = default(h,1);
     dummy2 = assert(is_finite(h) && h>0, "\nh must be a positive number.")
              assert(is_finite(r1) && r1>=0, "\nr1 must be a non-negative number.")
+             assert(r1>0 || r2>0, "Need at least one positive radius.")
              assert(is_finite(r2) && r2>=0, "\nr2 must be a non-negative number.");
     attachable(anchor,spin,orient, r1=r1, r2=r2, l=h) {
         _cylinder(h=h, r1=r1, r2=r2, center=true);
@@ -2052,18 +2056,34 @@ function cylinder(h, r1, r2, center, r, d, d1, d2, anchor, spin=0, orient=UP) =
         r1 = get_radius(r1=r1, r=r, d1=d1, d=d, dflt=1),
         r2 = get_radius(r1=r2, r=r, d1=d2, d=d, dflt=1),
         l = default(h,1),
-        sides = segs(max(r1,r2)),
+        vnf = _cylinder_vnf(l,r1,r2,360)
+    ) reorient(anchor,spin,orient, l=l, r1=r1, r2=r2, p=vnf);
+
+
+// Clockwise sections. Cones use one apex, regardless of the facet count.
+function _cylinder_vnf(l,r1,r2,ang) =
+    assert(is_finite(l) && l>0 && is_finite(ang) && ang>0 && ang<=360, "Invalid height or sweep")
+    assert(is_finite(r1) && is_finite(r2) && min(r1,r2)>=0 && max(r1,r2)>0, "Need a positive radius")
+    let(
+        n = ceil(segs(max(r1,r2))*ang/360),
+        profile = [for(i=[0:1:n-1]) polar_to_xy(1,ang*(1-i/n)),
+                   if(ang<360) each [[1,0],[0,0]]],
+        sides = len(profile),
         verts = [
-            for (i=[0:1:sides-1]) let(a=360*(1-i/sides)) [r1*cos(a),r1*sin(a),-l/2],
-            for (i=[0:1:sides-1]) let(a=360*(1-i/sides)) [r2*cos(a),r2*sin(a), l/2],
+            if (r1>0) for(p=profile) [each r1*p,-l/2],
+            if (r2>0) for(p=profile) [each r2*p, l/2],
+            if (min(r1,r2)==0) [0,0,r1>0 ? l/2 : -l/2]
         ],
-        faces = [
+        faces = min(r1,r2)==0 ? [
+            [for (i=[sides-1:-1:0]) i],
+            for(i=[0:1:sides-1]) [i,(i+1)%sides,sides]
+        ] : [
             [for (i=[0:1:sides-1]) sides-1-i],
             for (i=[0:1:sides-1]) [i, ((i+1)%sides)+sides, i+sides],
             for (i=[0:1:sides-1]) [i, (i+1)%sides, ((i+1)%sides)+sides],
             [for (i=[0:1:sides-1]) sides+i]
         ]
-    ) [reorient(anchor,spin,orient, l=l, r1=r1, r2=r2, p=verts), faces];
+    ) r1==0 ? vnf_reverse_faces([verts,faces]) : [verts,faces];
 
 
 
@@ -2340,18 +2360,19 @@ function _cyl_path(
                    str("\nclip_angle must less than 90 and more than the base angle from vertical (",-vang,")"))
             undef,
         unscale = noscale ? scale : 1, 
-        chamf1r = !_chamf1? 0
-                : !_fromend1? unscale * _chamf1
-                : unscale * law_of_sines(a=_chamf1, A=chang1, B=180-chang1-(90-sign(_chamf1)*vang)),
-        chamf2r = !_chamf2? 0
-                : !_fromend2? unscale * _chamf2
-                : unscale * law_of_sines(a=_chamf2, A=chang2, B=180-chang2-(90+sign(_chamf2)*vang)),
-        chamf1l = !_chamf1? 0
-                : _fromend1? abs(_chamf1)
-                : abs(law_of_sines(a=_chamf1, A=180-chang1-(90-sign(_chamf1)*vang), B=chang1)),
-        chamf2l = !_chamf2? 0
-                : _fromend2? abs(_chamf2)
-                : abs(law_of_sines(a=_chamf2, A=180-chang2-(90+sign(_chamf2)*vang), B=chang2)),
+        // Project the specified length onto the facet before solving either triangle.
+        // Along a sloping edge only the radial component shrinks.
+        side_scale = !noscale || r1==r2 ? 1 : norm([scale*(r1-r2),l])/norm([r1-r2,l]),
+        face1 = _chamf1 * (_fromend1 ? side_scale : unscale),
+        face2 = _chamf2 * (_fromend2 ? side_scale : unscale),
+        chamf1r = !_fromend1 || !face1 ? face1
+                : law_of_sines(a=face1, A=chang1, B=180-chang1-(90-sign(face1)*vang)),
+        chamf2r = !_fromend2 || !face2 ? face2
+                : law_of_sines(a=face2, A=chang2, B=180-chang2-(90+sign(face2)*vang)),
+        chamf1l = _fromend1 || !face1 ? abs(face1)
+                : abs(law_of_sines(a=face1, A=180-chang1-(90-sign(face1)*vang), B=chang1)),
+        chamf2l = _fromend2 || !face2 ? abs(face2)
+                : abs(law_of_sines(a=face2, A=180-chang2-(90+sign(face2)*vang), B=chang2)),
         td_ang = teardrop == true? 45
                : teardrop == false? 90
                : assert(is_finite(teardrop))
@@ -3451,8 +3472,9 @@ function _tube_poly_deltas(n, m, realign=false) =
     let(
         g = gcd(n, m),
         l = lcm(n, m),
-        d1 = (m/g % 2 == 0) ? 0 : 180/l,
-        d2 = (n/g % 2 == 0) ? 0 : 180/l
+        // The offset repeats every 360/l. Realignment swaps which polygon has a half-step.
+        d1 = ((realign ? m : n)/g % 2 == 0) ? 0 : 180/l,
+        d2 = ((realign ? n : m)/g % 2 == 0) ? 0 : 180/l
     )
     [d1, d2];
 
@@ -3647,25 +3669,29 @@ module tube(
      * polygon from it.  Otherwise derive the inner polygon from the
      * explicitly supplied outer dimension.
      */
-    adj_ir1 = wall_defined && !is_def(irr1)
+    adj_ir1 = !is_def(irr1)
       ? _tube_inner_radius(isides,osides,outer_circum1,wall,realign)
       : inner_circum1;
 
-    adj_ir2 = wall_defined && !is_def(irr2)
+    adj_ir2 = !is_def(irr2)
       ? _tube_inner_radius(isides,osides,outer_circum2,wall,realign)
       : inner_circum2;
 
-    adj_r1 = wall_defined && !is_def(orr1)
+    adj_r1 = !is_def(orr1)
       ? _tube_outer_radius(isides,osides,inner_circum1,wall,realign)
       : outer_circum1;
 
-    adj_r2 = wall_defined && !is_def(orr2)
+    adj_r2 = !is_def(orr2)
       ? _tube_outer_radius(isides,osides,inner_circum2,wall,realign)
       : outer_circum2;
 
+    // The largest bore projection on a shell face normal must fit the apothem.
+    // Allow a coincident end on a tapered tube, including round-off at equality.
+    projection = cos(_tube_poly_deltas(isides,osides,realign)[0]);
+    fits = function (ri,ro) ri >= 0 && ri*projection <= ro*(cos(180/osides)+1e-12);
     morecheck =
-        assert(adj_ir1 <= adj_r1, "\nInner radius is larger than outer radius.")
-        assert(adj_ir2 <= adj_r2, "\nInner radius is larger than outer radius.");
+        assert(fits(adj_ir1,adj_r1), "\nInvalid bore at bottom of tube.")
+        assert(fits(adj_ir2,adj_r2), "\nInvalid bore at top of tube.");
 
     $fn = default(rounding_fn,$fn);
 
@@ -3793,17 +3819,10 @@ module pie_slice(
     l = one_defined([l, h,height,length],"l,h,height,length",dflt=1);
     r1 = get_radius(r1=r1, r=r, d1=d1, d=d, dflt=10);
     r2 = get_radius(r1=r2, r=r, d1=d2, d=d, dflt=10);
-    maxd = max(r1,r2)+0.1;
+    vnf = _cylinder_vnf(l,r1,r2,ang);
     anchor = get_anchor(anchor, center, BOT, BOT);
     attachable(anchor,spin,orient, r1=r1, r2=r2, l=l) {
-        difference() {
-            cyl(r1=r1, r2=r2, h=l);
-            if (ang<180) rotate(ang) back(maxd/2) cube([2*maxd, maxd, l+0.1], center=true);
-            difference() {
-                fwd(maxd/2) cube([2*maxd, maxd, l+0.2], center=true);
-                if (ang>180) rotate(ang-180) back(maxd/2) cube([2*maxd, maxd, l+0.1], center=true);
-            }
-        }
+        polyhedron(vnf[0],vnf[1],convexity=4);
         children();
     }
 }
@@ -3817,22 +3836,7 @@ function pie_slice(
         l = one_defined([l, h,height,length],"l,h,height,length",dflt=1),
         r1 = get_radius(r1=r1, r=r, d1=d1, d=d, dflt=10),
         r2 = get_radius(r1=r2, r=r, d1=d2, d=d, dflt=10),
-        maxd = max(r1,r2)+0.1,
-        sides = ceil(segs(max(r1,r2))*ang/360),
-        step = ang/sides,
-        vnf = vnf_vertex_array(
-            points=[
-                for (u = [0,1]) let(
-                    h = lerp(-l/2,l/2,u),
-                    r = lerp(r1,r2,u)
-                ) [
-                    for (theta = [0:step:ang+_EPSILON])
-                        cylindrical_to_xyz(r,theta,h),
-                    [0,0,h]
-                ]
-            ],
-            col_wrap=true, caps=true, reverse=true
-        )
+        vnf = _cylinder_vnf(l,r1,r2,ang)
     ) reorient(anchor,spin,orient, r1=r1, r2=r2, l=l, p=vnf);
 
 
