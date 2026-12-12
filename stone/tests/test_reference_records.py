@@ -14,6 +14,11 @@ def entries(name):
 
 
 def test_record_provenance():
+    local_rules = set("""
+        fan_air_speed warp_rule nozzle_tip weld_rule fan_reach strand_friction
+        bridge_rule droop_rule like tpu.set mat.tpu.modulus_vs_temp tpu.surface_tension
+        no_peel no_angle k2_air section_rule bond_rule thread_limit
+    """.split())
     seen = set()
     for name in ("design", "filament", "fit", "materials", "standards",
                  "printer_settings", "slicer", "failsim"):
@@ -23,7 +28,7 @@ def test_record_provenance():
             seen.add(key)
             assert row["source"].strip() and row["cite"].strip(), key
             if name == "failsim" and not row["url"]:
-                assert row["assumption"].strip(), key
+                assert key.removeprefix("failsim.") in local_rules and row["assumption"].strip(), key
                 if "range" in row:
                     low, high = row["range"]
                     assert low <= row["value"] <= high, key
@@ -108,9 +113,12 @@ def test_printer_material_coverage():
         printer, kind = row["id"].rsplit(".", 1)
         profiles.setdefault(printer, {})[kind] = row["value"]
     assert len(profiles) >= 21
+    k2 = profiles["orca.creality_k2"]["process"]
     for printer, profile in profiles.items():
         assert materials | {"process"} <= profile.keys(), printer
         process = profile["process"]
+        for group in ("widths", "speeds", "accels", "shells"):
+            assert k2[group].keys() <= process[group].keys(), (printer, group)
         assert process["layer"] > 0 and process["retract_mm"] >= 0, printer
         for group in ("widths", "speeds", "accels"):
             assert min(process[group].values()) > 0, (printer, group)
@@ -178,3 +186,25 @@ def test_clearances_match_drill_tables():
                 assert sizes[kind + "_drill"] == "#" + drill
                 assert sizes[kind + "_fit"] == float(inches)
                 assert sizes["value_mm"][kind + "_fit"] == round(float(inches) * 25.4, 3)
+
+
+
+def test_fallback_measurements_follow_source_records():
+    sources = {r["id"]: r for name in ("materials", "slicer") for r in entries(name)}
+    for row in entries("failsim"):
+        if "copy_of" in row:
+            original = sources[row["copy_of"]]
+            for field, value in original.items():
+                if field != "id":
+                    assert row[field] == value, (row["id"], field)
+
+
+def test_bond_includes_plate_factor_once():
+    rules = {r["id"]: r for r in entries("failsim")}
+    bond = rules["failsim.bond_rule"]
+    warp = rules["failsim.warp_rule"]["note"]
+    assert bond["value"].count("x plate factor") == 1
+    assert "failsim.bond_rule" in warp and "times the plate factor" not in warp
+    hold = dict(rules["failsim.hold_curve"]["value"])
+    tg = rules["failsim.mat.pla.tg"]["value"]
+    assert hold[80 - tg] / hold[50 - tg] == .75
