@@ -1,4 +1,4 @@
-"""Test the staged sweeps with the BOSL2 directory from Stone 132a9d4.
+"""Test staged sweeps and joinery with the BOSL2 directory from Stone 132a9d4.
 
 Run python stone/tests/check_sweep_layer.py PATH_TO_BOSL2. Only the missing
 SCAD files are taken from the donor, checked against the migration pin.
@@ -14,7 +14,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 LIB = HERE.parent / "vendor/BOSL2"
-PIN = "742c35040a2f8ca6df22645379f5a57c74776b25aa130cc25afe720473a7595a"
+PIN = "69fa80183020a784212b344e9866387727094a32d0ca16edbf9c5f4284d33cb5"
 
 
 def check(donor, work):
@@ -33,7 +33,7 @@ def check(donor, work):
         (lib / name).write_bytes(data)
     tests = work / "tests"
     tests.mkdir()
-    names = sorted(HERE.glob("test_bosl2_sweep*.py"))
+    names = [*sorted(HERE.glob("test_bosl2_sweep*.py")), *sorted(HERE.glob("test_bosl2_joinery*.py"))]
     for path in [HERE / "test_bosl2_data.py", *names]:
         shutil.copyfile(path, tests / path.name)
     (tests / "conftest.py").write_text(
