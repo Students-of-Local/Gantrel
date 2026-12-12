@@ -1,10 +1,9 @@
-In a fresh folder copy 1 to 32 names and types from the brief into names.json, e.g. {"pin":"cylinder","base":"box","line":"trace"}. Pick one command.
-```
-python3 -I DIR/records.py grammar names.json > parts.gbnf
-python3 -I DIR/records.py schema names.json > parts.schema.json
-```
-Enforce that GBNF or JSON Schema in the host. Give the worker the brief and "Extract XYZ dimensions, color and timed centers. Include stops. Static once." Save only its JSON.
-```
-python3 -I DIR/records.py convert names.json reply.json > part.json
-```
-Stop on error. Check XYZ sizes, colors, stops and trace targets against the brief. Pass part.json and a view with independent timed center checks to parts.py. Syntax cannot prove fit.
+In a fresh folder put 1 to 32 parts in names.json like {"pin":"cylinder","base":"box","line":"trace"}. Use python3 -I DIR/records.py
+- grammar names.json or schema names.json
+- convert names.json reply.json for parts.py
+
+For move, copy 1 to 128 increasing seconds including wait ends into times.json. Use python3 -I DIR/times.py
+- schema times.json
+- convert times.json reply.json
+
+Enforce the grammar or schema. Give the brief. Ask for XYZ centers, repeating them at wait ends. Parts need sizes and colors. Save JSON as reply.json. Stop on error. Check sizes, colors and traces. Build the parts.py view independently from the brief with expected centers, times and hold intervals. Run motion.py before rendering.
