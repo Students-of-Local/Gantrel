@@ -67,6 +67,57 @@ class Motion(unittest.TestCase):
                 m.verify(data)
         self.assertLessEqual((ROOT / "format.md").stat().st_size, 667)
 
+    def test_straight_move(self):
+        data = study()
+        move = data["objects"]["latch"]["move"] = [[0,0,0,0], [1,2,3,4], [2,4,6,8]]
+        data["checks"] = [
+            [[.5,1.5],"latch",[[1,1.5,2],[3,4.5,6]],0],
+            [[-1,0],"latch",[0,0,0],0], [2,"latch",[4,6,8],0],
+            [[0,3],"stroke",[[0,0,0],[0,0,0]],0]]
+        self.assertEqual(m.verify(data), 4)
+        # Same line, wrong speed. Neither endpoint alone catches this.
+        move[1] = [1,3,4.5,6]
+        data["checks"][0] = [[0,2],"latch",[[0,0,0],[4,6,8]],0]
+        with self.assertRaisesRegex(ValueError, "latch at 1 missed"):
+            m.verify(data)
+
+    def test_subframe_detour(self):
+        data = study()
+        data["objects"]["latch"]["move"] = [
+            [0,0,0,0], [.4999,4.999,0,0], [.5,5,4,0], [.5001,5.001,0,0], [1,10,0,0]]
+        data["checks"] = [[[0,1],"latch",[[0,0,0],[10,0,0]],4]]
+        self.assertEqual(m.verify(data), 1)
+        data["checks"][0][3] = 3.999
+        with self.assertRaisesRegex(ValueError, "latch at 0.5 missed by 4"):
+            m.verify(data)
+
+    def test_segment_boundaries(self):
+        data = study()
+        data["checks"] = [[[-1,3],"latch",[[1,-1,1],[1,3,1]],1]]
+        self.assertEqual(m.verify(data), 1)
+        data["checks"][0][3] = .99
+        with self.assertRaisesRegex(ValueError, "latch at -1 missed"):
+            m.verify(data)
+        # Recomputing the final target by subtraction would lose precision.
+        data["objects"]["latch"]["move"] = [[0,1e6,0,0],[1,.1,0,0]]
+        data["checks"] = [[[0,1],"latch",[[1e6,0,0],[.1,0,0]],0]]
+        self.assertEqual(m.verify(data), 1)
+
+    def test_only_final_target_misses(self):
+        data = study()
+        data["checks"] = [[[0,2],"latch",[[1,0,1],[1,3,1]],.5]]
+        with self.assertRaisesRegex(ValueError, "latch at 2 missed by 1"):
+            m.verify(data)
+
+    def test_invalid_segment(self):
+        data = study()
+        p = [1,1,1]
+        for t, target in [(0,[p,p]), ([0,1],[p,1]), ([0,1],[p,[1,1]]),
+                          ([0,1],[[False,0,0],p]), ([0,1],[p,[0,0,1e7]])]:
+            with self.subTest(target=target), self.assertRaises(ValueError):
+                data["checks"] = [[t,"latch",target,1]]
+                m.verify(data)
+
     def test_bad_hold(self):
         data = study()
         for times in [[], [1], [0,1,2], [2,1], [2,2], [False,1], [0,float("nan")],
