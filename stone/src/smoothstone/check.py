@@ -74,16 +74,25 @@ def load_off(path) -> "trimesh.Trimesh":
     than three corners (OpenSCAD passes polyhedron faces through untouched) become triangle fans."""
     import trimesh
 
-    lines = [ln for ln in Path(path).read_text().splitlines() if ln.strip() and not ln.startswith("#")]
-    if not lines or not lines[0].startswith("OFF"):
-        raise ValueError("not an OFF file")
-    nv, nf = (int(w) for w in lines[1].split()[:2])
+    rows = (line.partition("#")[0].strip() for line in Path(path).read_text().splitlines())
+    lines = [line for line in rows if line]
+    if len(lines) < 2 or lines[0] != "OFF":
+        raise ValueError("missing OFF header or counts")
+    nv, nf, _ = map(int, lines[1].split())
+    if nv < 0 or nf < 0 or len(lines) != 2 + nv + nf:
+        raise ValueError("OFF record counts do not match the file")
     verts = np.array([ln.split()[:3] for ln in lines[2:2 + nv]], dtype=float).reshape(nv, 3)
+    if not np.isfinite(verts).all():
+        raise ValueError("nonfinite OFF vertex")
     tris = []
-    for ln in lines[2 + nv:2 + nv + nf]:
+    for ln in lines[2 + nv:]:
         w = ln.split()  # count, indices, then optional face color
         k = int(w[0])
+        if k < 3 or len(w) < k + 1:
+            raise ValueError("invalid OFF face size")
         idx = [int(x) for x in w[1:1 + k]]
+        if min(idx) < 0 or max(idx) >= nv:
+            raise ValueError("OFF face references a missing vertex")
         tris.extend([idx[0], idx[j], idx[j + 1]] for j in range(1, k - 1))
     return trimesh.Trimesh(verts, np.array(tris, dtype=np.int64).reshape(-1, 3), process=False)
 

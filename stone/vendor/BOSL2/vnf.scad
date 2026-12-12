@@ -772,16 +772,16 @@ function vnf_tri_array(
                     ? concat(points[i], [points[i][0]])
                     : points[i]
             ] : points,
-        addcol = col_wrap ? len(st[0])-len(points[0]) : 0,
+        // Each end can be an apex, an open ring or an explicitly closed ring.
+        capsize = function(row) len(row) - (len(row)>1 && row[0]==last(row) ? 1 : 0),
         rowstarts = [ for(i=[0:plen-1]) len(st[i]) ],
         capfirst = first_defined([cap1,caps,false]),
         caplast = first_defined([cap2,caps,false]),
         pcumlen = [0, each cumsum(rowstarts)],
         faces = [
             // close first end
-            if (capfirst)
-                if (reverse) [ for(i=[0:rowstarts[0]-1-addcol]) i ]
-                else [ for(i=[rowstarts[0]-1-addcol:-1:0]) i ],
+            if (capfirst && len(unique(st[0]))>=3)
+                count(capsize(st[0]), reverse=!reverse),
             // triangulate between the two polygons
             for(i = [0:plen-2+(row_wrap?1:0)])
                 let(
@@ -789,9 +789,8 @@ function vnf_tri_array(
                     max_extra_edges = limit_bunching ? max(1, abs(len(st[i])-len(st[j]))) : INF
                 ) each _lofttri(st[i], st[j], pcumlen[i], pcumlen[j], rowstarts[i], rowstarts[j], reverse, trimax=max_extra_edges),
             // close up the last end
-            if (caplast)
-                if (reverse) [ for(i=[pcumlen[plen]-1-addcol:-1:pcumlen[plen-1]]) i ]
-                else [ for(i=[pcumlen[plen-1]:pcumlen[plen]-1-addcol]) i ]
+            if (caplast && len(unique(last(st)))>=3)
+                count(capsize(last(st)), pcumlen[plen-1], reverse=reverse)
         ]
     ) [flatten(st), faces];
 
@@ -837,11 +836,12 @@ function _lofttri(p1, p2, i1offset, i2offset, n1, n2, reverse=false, trilist=[],
     d12 = t2>=n2 ? 9e+9 : norm(p2[t2]-p1[i1]), // distance from i1 to t2
     d21 = t1>=n1 ? 9e+9 : norm(p1[t1]-p2[i2]), // distance from i2 to t1
 //dum2=echo(str("  d12=",d12,"  d21=",d21,"  tricounts=",tricount1,",",tricount2)),
-    userow = d12<d21 ? (tricount1<trimax ? 2 : 1) : (tricount2<trimax ? 1 : 2),
+    userow = t1>=n1 ? 2 : t2>=n2 ? 1 :
+             d12<d21 ? (tricount1<trimax ? 2 : 1) : (tricount2<trimax ? 1 : 2),
     newt = userow==1 ? (t1<n1?t1:i1) : (t2<n2?t2:i2),
     newofft = userow==2 ? i2offset+newt : i1offset+newt,
-    tc1 = d12<d21 && tricount1<trimax ? tricount1+1 : 0,
-    tc2 = d21<d12 && tricount2<trimax ? tricount2+1 : 0,
+    tc1 = userow==2 ? tricount1+1 : 0,
+    tc2 = userow==1 ? tricount2+1 : 0,
     triangle = reverse ?
         [i1offset+i1, i2offset+i2, newofft] :
         [i2offset+i2, i1offset+i1, newofft]
@@ -1285,7 +1285,8 @@ function vnf_quantize(vnf,q=pow(2,-12)) =
 // Description:
 //   Given a VNF, consolidates all duplicate vertices with a tolerance `eps`, relabeling the faces as necessary,
 //   and eliminating any face with fewer than 3 vertices.  Unreferenced vertices of the input VNF are not dropped.
-//   To remove such vertices uses {{vnf_drop_unused_points()}}.
+//   Each vertex merges only into a retained vertex within `eps`, even when neighborhoods overlap.
+//   To remove unreferenced vertices use {{vnf_drop_unused_points()}}.
 // Arguments:
 //   vnf = a VNF to consolidate
 //   eps = the tolerance in finding duplicates. Default: 1e-9
@@ -1293,15 +1294,16 @@ function vnf_merge_points(vnf,eps=_EPSILON) =
     let(
         verts = vnf[0],
         dedup  = vector_search(verts,eps,verts),                 // collect vertex duplicates
-        map    = [for(i=idx(verts)) min(dedup[i]) ],             // remap duplic vertices
-        roots = [for(j=map) map[j]==j ? j : _vnf_merge_root(map,j)],
+        first  = [for(near=dedup) min(near)],
+        overlaps = [for(i=idx(verts)) if(first[first[i]]!=first[i]) i],
+        map = overlaps==[] ? first : list_set(first,overlaps,_vnf_merge_overlaps(dedup,first,overlaps)),
         offset = cumsum([for(i=idx(verts)) map[i]==i ? 0 : 1 ]), // remaping face vertex offsets
         map2   = list(idx(verts))-offset,                        // map old vertex indices to new indices
         nverts = [for(i=idx(verts)) if(map[i]==i) verts[i] ],    // this doesn't eliminate unreferenced vertices
         nfaces =
             [ for(face=vnf[1])
                 let(
-                    nface = [ for(vi=face) map2[roots[vi]] ],
+                    nface = [ for(vi=face) map2[map[vi]] ],
                     dface = [for (i=idx(nface))
                                 if( nface[i]!=nface[(i+1)%len(nface)])
                                     nface[i] ]
@@ -1311,8 +1313,15 @@ function vnf_merge_points(vnf,eps=_EPSILON) =
     )
     [nverts, nfaces];
 
-/// Resolve the exceptional case of overlapping tolerance neighborhoods.
-function _vnf_merge_root(map, i) = map[i]==i ? i : _vnf_merge_root(map,map[i]);
+/// Local minima always survive. Resolve ambiguous vertices in order, choosing
+/// only an actual neighbor already retained or the vertex itself.
+function _vnf_merge_overlaps(near,first,indices,k=0,resolved=[]) =
+    k==len(indices) ? resolved :
+    let(
+        i = indices[k],
+        rep = min([for(j=near[i]) if(j==i || first[j]==j || in_list(j,resolved)) j])
+    )
+    _vnf_merge_overlaps(near,first,indices,k+1,concat(resolved,[rep]));
 
 
 
@@ -1830,12 +1839,15 @@ function projection(vnf,cut=false,z=0,eps=_EPSILON) =
    assert(is_vnf(vnf))
    cut ?
          let(
-              vnf_bdy = vnf_halfspace([0,0,1,cut?z:0],vnf, boundary=true),
-              ind = vnf_bdy[1],
-              pts = path2d(vnf_bdy[0][0])
+              vnf_bdy = _vnf_halfspace([0,0,1,z],vnf,false,true,true),
+              section = [for(path=vnf_bdy[1]) if(len(path)>=3)
+                             path2d(select(vnf_bdy[0][0],path))],
+              // A face in the plane is part of the section even when
+              // its solid merely touches the plane and has no cut edges.
+              flat = [for(f=vnf[1]) if(all([for(i=f) abs(vnf[0][i].z-z)<=eps]))
+                          path2d(select(vnf[0],f))]
          )
-         ind==[] ? []
-                 : [for (path=ind) select(pts, path)]
+         flat==[] ? section : union([section,each flat],eps=eps)
   :
    let(
         pts = vnf[0],
@@ -1957,22 +1969,45 @@ function projection(vnf,cut=false,z=0,eps=_EPSILON) =
 //   vnf_polyhedron(cutvnf);
 //   stroke(boundary,color="red");
 function vnf_halfspace(plane, vnf, closed=true, boundary=false) =
+    _vnf_halfspace(plane,vnf,closed,boundary,false);
+
+function _vnf_halfspace(plane,vnf,closed,boundary,loops_only) =
     assert(_valid_plane(plane), "\nInvalid plane.")
     assert(is_vnf(vnf), "\nInvalid VNF.")
     let(
-         inside = [for(x=vnf[0]) plane*[each x,-1] >= -_EPSILON ? 1 : 0],
-         vertexmap = [0,each cumsum(inside)],
-         faces_edges_vertices = _vnfcut(plane, vnf[0],vertexmap,inside, vnf[1], last(vertexmap)),
-         newvert = concat(bselect(vnf[0],inside), faces_edges_vertices[2])
+         plane = _normalize_plane(plane),
+         dist = [for(x=vnf[0]) let(d=plane*[each x,-1]) abs(d)<=_EPSILON ? 0 : d],
+         inside = [for(d=dist) d>=0 ? 1 : 0]
+    )
+    all(inside) ? (boundary ? [vnf,[]] : vnf)
+  : let(
+         // A separate component may merely touch the plane from outside.
+         // Retain contact edges only where a kept face meets them. Compare
+         // coordinates because adjacent faces can use different indices.
+         touching = [for(f=vnf[1]) if(max(select(dist,f))>0)
+                        for(k=f) if(dist[k]==0) vnf[0][k]],
+         contacts = [for(f=vnf[1]) if(max(select(dist,f))==0 && min(select(dist,f))<0) f],
+         flat = [for(f=vnf[1]) if(all([for(k=f) dist[k]==0])) f],
+         faces = !in_list(0,dist) ? vnf[1] : [
+             for(f=vnf[1]) if(max(select(dist,f))>0) f,
+             for(f=contacts) if(any([for(k=f) if(dist[k]==0) in_list(vnf[0][k],touching)])) f,
+             each _vnf_detached_sheets(vnf[0],flat,[for(f=contacts,k=f) if(dist[k]==0) vnf[0][k]])
+         ],
+         // Compact before generating boundary indices, including when an
+         // excluded component precedes the retained geometry in the VNF.
+         used = _link_indicator(flatten(faces),0,len(dist)-1),
+         keep = [for(i=idx(dist)) inside[i]*used[i]],
+         vertexmap = [0,each cumsum(keep)],
+         faces_edges_vertices = _vnfcut(dist, vnf[0],vertexmap,inside, faces, last(vertexmap)),
+         newvert = concat(bselect(vnf[0],keep), faces_edges_vertices[2])
     )
     closed==false && !boundary ? [newvert, faces_edges_vertices[0]]
   : let(
-        allpaths = _assemble_paths(newvert, faces_edges_vertices[1]),
-        newpaths = [for(p=allpaths) if (len(p)>=3) p
-                                    else assert(approx(p[0],p[1]),"\nOrphan edge found when assembling cut edges.")
-           ]
+        allpaths = _assemble_paths(newvert, faces_edges_vertices[1],loops_only=loops_only),
+        // An open sheet may have a two-point cut path, but it cannot form a cap.
+        newpaths = [for(p=allpaths) if (len(p)>=3) p]
     )
-    boundary ? [[newvert, faces_edges_vertices[0]], newpaths]
+    boundary ? [[newvert, faces_edges_vertices[0]], allpaths]
   : len(newpaths)<=1 ? [newvert, concat(faces_edges_vertices[0], newpaths)]
   : let(
            M = project_plane(plane),
@@ -1981,12 +2016,40 @@ function vnf_halfspace(plane, vnf, closed=true, boundary=false) =
       )
       vnf_join([[newvert, faces_edges_vertices[0]], facevnf]);
 
-function _assemble_paths(vertices, edges, paths=[],i=0) =
-     i==len(edges) ? paths :
-     norm(vertices[edges[i][0]]-vertices[edges[i][1]])<_EPSILON ? _assemble_paths(vertices,edges,paths,i+1) :
+// Remove coplanar patches attached to the excluded side, including
+// interior triangles reached only through another triangle. Preserve
+// disconnected sheets even if another component lies below the plane.
+function _vnf_detached_sheets(vertices,faces,contact) =
+    faces==[] || contact==[] ? faces :
+    let(
+        joined = [for(f=faces) any([for(i=f) in_list(vertices[i],contact)])],
+        next = [for(j=idx(faces)) if(joined[j]) each select(vertices,faces[j])]
+    )
+    next==[] ? faces :
+    _vnf_detached_sheets(vertices,[for(j=idx(faces)) if(!joined[j]) faces[j]],next);
+
+// A sheet touching a solid can leave a closed section inside an open walk.
+// Peel the first cycle and continue from its shared endpoint.
+function _vnf_section_cycles(vertices,path) =
+    len(path)<4 ? [] :
+    let(
+        pts = select(vertices,path),
+        near = vector_search(pts,sqrt(3)*_EPSILON,pts),
+        repeats = [for(i=idx(path),j=near[i]) if(j<i && approx(pts[i],pts[j])) [j,i]]
+    )
+    repeats==[] ? [] :
+    let(a=repeats[0][0], b=repeats[0][1])
+    [select(path,a,b-1), each _vnf_section_cycles(vertices,list_remove(path,[for(k=[a:b-1]) k]))];
+
+// Projection needs closed loops only. An open path can also have three or more vertices.
+function _assemble_paths(vertices, edges, paths=[],i=0,loops_only=false,loops=[]) =
+     i==len(edges) ? (loops_only ? [each loops,for(p=paths) each _vnf_section_cycles(vertices,p)] : paths) :
+     norm(vertices[edges[i][0]]-vertices[edges[i][1]])<_EPSILON ? _assemble_paths(vertices,edges,paths,i+1,loops_only,loops) :
      let(    // Find paths that connects on left side and right side of the edges (if one exists)
-         left = [for(j=idx(paths)) if (approx(vertices[last(paths[j])],vertices[edges[i][0]])) j],
-         right = [for(j=idx(paths)) if (approx(vertices[edges[i][1]],vertices[paths[j][0]])) j]
+         ends = [for(j=idx(paths)) if (approx(vertices[last(paths[j])],vertices[edges[i][0]])) j],
+         starts = [for(j=idx(paths)) if (approx(vertices[edges[i][1]],vertices[paths[j][0]])) j],
+         left = loops_only && len(ends)>1 ? [ends[0]] : ends,
+         right = loops_only && len(starts)>1 ? [starts[0]] : starts
      )
      assert(len(left)<=1 && len(right)<=1)
      let(
@@ -1997,37 +2060,46 @@ function _assemble_paths(vertices, edges, paths=[],i=0) =
                       : left != right ? concat(paths[left[0]], paths[right[0]])
                       : paths[left[0]]
      )
-     _assemble_paths(vertices, edges, concat(keep_path, [update_path]), i+1);
+     loops_only && left!=[] && left==right ?
+        _assemble_paths(vertices,edges,keep_path,i+1,true,concat(loops,[update_path])) :
+        _assemble_paths(vertices,edges,concat(keep_path,[update_path]),i+1,loops_only,loops);
 
 
-function _vnfcut(plane, vertices, vertexmap, inside, faces, vertcount, newfaces=[], newedges=[], newvertices=[], i=0) =
+function _vnfcut(dist, vertices, vertexmap, inside, faces, vertcount, newfaces=[], newedges=[], newvertices=[], i=0) =
    i==len(faces) ? [newfaces, newedges, newvertices] :
    let(
         pts_inside = select(inside,faces[i])
    )
-   all(pts_inside) ? _vnfcut(plane, vertices, vertexmap, inside, faces, vertcount,
+   all(pts_inside) ? _vnfcut(dist, vertices, vertexmap, inside, faces, vertcount,
                              concat(newfaces, [select(vertexmap,faces[i])]), newedges, newvertices, i+1):
-   !any(pts_inside) ? _vnfcut(plane, vertices, vertexmap,inside, faces, vertcount, newfaces, newedges, newvertices, i+1):
+   !any(pts_inside) ? _vnfcut(dist, vertices, vertexmap,inside, faces, vertcount, newfaces, newedges, newvertices, i+1):
    let(
         first = search([[1,0]],pair(pts_inside,wrap=true),0)[0],
         second = search([[0,1]],pair(pts_inside,wrap=true),0)[0]
    )
    assert(len(first)==1 && len(second)==1, "\nFound concave face in VNF. Run vnf_triangulate first to ensure convex faces.")
    let(
-        newface = [each select(vertexmap,select(faces[i],second[0]+1,first[0])),vertcount, vertcount+1],
-        newvert = [plane_line_intersection(plane, select(vertices,select(faces[i],first[0],first[0]+1)),eps=0),
-                   plane_line_intersection(plane, select(vertices,select(faces[i],second[0],second[0]+1)),eps=0)]
+        kept = select(faces[i],second[0]+1,first[0]),
+        a = last(kept),
+        b = kept[0],
+        // An endpoint on the plane is already in kept. Reuse its index so
+        // cutting along an existing edge cannot introduce zero-length sides.
+        crossings = [for(k=[first[0],second[0]])
+                         let(l=faces[i][k], r=select(faces[i],k+1))
+                         if(dist[l]!=0 && dist[r]!=0)
+                             lerp(vertices[l],vertices[r],dist[l]/(dist[l]-dist[r]))],
+        next = vertcount + len(crossings),
+        exit_idx = dist[a]==0 ? vertexmap[a] : vertcount,
+        enter_idx = dist[b]==0 ? vertexmap[b] : next-1,
+        newface = [each select(vertexmap,kept), for(k=[vertcount:1:next-1]) k],
+        // An excluded face touching along a whole edge contributes just
+        // that edge to the cap. A single contact point contributes nothing.
+        keep_face = len(newface)>=3 && max(select(dist,kept))>0
    )
-   true //!approx(newvert[0],newvert[1])
-       ? _vnfcut(plane, vertices, vertexmap, inside, faces, vertcount+2,
-                 concat(newfaces, [newface]), concat(newedges,[[vertcount+1,vertcount]]),concat(newvertices,newvert),i+1)
-   :len(newface)>3
-       ? _vnfcut(plane, vertices, vertexmap, inside, faces, vertcount+1,
-                 concat(newfaces, [list_head(newface)]), newedges,concat(newvertices,[newvert[0]]),i+1)
-   :
-   _vnfcut(plane, vertices, vertexmap, inside, faces, vertcount,newfaces, newedges, newvert, i+1);
-
-
+   _vnfcut(dist, vertices, vertexmap, inside, faces, next,
+           keep_face ? concat(newfaces,[newface]) : newfaces,
+           enter_idx==exit_idx ? newedges : concat(newedges,[[enter_idx,exit_idx]]),
+           concat(newvertices,crossings), i+1);
 
 
 function _triangulate_planar_convex_polygons(polys) =
@@ -2139,8 +2211,7 @@ function _triangulate_planar_convex_polygons(polys) =
 function vnf_bend(vnf,r,d,axis="Z") =
     let(
         chk_axis = assert(in_list(axis,["X","Y","Z"])),
-        verts = vnf[0],
-        bounds = pointlist_bounds(verts),
+        bounds = vnf_bounds(vnf),
         bmin = bounds[0],
         bmax = bounds[1],
         dflt = axis=="Z"?
@@ -2447,8 +2518,8 @@ function vnf_sheet(vnf, delta, style="default", merge=true, thickness=undef) =
         check = assert(is_vector(del,2) && del[0]!=del[1],
                        "\ndelta must specify two distinct finite offset distances."),
         vnf = merge ? vnf_merge_points(vnf) : vnf,
-       offset0 = vnf_small_offset(vnf, del[0], merge=false),
-       offset1 = vnf_small_offset(vnf, del[1], merge=false),
+       offset0 = vnf_small_offset(vnf, max(del), merge=false),
+       offset1 = vnf_small_offset(vnf, min(del), merge=false),
        boundary = vnf_boundary(offset0,merge=false,idx=true),
        newvnf = vnf_join([
             offset0,
@@ -2457,7 +2528,7 @@ function vnf_sheet(vnf, delta, style="default", merge=true, thickness=undef) =
                 vnf_vertex_array([select(offset1[0],p),select(offset0[0],p)],col_wrap=true,style=style)
         ])
   )
-  del[0]<del[1] ? vnf_reverse_faces(newvnf) : newvnf;
+  newvnf;
 
 
 
@@ -2729,11 +2800,11 @@ function _vnf_validate(vnf, show_warns=true, check_isects=false, big_face=false)
         issues = []
     )
     let(
-        big_faces = !show_warns? [] : [
+        big_faces = [
             for (i = idx(faces))
               if (len(faces[i]) > 3)
                 if(is_undef(face_areas[i])) _vnf_validate_err("NONPLANAR",faces[i])
-                else if(big_face) _vnf_validate_err("BIG_FACE", faces[i])
+                else if(show_warns && big_face) _vnf_validate_err("BIG_FACE", faces[i])
         ],
         null_faces = !show_warns? [] : [
             for (i = idx(faces)) let(
@@ -2748,7 +2819,7 @@ function _vnf_validate(vnf, show_warns=true, check_isects=false, big_face=false)
     let(
         repeated_faces = [
             for (i=idx(dfaces), j=idx(dfaces))
-            if (i!=j) let(
+            if (i<j) let(
                 face1 = dfaces[i],
                 face2 = dfaces[j]
             ) if (min(face1) == min(face2)) let(
@@ -2757,7 +2828,7 @@ function _vnf_validate(vnf, show_warns=true, check_isects=false, big_face=false)
             ) let(
                 sface1 = list_rotate(face1,min1),
                 sface2 = list_rotate(face2,min2)
-            ) if (sface1 == sface2)
+            ) if (sface1 == sface2 || sface1 == [sface2[0], each reverse(list_tail(sface2))])
             _vnf_validate_err("DUP_FACE", sface1)
         ],
         issues = concat(issues, repeated_faces)
