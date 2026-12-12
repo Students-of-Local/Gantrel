@@ -56,3 +56,31 @@ def test_adapter_openings(tmp_path, openscad, options, top, bottom):
 def test_flush_adapter(tmp_path, openscad):
     mesh = solid(tmp_path, openscad, "bottlecaps", "$fn=48;bottle_adapter_neck_to_cap(wall=2,d=0);")
     assert mesh.euler_number == 0
+
+
+@pytest.mark.parametrize("gap", [0, 5])
+@pytest.mark.parametrize("support", [0, 32])
+def test_support_ring(tmp_path, openscad, gap, support):
+    mesh = solid(tmp_path, openscad, "bottlecaps",
+                 f"$fn=48;bottle_adapter_neck_to_cap(neck_support_od={support},d={gap},anchor=BOT);")
+    assert mesh.bounds[:, 2] == pytest.approx([0, 13.2+gap+17+bool(support)], abs=.001)
+    # Above the cap and connector, only a support ring can exceed the thread diameter.
+    x, y, z = mesh.vertices.T
+    peak = 2*max(np.hypot(x, y)[z > 13.2+gap+.001])
+    assert peak == pytest.approx(support or 27.6, abs=.2)
+
+
+def test_seated_tamper_ring(tmp_path, openscad):
+    import trimesh
+
+    # Align the lip and cavity floor at Z=0, then slice halfway through the
+    # 0.30 mm tamper bead, just inside the skirt and below the threads.
+    def section(body):
+        mesh = solid(tmp_path, openscad, "bottlecaps", "$fn=64;" + body)
+        edges = trimesh.intersections.mesh_plane(mesh, [0,0,1], [0,0,-11.05])
+        return np.linalg.norm(edges[:, :, :2], axis=2)
+
+    neck = section("pco1881_neck(anchor=TOP);")
+    cap = section('pco1881_cap(anchor="inside-top",orient=DOWN);')
+    assert cap.min() > neck.max()
+    assert 2*neck.max() == pytest.approx(28, abs=.001)

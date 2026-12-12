@@ -65,3 +65,24 @@ def test_drive_clearance(tmp_path, openscad):
         sides = np.abs(mesh.face_normals[:, 2]) < 1e-6
         return 2*min(np.sum(mesh.face_normals[sides]*mesh.triangles_center[sides], axis=1))
     assert flats(.15)-flats(0) == pytest.approx(.3, abs=.001)
+
+
+@pytest.mark.parametrize("size,diameter", [(4, 8), (8, 15), (30, 45), (100, 150)])
+def test_housing_tabs(tmp_path, openscad, size, diameter):
+    mesh = solid(tmp_path, openscad, "linear_bearings",
+                 f'$fn=48; lmXuu_housing(size={size},anchor="axis");')
+    # Cut through the shaft land in each tab, inside the head and nut pockets.
+    for y in (-3.5, 3.5):
+        section = mesh.section([0, 1, 0], [0, y, 0])
+        loops = [path for path in section.discrete if np.max(abs(path[:, 0])) < 2]
+        assert len(loops) == 1
+        z = loops[0][:, 2]
+        assert 3 < np.ptp(z) < 4
+        assert min(z) > diameter/2
+        assert max(z) < mesh.bounds[1, 2]
+        assert (max(z)+min(z))/2 == pytest.approx(mesh.bounds[1, 2]-3.5, abs=.01)
+    # Both pockets open on the outside, with a shaft land toward the gap.
+    for y, width in [(-7, 6.1), (7, 5.5)]:
+        section = mesh.section([0, 1, 0], [0, y, 0])
+        pocket, = [p for p in section.discrete if np.max(abs(p[:, 0])) < 4]
+        assert np.ptp(pocket[:, 2]) == pytest.approx(width, abs=.01)
