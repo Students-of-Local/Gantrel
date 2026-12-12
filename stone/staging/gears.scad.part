@@ -1522,6 +1522,9 @@ function spur_gear2d(
             if (hide>0) [0,0],
         ],
         outline = list_unwrap(deduplicate(perim)),
+        valid_bore = assert(shaft_diam==0 || hide>0 ||
+                            shaft_diam/2 < norm(path_closest_point(outline,[0,0],closed=true)[1]),
+                            "The shaft reaches the tooth valleys."),
         bore = shaft_diam>0 ? circle(d=shaft_diam, $fn=max(16,segs(shaft_diam/2))) : [],
         rgn = shaft_diam==0 ? [outline]
             : hide>0 ? difference(outline, bore)
@@ -1593,6 +1596,7 @@ module spur_gear2d(
                            internal=internal,herringbone=false,two_d=true,shift_auto=_profile_auto);
     _geom = attach_geom(two_d=true, r=anchor_rad);
     _pose = _gear_pose(_spec, gear_spin, anchor, spin, UP,geom=_geom);
+    default_tag("remove", internal)
     _gear_place(_pose)
     attachable(anchor,spin,geom=_geom) {
         zrot(_pose[1]) region(rgn);
@@ -1927,6 +1931,12 @@ function _ring_gear_outer_radius(ar,rr,backing,or,od,width) =
             ar+backing
        : 2*ar - rr;
 
+// Stop where adjacent flanks meet. Profile shift moves the pitch line.
+function _rack_depth(pitch,clearance,shift,pa,helix,backlash) =
+    let(m=pitch/PI, c=default(clearance,m/4))
+    _worm_thread_dedendum(m,helix,pa,c,backlash) - m*shift;
+
+
 // Function&Module: rack()
 // Synopsis: Creates a straight or helical gear rack.
 // SynTags: Geom, VNF
@@ -2082,7 +2092,7 @@ module rack(
         assert(is_finite(gear_travel), "\ngear_travel must be finite");
     trans_pitch = pitch / cos(helical);
     a = _adendum(circ_pitch=pitch, profile_shift=profile_shift);
-    d = _dedendum(circ_pitch=pitch, clearance=clearance, profile_shift=profile_shift);
+    d = _rack_depth(pitch,clearance,profile_shift,PA,helical,backlash);
     bottom = is_def(bottom) ?
                  assert(is_finite(bottom) && bottom>d, str("\nbottom must be greater than ",d,"; got ",bottom))
                  bottom
@@ -2198,7 +2208,7 @@ function rack(
     let(
         trans_pitch = pitch / cos(helical),
         a = _adendum(circ_pitch=pitch, profile_shift=profile_shift),
-        d = _dedendum(circ_pitch=pitch, clearance=clearance, profile_shift=profile_shift),
+        d = _rack_depth(pitch,clearance,profile_shift,PA,helical,backlash),
         bottom = is_def(bottom) ?
                      assert(is_finite(bottom) && bottom>d, str("\nbottom must be greater than ",d,"; got ",bottom))
                      bottom
@@ -2354,7 +2364,7 @@ function rack2d(
     assert(num_defined([width,backing,bottom])<=1, "\nCan define only one of width, backing and bottom")
     let(
         adendum = _adendum(circ_pitch=pitch, profile_shift=profile_shift),
-        dedendum = _dedendum(circ_pitch=pitch, clearance=clearance, profile_shift=profile_shift),
+        dedendum = _rack_depth(pitch,clearance,profile_shift,PA,helical,backlash),
         clear = default(clearance, 0.25 * mod),
         bottom = is_def(bottom) ?
                      assert(is_finite(bottom) && bottom>dedendum, str("\nbottom must be greater than ",dedendum,"; got ",bottom))
@@ -2373,26 +2383,32 @@ function rack2d(
         tthick = trans_pitch/PI * (PI/2 + 2*profile_shift * tan(PA)) - backlash,
         l = teeth * trans_pitch,
         ax = ang_adj_to_opp(trans_pa, adendum),
-        dx = dedendum*tan(trans_pa),
         poff = tthick/2,
+        dx = min(dedendum*tan(trans_pa), trans_pitch/2-poff),
+        tip = poff-ax,
+        land = max(0,trans_pitch/2-poff-dx),
+        tangent = tan((90-trans_pa)/2),
+        root_r = rounding && land>_EPSILON ? min(clear,land/tangent) : 0,
+        tip_r = assert(tip>0,"Rack tooth has no tip. Reduce pressure angle or backlash.")
+                rounding ? min(trans_pitch/16,tip/tangent) : 0,
         tooth = [
             [-trans_pitch/2, -dedendum],
-            if (rounding) each arc(n=4, r=clear, corner=[
+            if (root_r>0) each arc(n=4, r=root_r, corner=[
                 [-trans_pitch/2, -dedendum],
                 [-poff-dx, -dedendum],
                 [-poff+ax, +adendum],
             ]) else [-poff-dx, -dedendum],
-            if (rounding) each arc(n=4, r=trans_pitch/16, corner=[
+            if (tip_r>0) each arc(n=4, r=tip_r, corner=[
                 [-poff-dx, -dedendum],
                 [-poff+ax, +adendum],
                 [+poff-ax, +adendum],
             ]) else [-poff+ax, +adendum],
-            if (rounding) each arc(n=4, r=trans_pitch/16, corner=[
+            if (tip_r>0) each arc(n=4, r=tip_r, corner=[
                 [-poff+ax, +adendum],
                 [+poff-ax, +adendum],
                 [+poff+dx, -dedendum],
             ]) else [+poff-ax, +adendum],
-            if (rounding) each arc(n=4, r=clear, corner=[
+            if (root_r>0) each arc(n=4, r=root_r, corner=[
                 [+poff-ax, +adendum],
                 [+poff+dx, -dedendum],
                 [+trans_pitch/2, -dedendum],
@@ -2457,7 +2473,7 @@ module rack2d(
         assert(num_defined([width,backing,bottom])<=1, "\nCan define only one of width, backing and bottom");
     trans_pitch = pitch / cos(helical);
     a = _adendum(circ_pitch=pitch, profile_shift=profile_shift);
-    d = _dedendum(circ_pitch=pitch, clearance=clearance, profile_shift=profile_shift);
+    d = _rack_depth(pitch,clearance,profile_shift,PA,helical,backlash);
     bottom = is_def(bottom) ?
                  assert(is_finite(bottom) && bottom>d, str("\nbottom must be greater than ",d,"; got ",bottom))
                  bottom
@@ -3271,6 +3287,7 @@ function bevel_gear(
         _return_anchors=default(_return_anchors,false))
     let(pressure_angle=_inherit_gear_pa(pressure_angle))
  assert(all_integer([teeth,mate_teeth]) && teeth>=3 && mate_teeth>=3, "\nMust give teeth and mate_teeth, integers greater than or equal to 3")
+    assert(num_defined([backing,bottom,thickness])<=1, "Set only one of backing, bottom or thickness.")
     assert(all_nonnegative([spiral]), "\nspiral must be nonnegative")
     assert(is_undef(cutter_radius) || all_nonnegative([cutter_radius]), "\ncutter_radius must be nonnegative")
     assert(is_finite(shaft_angle) && shaft_angle>0 && shaft_angle<180,"\nshaft_angle must be strictly between 0 and 180")  

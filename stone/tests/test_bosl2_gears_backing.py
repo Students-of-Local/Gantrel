@@ -37,3 +37,17 @@ def test_backing_radii(tmp_path, openscad):
 
     cylinder = radius("backing=10,cone_backing=false")
     assert radius("backing=4") == pytest.approx(cylinder-8, abs=.001)
+
+
+@pytest.mark.parametrize("body,reason", [
+    ("spur_gear2d(mod=1,teeth=20,shaft_diam=30);", "shaft reaches"),
+    ("spur_gear2d(mod=1,teeth=20,shaft_diam=18);", "shaft reaches"),
+    (f"bevel_gear({_GEAR},backing=1,thickness=10);", "only one"),
+    (f"bevel_gear({_GEAR},bottom=2,backing=1);", "only one"),
+])
+def test_conflicting_dimensions(tmp_path, openscad, body, reason):
+    lib = Path(__file__).resolve().parents[1] / "vendor/BOSL2"
+    src, out = tmp_path / "dims.scad", tmp_path / "dims.echo"
+    src.write_text(f"include <{lib}/std.scad>\ninclude <{lib}/gears.scad>\n" + body)
+    subprocess.run([openscad, "--hardwarnings", "-o", out, src], timeout=40)
+    assert "ERROR: Assertion" in out.read_text() and reason in out.read_text()
