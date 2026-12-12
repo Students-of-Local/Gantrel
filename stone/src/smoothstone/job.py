@@ -6,6 +6,8 @@ import datetime as _dt
 import json
 import os
 import shutil
+import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 
 
@@ -15,14 +17,36 @@ def _now() -> str:
 
 def write_json(path: Path, data) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
-    os.replace(tmp, path)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            json.dump(data, stream, indent=2, ensure_ascii=False)
+            stream.write("\n")
+        os.replace(tmp, path)
+    finally:
+        Path(tmp).unlink(missing_ok=True)
+
+
+@contextmanager
+def _lock(path: Path):
+    # Lock a stable sibling: replacing the JSON changes its inode. Closing releases the lock.
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.with_name(f".{path.name}.lock").open("a+b") as lock:
+        if os.name == "nt":
+            import msvcrt
+
+            lock.seek(0)
+            msvcrt.locking(lock.fileno(), msvcrt.LK_LOCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
 
 
 def read_json(path: Path, default=None):
     try:
-        return json.loads(path.read_text())
+        return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError):
         return default
 
@@ -65,9 +89,10 @@ class Job:
         return n if isinstance(n, list) else []
 
     def add_note(self, text: str) -> list[str]:
-        n = [x for x in self.notes() if x != text] + [text]
-        write_json(self.notes_file, n)
-        return n
+        with _lock(self.notes_file):
+            n = [x for x in self.notes() if x != text] + [text]
+            write_json(self.notes_file, n)
+            return n
 
     @property
     def measure_file(self) -> Path:
@@ -99,7 +124,7 @@ class Job:
             shutil.move(str(self.root), str(cand))
             moved = cand
         self.root.mkdir(parents=True, exist_ok=True)
-        self.brief_file.write_text(f"# Request\n\n{request.strip()}\n")
+        self.brief_file.write_text(f"# Request\n\n{request.strip()}\n", encoding="utf-8")
         self.save_status(
             {
                 "stage": "new",
@@ -117,11 +142,10 @@ class Job:
     # brief
     def request(self) -> str:
         try:
-            text = self.brief_file.read_text()
+            text = self.brief_file.read_text(encoding="utf-8")
         except OSError:
             return ""
-        lines = [ln for ln in text.splitlines() if ln.strip() and not ln.startswith("#")]
-        return " ".join(ln.strip() for ln in lines)
+        return text.removeprefix("# Request\n\n").strip()
 
     # plan
     def plan(self) -> dict | None:
@@ -147,10 +171,11 @@ class Job:
         write_json(self.status_file, s)
 
     def update(self, **kw) -> dict:
-        s = self.status()
-        s.update(kw)
-        self.save_status(s)
-        return s
+        with _lock(self.status_file):
+            s = self.status()
+            s.update(kw)
+            self.save_status(s)
+            return s
 
     # log
     def log(self, text: str) -> None:

@@ -135,7 +135,7 @@ def thinnest_wall(mesh, samples: int = WALL_SAMPLES, seed: int = 0) -> float | N
     idx_ray, loc = got
     if len(idx_ray) == 0:
         return None
-    dist = np.linalg.norm(loc - origins[idx_ray], axis=1)
+    dist = np.linalg.norm(loc - pts[idx_ray], axis=1)
     dist = dist[dist > 5e-3]  # drop self hits from float error
     if len(dist) == 0:
         return None
@@ -349,7 +349,8 @@ def _check_rest(mesh, out, sliced, recipe, params, bed, log, max_bodies, max_ove
     wall = thinnest_wall(mesh)
     need_wall = recipe.min_wall if recipe else MIN_WALL
     if wall is None:
-        out.append(Result("min_wall", True, None, "skipped (no ray engine or no hits)"))
+        out.append(Result("min_wall", False, None, "unmeasured (no ray engine or no hits)",
+                          advice="check the ray engine and mesh, then measure again"))
     else:
         out.append(Result("min_wall", wall >= need_wall, round(wall, 2),
                           f"thinnest wall {wall:.2f} mm (need {need_wall} mm)",
@@ -371,8 +372,11 @@ def _check_rest(mesh, out, sliced, recipe, params, bed, log, max_bodies, max_ove
     if recipe is not None and recipe.dims:
         try:
             want = recipe.expected_dims(recipe.merged(params or {}))
-        except (ValueError, TypeError, ZeroDivisionError, KeyError) as e:
-            out.append(Result("dims", True, None, f"skipped ({e})"))
+            if set(want) != set(recipe.dims) or not all(math.isfinite(v) and v > 0 for v in want.values()):
+                raise ValueError("expected positive finite x, y or z dimensions")
+        except (ValueError, TypeError, ArithmeticError, KeyError) as e:
+            out.append(Result("dims", False, None, f"invalid dimensions {recipe.dims}: {e}",
+                              advice="correct the recipe dimension expressions"))
         else:
             tol = recipe.dims_tol
             axes = {"x": 0, "y": 1, "z": 2}
@@ -416,11 +420,13 @@ def layer_checks(mesh, recipe=None, bed=None, rep=None) -> list[Result]:
                       advice="a cross-section does not close, so the slicer guesses the inside; rebuild the part"))
     grid = printable.occupancy(mesh)
     if grid is None:
-        out.append(Result("tipping", True, None, "skipped (no ray engine)"))
+        out.append(Result("tipping", False, None, "unmeasured (no ray engine)",
+                          advice="check the ray engine and measure again"))
         return out
     angle = printable.tip_angle(mesh, grid)
     if angle is None:
-        out.append(Result("tipping", True, None, "skipped (nothing on the bed)"))
+        out.append(Result("tipping", False, None, "unmeasured (nothing on the bed)",
+                          advice="place a flat base on the bed"))
     else:
         out.append(Result("tipping", angle >= printable.TIP_MIN, round(angle, 1),
                           f"leans {angle:.0f} deg before it tips (need {printable.TIP_MIN:.0f})",

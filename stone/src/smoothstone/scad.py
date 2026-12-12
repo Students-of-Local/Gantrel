@@ -161,3 +161,30 @@ def render_preview(binary: str, stl: Path, png: Path) -> ScadRun:
     log = "$ " + " ".join(cmd) + "\n" + (proc.stdout or "") + (proc.stderr or "")
     ok = proc.returncode == 0 and png.is_file() and png.stat().st_size > 0
     return ScadRun(ok, proc.returncode, log, "" if ok else first_error(log) or "no image written")
+
+
+def matches_plan(job, plan: dict) -> bool:
+    """Require the checked build, its published copy and the current inputs to agree."""
+    from .job import read_json
+    from .recipes import load
+
+    try:
+        checked = read_json(job.build_dir / "check.json")
+        if job.status().get("passed") is not True or not isinstance(checked, dict) or checked.get("passed") is not True:
+            return False
+        recipe = load(plan["recipe"])
+        stamp = read_json(job.build_dir / "stamp.json")
+        if recipe is None or not isinstance(stamp, dict):
+            return False
+        # Use the build command's own recipe, file and product fingerprints.
+        from .cli import build_stamp
+
+        if stamp != build_stamp(job, recipe, plan["params"]):
+            return False
+        with (job.build_dir / "part.stl").open("rb") as part, (job.root / f"{recipe.name}.stl").open("rb") as final:
+            while chunk := part.read(1024 * 1024):
+                if chunk != final.read(len(chunk)):
+                    return False
+            return part.tell() > 0 and not final.read(1)
+    except (ImportError, OSError, KeyError, AttributeError, TypeError, ValueError):
+        return False
