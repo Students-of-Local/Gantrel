@@ -35,7 +35,7 @@ def test_local_2d_points(tmp_path, openscad, centers):
         function scene(ball) = metaballs2d([right(1),ball],14,.5,use_centers=centers);
         assert(scene(field)==scene(mb_circle(3)));
         assert(scene(mb_connector2d([-2,0],[2,0],1))==scene(mb_stadium([6,2])));
-        r=scene(mb_rect([6,4]));
+        r=metaballs2d([right(1),mb_rect([6,4])],14,.5,use_centers=centers,smoothing=0);
         assert(approx(pointlist_bounds(flatten(r)),[[-2,-2],[4,2]],eps=1e-5));
     """)
 
@@ -50,3 +50,19 @@ def test_metaballs2d_child_spin(tmp_path, openscad):
     assert len(parts) == 2
     for part, y in zip(parts, [6, 3]):
         assert part.centroid == pytest.approx([0, y, .5], abs=.002)
+
+
+@pytest.mark.parametrize("shape,dim", [("cuboid", 3), ("octahedron", 3), ("rect", 2)])
+@pytest.mark.parametrize("influence", [1, 2])
+def test_metaball_cutoff(tmp_path, openscad, shape, dim, influence):
+    run(tmp_path, openscad, f"""
+        for(size=[10,select([10,8,4],0,{dim-1})]) {{
+            field = function(c) mb_{shape}(size,squareness=1,cutoff=c,
+                                            influence={influence},hide_debug=true)[0];
+            p=select([3,4,0],0,{dim-1});
+            f=field(6);
+            full=field(INF);
+            assert(f(2*p)==0 && f(p*1.2)==0);
+            assert(full(p)>0 && approx(f(p)/full(p),mb_cutoff(5,6)));
+        }}
+    """)

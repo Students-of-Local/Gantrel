@@ -6,6 +6,8 @@ import pytest
 
 
 @pytest.mark.parametrize("library,body,size,volume", [
+    ("isosurface", "isosurface(function(x,y,z) max(0,x), [-INF,0], 4, 1);", [2,4,4], 32),
+    ("isosurface", "isosurface(function(x,y,z) min(0,x), [0,INF], 4, 1);", [2,4,4], 32),
     ("joiners", 'dovetail("male",width=15,height=6,slide=20,slope=6,extra=0);',
      [15,20,6], (15+13)*6*20/2),
     ("hinges", """
@@ -60,3 +62,28 @@ def test_triangle_stats(tmp_path, openscad):
     log = out.read_text()
     faces = int(re.search(r"faces = (\d+)", log)[1])
     assert faces > 0 and int(re.search(r"Triangles = (\d+)", log)[1]) == faces
+
+
+@pytest.mark.parametrize("module,extra", [("snap_pin", ",thickness=1.8"), ("snap_pin_socket", "")])
+def test_custom_pin_matches_standard(tmp_path, openscad, module, extra):
+    import trimesh
+
+    lib = Path(__file__).resolve().parents[1] / "vendor/BOSL2"
+    # Older OpenSCAD releases use CGAL without a backend switch.
+    help_text = subprocess.run([openscad, "--help"], capture_output=True, text=True, timeout=10)
+    backend = ["--backend=CGAL"] if "--backend" in help_text.stdout + help_text.stderr else []
+
+    def render(args):
+        src, out = tmp_path / "pin.scad", tmp_path / "pin.stl"
+        src.write_text(f"include <{lib}/std.scad>\ninclude <{lib}/joiners.scad>\n{module}({args});")
+        result = subprocess.run([openscad, *backend, "--hardwarnings", "-o", out, src],
+                                capture_output=True, text=True, timeout=40)
+        assert result.returncode == 0 and "ERROR:" not in result.stderr, result.stderr
+        mesh = trimesh.load(out)
+        assert mesh.is_volume
+        return mesh
+
+    custom = render("r=3.5,l=10.8,nub_depth=1.8,snap=.5" + extra)
+    standard = render('"standard"')
+    assert custom.bounds.ravel() == pytest.approx(standard.bounds.ravel())
+    assert custom.volume == pytest.approx(standard.volume)

@@ -909,10 +909,10 @@ _MCClipTriangleTable_reverse = [ // reverse-face version of _MCClipTriangleTable
 /// to isovalmin and isovalmax.
 // Returns a decimal version of a 4-digit base-3 index.
 function _clipfacindex(f, isovalmin, isovalmax) =
-    (f[0] >= isovalmax ? 2 : f[0] >= isovalmin ? 1 : 0) +
-    (f[1] >= isovalmax ? 6 : f[1] >= isovalmin ? 3 : 0) +
-    (f[2] >= isovalmax ? 18 : f[2] >= isovalmin ? 9 : 0) +
-    (f[3] >= isovalmax ? 54 : f[3] >= isovalmin ? 27 : 0);
+    (f[0] > isovalmax ? 2 : f[0] >= isovalmin ? 1 : 0) +
+    (f[1] > isovalmax ? 6 : f[1] >= isovalmin ? 3 : 0) +
+    (f[2] > isovalmax ? 18 : f[2] >= isovalmin ? 9 : 0) +
+    (f[3] > isovalmax ? 54 : f[3] >= isovalmin ? 27 : 0);
 
 /// return an array of face indices in _MCFaceVertexIndices if the voxel at coordinate v0
 /// corresponds to the bounding box. voxsize is a 3-vector.
@@ -992,7 +992,8 @@ function _isosurface_cubes(voxsize, bbox, fieldarray, fieldfunc, isovalmin, isov
                         sumcond = len([for(b=bf) if(isovalmin<=cf[b] && cf[b]<=isovalmax) 1 ])
                     ) sumcond == len(bf), // true if full faces are inside
                     cubeindex_isomin = cubefound_isomin ? _cubeindex(cf, isovalmin) : 0,
-                    cubeindex_isomax = cubefound_isomax ? _cubeindex(cf, isovalmax) : 0
+                    // Complement samples at or below the inclusive upper bound.
+                    cubeindex_isomax = cubefound_isomax ? 255 - _cubeindex(-cf, -isovalmax) : 0
                 ) if(cubefound_isomin || cubefound_isomax || cubefound_outer)
                     [ // return data structure:
                         cubecoord,          // voxel lower coordinate
@@ -1220,7 +1221,7 @@ _MTriSegmentTable_reverse = [
 /*
 Low-res "marching squares" case has the same labeling but without the center vertex
 and extra edges. In the two ambiguous cases with two opposite corners above and the
-other two below the isovalue, it is assumed that the high values connect, to make
+other two below the isovalue, it is assumed that the high values stay separate, to make
 contours compatible with isosurface() at pixel boundaries.
 
 (1)           (3)
@@ -1238,10 +1239,10 @@ _MSquareSegmentTable = [ // marching square segment table (lower res)
     [[1,3], []],    // 3 - 0011
     [[3,2], []],    // 4 - 0100
     [[0,2], []],    // 5 - 0101
-    [[1,2], [3,0]], // 6 - 0110 - 2 opposite corners
+    [[1,0], [3,2]], // 6 - 0110 - 2 opposite corners
     [[1,2], []],    // 7 - 0111
     [[2,1], []],    // 8 - 1000
-    [[0,1], [2,3]], // 9 - 1001 - 2 opposite corners
+    [[0,3], [2,1]], // 9 - 1001 - 2 opposite corners
     [[2,0], []],    //10 - 1010
     [[2,3], []],    //11 - 1011
     [[3,1], []],    //12 - 1100
@@ -1257,10 +1258,10 @@ _MSquareSegmentTable_reverse = [
     [[3,1],[]],
     [[2,3],[]],
     [[2,0],[]],
-    [[2,1],[0,3]],
+    [[0,1],[2,3]],
     [[2,1],[]],
     [[1,2],[]],
-    [[1,0],[3,2]],
+    [[3,0],[1,2]],
     [[0,2],[]],
     [[3,2],[]],
     [[1,3],[]],
@@ -1307,20 +1308,16 @@ function _contour_pixels(pixsize, bbox, fieldarray, fieldfunc, pixcenters, isova
     nx = len(field)-2,
     ny = len(field[0])-2,
     v0 = bbox[0]
-) let(
-    isocorrectmin = (isovalmin>=0?1:-1)*max(abs(isovalmin)*1.000001, isovalmin+0.0000001),
-    isocorrectmax = (isovalmax>=0?1:-1)*max(abs(isovalmax)*1.000001, isovalmax+0.0000001)
 ) [
     for(i=[0:nx]) let(x=v0.x+pixsize.x*i)
         for(j=[0:ny]) let(y=v0.y+pixsize.y*j)
             let(i1=i+1, j1=j+1,
                 pf = let(
-                    // clamp corner values to ±1e9, also make sure no corner=isovalmin or isovalmax,
-                    // to avoid creating a contour path that crosses itself
-                    f0=let(c=min(1e9,max(-1e9,field[i][j]))) abs(c-isovalmin)<_EPSILON ? isocorrectmin : abs(c-isovalmax)<_EPSILON ? isocorrectmax : c,
-                    f1=let(c=min(1e9,max(-1e9,field[i][j1]))) abs(c-isovalmin)<_EPSILON ? isocorrectmin : abs(c-isovalmax)<_EPSILON ? isocorrectmax : c,
-                    f2=let(c=min(1e9,max(-1e9,field[i1][j]))) abs(c-isovalmin)<_EPSILON ? isocorrectmin : abs(c-isovalmax)<_EPSILON ? isocorrectmax : c,
-                    f3=let(c=min(1e9,max(-1e9,field[i1][j1]))) abs(c-isovalmin)<_EPSILON ? isocorrectmin : abs(c-isovalmax)<_EPSILON ? isocorrectmax : c
+                    // Classify ties inclusively without moving the interpolation samples.
+                    f0=min(1e9,max(-1e9,field[i][j])),
+                    f1=min(1e9,max(-1e9,field[i][j1])),
+                    f2=min(1e9,max(-1e9,field[i1][j])),
+                    f3=min(1e9,max(-1e9,field[i1][j1]))
                 ) [  // pixel corner field values
                     f0, f1, f2, f3,
                     // get center value of pixel
@@ -1343,7 +1340,8 @@ function _contour_pixels(pixsize, bbox, fieldarray, fieldfunc, pixcenters, isova
                     sumcond = len([for(p=ps) if(isovalmin<=pf[p] && pf[p]<=isovalmax) 1])
                 ) sumcond == len(ps), // true if full edge is between isovalmin and isovalmax
                 pixindex_isomin = pixfound_isomin ? _mctrindex(pf, isovalmin) : 0,
-                pixindex_isomax = pixfound_isomax ? _mctrindex(pf, isovalmax) : 0
+                // Upper segments enclose the complement, so only strictly greater samples count.
+                pixindex_isomax = pixfound_isomax ? (2^len(pf)-1) - _mctrindex(-pf, -isovalmax) : 0
             ) if(pixfound_isomin || pixfound_isomax || pixfound_outer) [
                 pixcoord,           // pixel lower coordinate
                 pixindex_isomin,    // pixel ID for isomin
@@ -1365,7 +1363,7 @@ function _contour_vertices(pxlist, pxsize, isovalmin, isovalmax, segtablemin, se
     ) each [
         // in 2D we don't snap the interpolation to grid corners, to avoid a crossing contour
         for(sp=segtablemin[idxmin]) // min contour
-            if(len(sp)>0) [
+            if(len(sp)>0) deduplicate([
                 for(p=sp)
                     let(
                         edge = _MTEdgeVertexIndices_interp[p],
@@ -1374,9 +1372,9 @@ function _contour_vertices(pxlist, pxsize, isovalmin, isovalmax, segtablemin, se
                         denom = f[vi1] - f[vi0],
                         u = denom==0 ? 0.5 : (isovalmin-f[vi0]) / denom
                       ) vpix[vi0] + u*(vpix[vi1]-vpix[vi0])
-            ],
+            ]),
         for(sp=segtablemax[idxmax]) // max contour
-            if(len(sp)>0) [
+            if(len(sp)>0) deduplicate([
                 for(p=sp)
                     let(
                         edge = _MTEdgeVertexIndices_interp[p],
@@ -1385,7 +1383,7 @@ function _contour_vertices(pxlist, pxsize, isovalmin, isovalmax, segtablemin, se
                         denom = f[vi1] - f[vi0],
                         u = denom==0 ? 0.5 : (isovalmax-f[vi0]) / denom
                       ) vpix[vi0] + u*(vpix[vi1]-vpix[vi0])
-            ],
+            ]),
         if(len(bbsides)>0) for(b = bbsides)
             let(
                 // vertices in clockwise winding order
@@ -1406,14 +1404,13 @@ function _contour_vertices(pxlist, pxsize, isovalmin, isovalmax, segtablemin, se
                 midptmin = vpix[a0] + umin*(vpix[a1]-vpix[a0]),
                 midptmax = vpix[a0] + umax*(vpix[a1]-vpix[a0])
             )
-            if(f0<=isovalmin && isovalmin<=f1 && f1<=isovalmax) [midptmin, p1]
+            if(min(f0,f1)>=isovalmin && max(f0,f1)<=isovalmax) [p0, p1]
+            else if(f0<=isovalmin && isovalmin<=f1 && f1<=isovalmax) [midptmin, p1]
             else if(f0>=isovalmax && isovalmax>=f1 && f1>=isovalmin) [midptmax, p1]
             else if(f1>=isovalmax && isovalmax>=f0 && f0>=isovalmin) [p0, midptmax]
             else if(f1<=isovalmin && isovalmin<=f0 && f0<=isovalmax) [p0, midptmin]
             else if(f0<isovalmin && f1>isovalmax) [midptmin, midptmax]
             else if(f0>isovalmax && f1<isovalmin) [midptmax, midptmin]
-            else if((f0<=f1 && isovalmin<=f0 && isovalmax>=f1) || (f1<=f0 && isovalmin<=f1 && isovalmax>=f0))
-                [p0, p1]
     ]
 ];
 
@@ -1472,15 +1469,17 @@ function _mb_cuboid_influence(point, inv_size, xp, ex, neg) = let(
                       :(abs(point.x)^xp + abs(point.y)^xp + abs(point.z)^xp) ^ (1/xp)
 ) neg / dist^ex;
 function _mb_cuboid_cutoff(point, inv_size, xp, cutoff, neg) = let(
+    radius = norm(point),
     point = inv_size * point,
     dist = xp >= 1100 ? max(v_abs(point))
                       : (abs(point.x)^xp + abs(point.y)^xp + abs(point.z)^xp) ^ (1/xp)
-) neg * mb_cutoff(dist, cutoff) / dist;
+) neg * mb_cutoff(radius, cutoff) / dist;
 function _mb_cuboid_full(point, inv_size, xp, ex, cutoff, neg) = let(
+    radius = norm(point),
     point = inv_size * point,
     dist = xp >= 1100 ? max(v_abs(point))
                       :(abs(point.x)^xp + abs(point.y)^xp + abs(point.z)^xp) ^ (1/xp)
-) neg * mb_cutoff(dist, cutoff) / dist^ex;
+) neg * mb_cutoff(radius, cutoff) / dist^ex;
 
 function mb_cuboid(size, squareness=0.5, cutoff=INF, influence=1, negative=false, hide_debug=false) =
    assert(is_num(cutoff) && cutoff>0, "\ncutoff must be a positive number.")
@@ -1787,12 +1786,12 @@ function _mb_octahedron_cutoff(point, invr, xp, cutoff, neg) =
    let( p = point*invr,
         dist = xp>1100 ? abs(p.x)+abs(p.y)+abs(p.z)
         : (abs(p.x+p.y+p.z)^xp + abs(-p.x-p.y+p.z)^xp + abs(-p.x+p.y-p.z)^xp + abs(p.x-p.y-p.z)^xp) ^ (1/xp)
-    ) neg * mb_cutoff(dist, cutoff) / dist;
+    ) neg * mb_cutoff(norm(point), cutoff) / dist;
 function _mb_octahedron_full(point, invr, xp, cutoff, ex, neg) =
    let( p = point*invr,
         dist = xp>1100 ? abs(p.x)+abs(p.y)+abs(p.z)
         : (abs(p.x+p.y+p.z)^xp + abs(-p.x-p.y+p.z)^xp + abs(-p.x+p.y-p.z)^xp + abs(p.x-p.y-p.z)^xp) ^ (1/xp)
-    ) neg * mb_cutoff(dist, cutoff) / dist^ex;
+    ) neg * mb_cutoff(norm(point), cutoff) / dist^ex;
 
 function mb_octahedron(size, squareness=0.5, cutoff=INF, influence=1, negative=false, hide_debug=false) =
    assert(is_num(cutoff) && cutoff>0, "\ncutoff must be a positive number.")
@@ -2804,10 +2803,11 @@ function mb_circle(r, cutoff=INF, influence=1, negative=false, hide_debug=false,
 /// metaball rounded rectangle / squircle
 
 function _mb_squircle_full(point, inv_size, xp, ex, cutoff, neg) = let(
+    radius = norm(point),
     point = inv_size * point,
     dist = xp >= 1100 ? max(v_abs(point))
                       :(abs(point.x)^xp + abs(point.y)^xp) ^ (1/xp)
-) neg * mb_cutoff(dist, cutoff) / dist^ex;
+) neg * mb_cutoff(radius, cutoff) / dist^ex;
 
 function mb_rect(size, squareness=0.5, cutoff=INF, influence=1, negative=false, hide_debug=false) =
    assert(is_num(cutoff) && cutoff>0, "\ncutoff must be a positive number.")
