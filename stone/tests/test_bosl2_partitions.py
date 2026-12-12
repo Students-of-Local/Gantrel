@@ -65,3 +65,13 @@ def test_impossible_hook_wall(tmp_path, openscad):
                    "ring_hook([16,4],hole_z=10,or=6,wall=7);")
     subprocess.run([openscad, "--hardwarnings", "-o", out, src], timeout=30)
     assert "Hole doesn't fit" in out.read_text()
+
+
+@pytest.mark.parametrize("body,size", [
+    ("linear_extrude(1) sparse_wall2d([50,100]);", [50,100,1]),
+    ("sparse_wall();", [4,100,50]),
+])
+def test_sparse_wall_bounds(tmp_path, openscad, body, size):
+    mesh = solid(tmp_path, openscad, "walls", body)
+    assert mesh.extents == pytest.approx(size, abs=.001)
+    assert mesh.euler_number < 0

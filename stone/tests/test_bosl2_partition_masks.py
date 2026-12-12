@@ -67,3 +67,24 @@ def test_triangle_repetition(tmp_path, openscad, repeat, count):
 ])
 def test_incompatible_options(tmp_path, openscad, args, error):
     pieces(tmp_path, openscad, f'half_mask(pattern="triangle 2x1",{args});', error)
+
+
+@pytest.mark.parametrize("flip,lo,hi", [("false",1,5), ("true",-5,-1)])
+def test_half_of_offset(tmp_path, openscad, flip, lo, hi):
+    part, = pieces(tmp_path, openscad, f"""
+        linear_extrude(1)
+            half_of(BACK,planar=true,s=10.2,offset=-1,flip={flip}) square(10,center=true);
+    """)
+    assert part.bounds.ravel() == pytest.approx([-5,lo,0,5,hi,1])
+    assert part.volume == pytest.approx(40)
+
+
+def test_partition_slop_only_at_seam(tmp_path, openscad):
+    parts = pieces(tmp_path, openscad, """
+        partition(size=[100,100,20],spread=0,cutpath="flat",$slop=.2)
+            cube([100,100,20],center=true);
+    """)
+    front, back = sorted(parts, key=lambda m: m.centroid[1])
+    assert front.bounds.ravel() == pytest.approx([-50,-50,-10,50,-.2,10], abs=1e-5)
+    assert back.bounds.ravel() == pytest.approx([-50,.2,-10,50,50,10], abs=1e-5)
+    assert [m.volume for m in parts] == pytest.approx([100*49.8*20]*2)

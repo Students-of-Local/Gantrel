@@ -20,3 +20,26 @@ def test_width_and_angle(tmp_path, openscad, corner, angle):
     run = rise / tan(radians(corner))
     assert upper == pytest.approx([run, rise], abs=.0001)
     assert lower == pytest.approx([run + 10, 0], abs=.0001)
+
+
+@pytest.mark.parametrize("corner", [60, 90, 120])
+@pytest.mark.parametrize("height", [10, 6])
+def test_quarter_round_height(tmp_path, openscad, corner, height):
+    mesh = solid(tmp_path, openscad, "masks", f"""
+        linear_extrude(1) mask2d_roundover(r=10,h={height},mask_angle={corner},
+                                          quarter_round=true,excess=0,$fn=96);
+    """)
+    assert mesh.extents[1] == pytest.approx(height, abs=.001)
+
+
+@pytest.mark.parametrize("kind", ["sharp", "round", "chamfer"])
+def test_asymmetric_corner_scale(tmp_path, openscad, kind):
+    def model(scale):
+        return solid(tmp_path, openscad, "masks", f"""
+            $fn=32;
+            cuboid({30*scale})
+                edge_profile_asym(BOT,corner_type="{kind}",excess={.01*scale})
+                    xflip() mask2d_chamfer(x={8*scale},excess={.01*scale});
+        """)
+    small, large = model(1), model(10)
+    assert large.volume == pytest.approx(1000*small.volume, rel=1e-5)

@@ -279,7 +279,8 @@ module _half_piece(n, c, seam, s, planar, cut_angle, flip, amount, convexity)
 {
     module mask2d(side) {
         if(amount==0) polygon(_half_mask(seam,s,side));
-        else offset(r=amount) polygon(_half_mask(seam,s,side));
+        // An inward offset also consumes the artificial edges of the mask.
+        else offset(r=amount) polygon(_half_mask(seam,s+2*max(0,-amount),side));
     }
     module mask(side) {
         multmatrix(_half_matrix(n,c,planar,cut_angle)) {
@@ -2086,10 +2087,13 @@ module partition_mask(
     echo("Module partition_mask() is deprecated and will be removed; use half_mask() instead");
     cutsize = is_vector(cutsize)? point2d(cutsize) : [cutsize*2, cutsize];
     path = _partition_cutpath(l, h, cutsize, cutpath, gap, cutpath_centered);
-    midpath = select(path,1,-2);
-    sizepath = concat([path[0]+[-get_slop(),0]], midpath, [last(path)+[get_slop(),0]], [[+(l/2+get_slop()), (w+get_slop())*(inverse?-1:1)], [-(l/2+get_slop()), (w+get_slop())*(inverse?-1:1)]]);
-    bnds = pointlist_bounds(sizepath);
-    fullpath = concat(path, [[last(path).x, w*(inverse?-1:1)], [path[0].x, w*(inverse?-1:1)]]);
+    // Pad the artificial boundary without stretching the end teeth of the seam.
+    pad = max(0,get_slop());
+    left = path[0]+[-pad,0];
+    right = last(path)+[pad,0];
+    far = (w+pad)*(inverse?-1:1);
+    fullpath = deduplicate([left, each path, right, [right.x,far], [left.x,far]]);
+    bnds = pointlist_bounds(fullpath);
     attachable(anchor,spin,orient, size=point3d(bnds[1]-bnds[0],h)) {
         linear_extrude(height=h, center=true, convexity=convexity) {
             intersection() {
