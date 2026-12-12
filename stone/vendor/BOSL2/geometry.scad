@@ -1579,7 +1579,7 @@ function _region_centroid(region,eps=_EPSILON) =
        // and inside (hole) polygons counterclockwise, so areas have reversed sign
        cent_area = [for(R=parts, p=R)
                        let(A=polygon_area(p,signed=true))
-                       [A*_polygon_centroid(p),A]],
+                       [A*_polygon_centroid(p,eps),A]],
        total = sum(cent_area)
    )
    total[0]/total[1];
@@ -2753,7 +2753,7 @@ function is_polygon_convex(poly,eps=_EPSILON) =
             size  = norm(poly[ip[1]]-poly[ip[0]]),
             tol   = pow(size,2)*eps
         )
-        assert(_pointlist_greatest_distance(poly,plane) < size*eps, "\nThe polygon points are not coplanar.")
+        assert(_pointlist_greatest_distance(poly,plane) <= size*eps, "\nThe polygon points are not coplanar.")
         let(
             minc = min(prod),
             maxc = max(prod) ) 
@@ -2808,14 +2808,16 @@ function convex_distance(points1, points2, eps=_EPSILON) =
 // http://www.dtecta.com/papers/jgt98convex.pdf
 function _GJK_distance(points1, points2, eps=_EPSILON, lbd, d, simplex=[]) =
     let( nrd = norm(d) ) // distance upper bound
-    nrd<eps ? d :
+    nrd<=eps ? d :
     let(
         v     = _support_diff(points1,points2,-d),
         lbd   = max(lbd, d*v/nrd), // distance lower bound
         close = (nrd-lbd <= eps*nrd)
     )
-    close ? d :
+    // A repeated support point cannot improve the closest point of this simplex.
+    close || in_list(v,simplex) ? d :
     let( newsplx = _closest_simplex(concat(simplex,[v]),eps) )
+    assert(norm(newsplx[0]) < nrd, "GJK distance failed to converge.")
     _GJK_distance(points1, points2, eps, lbd, newsplx[0], newsplx[1]);
 
 
@@ -2869,11 +2871,12 @@ function convex_collision(points1, points2, eps=_EPSILON) =
 // or
 // http://www.dtecta.com/papers/jgt98convex.pdf
 function _GJK_collide(points1, points2, d, simplex, eps=_EPSILON) =
-    norm(d) < eps ? true :          // does collide
+    norm(d) <= eps ? true :         // does collide
     let( v = _support_diff(points1,points2,-d) ) 
     v*d > eps*eps ? false : // no collision
     let( newsplx = _closest_simplex(concat(simplex,[v]),eps) )
-    norm(v-newsplx[0])<eps ? norm(v)<eps :
+    norm(v-newsplx[0])<=eps ? norm(v)<=eps :
+    assert(norm(newsplx[0]) < norm(d), "GJK collision failed to converge.")
     _GJK_collide(points1, points2, newsplx[0], newsplx[1], eps);
 
 
@@ -2910,10 +2913,11 @@ function _closest_s2(s, eps=_EPSILON) =
         area  = cross(s[2]-s[0], s[1]-s[0]), 
         area2 = area*area                     // tri area squared
     )
-    area2<=eps*max([for(si=s) pow(si*si,2)]) // degenerate tri
+    // Twice the area is base times altitude. Compare squared lengths on both sides.
+    area2<=eps*eps*max([for(i=[0:2]) let(edge=s[i]-s[(i+1)%3]) edge*edge])
     ?   norm(s[2]-s[0]) < norm(s[2]-s[1]) 
-        ? _closest_s1([s[1],s[2]])
-        : _closest_s1([s[0],s[2]])
+        ? _closest_s1([s[1],s[2]],eps)
+        : _closest_s1([s[0],s[2]],eps)
     :   let(
             crx1  = cross(s[0], s[2])*area,
             crx2  = cross(s[1], s[0])*area,
@@ -2921,11 +2925,12 @@ function _closest_s2(s, eps=_EPSILON) =
         )
         // all have the same signal -> origin projects inside the tri 
         max(crx1, crx0, crx2) < 0  || min(crx1, crx0, crx2) > 0
-        ?   // baricentric coords of projection   
-            [ [abs(crx0),abs(crx1),abs(crx2)]*s/area2, s ] 
+        ?   // In 3D use the nearest vertex to limit cancellation in the plane offset.
+            let(anchor=s[min_index([for(p=s) p*p])])
+            [ len(s[0])==2 ? [0,0] : (area*anchor/area2)*area, s ]
        :   let( 
-               cl12 = _closest_s1([s[1],s[2]]),
-               cl02 = _closest_s1([s[0],s[2]])
+               cl12 = _closest_s1([s[1],s[2]],eps),
+               cl02 = _closest_s1([s[0],s[2]],eps)
             )
             norm(cl12[0])<norm(cl02[0]) ? cl12 : cl02;
         
@@ -3007,14 +3012,16 @@ function rot_decode(rotation,long=false) =
     let(
         translation = [for(row=[0:2]) rotation[row][3]],   // translation vector
         largest  = max_index([R[0][0], R[1][1], R[2][2]]),
-        axis_matrix = R + transpose(R) - (matrix_trace(R)-1)*ident(3),   // Each row is on the rotational axis
-            // Construct quaternion q = c * [x sin(theta/2), y sin(theta/2), z sin(theta/2), cos(theta/2)]
-        q_im = axis_matrix[largest],
-        q_re = R[(largest+2)%3][(largest+1)%3] - R[(largest+1)%3][(largest+2)%3],
+        trace = matrix_trace(R),
+        // Near identity the symmetric part loses the angle to cancellation.
+        // Use the scalar quaternion component there and a vector component near 180 degrees.
+        skew = [for (i=[0:2]) R[(i+2)%3][(i+1)%3] - R[(i+1)%3][(i+2)%3]],
+        q_im = trace>0 ? skew : (R + transpose(R) - (trace-1)*ident(3))[largest],
+        q_re = trace>0 ? 1+trace : skew[largest],
         c_sin = norm(q_im),              // c * sin(theta/2) for some c
         c_cos = abs(q_re)                // c * cos(theta/2)
     )
-    approx(c_sin,0) ? [0,[0,0,1],[0,0,0],translation] :
+    c_sin==0 ? [0,[0,0,1],[0,0,0],translation] :
     let(
         angle = 2*atan2(c_sin, c_cos),    // This is supposed to be more accurate than acos or asin
         axis  = (q_re>=0 ? 1:-1)*q_im/c_sin,

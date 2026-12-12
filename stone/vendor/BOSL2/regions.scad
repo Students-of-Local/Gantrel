@@ -1203,10 +1203,11 @@ function _filter_region_parts(region1, region2, keep, eps=_EPSILON) =
                             : rel>0 ? keepinside
                             : !(keepS || keepU) ? false
                             : let(
-                                  sidept = midpt + _boundary_probe_distance(midpt,select(subpath,0,1),probe_data,eps)
-                                                     * line_normal(subpath[0],subpath[1]),
-                                  rel1 = point_in_region(sidept,regions[0],eps=eps)>0,
-                                  rel2 = point_in_region(sidept,regions[1],eps=eps)>0
+                                  dist = _boundary_probe_distance(midpt,select(subpath,0,1),probe_data,eps),
+                                  sidept = midpt + dist * line_normal(subpath[0],subpath[1]),
+                                  side_eps = min(eps,dist/2),
+                                  rel1 = point_in_region(sidept,regions[0],eps=side_eps)>0,
+                                  rel2 = point_in_region(sidept,regions[1],eps=side_eps)>0
                               )
                               rel1==rel2 ? keepS : keepU
                )

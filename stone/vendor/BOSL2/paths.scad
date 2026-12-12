@@ -162,10 +162,17 @@ function path_merge_collinear(path, closed, eps=_EPSILON) =
     [
       if(!closed) path[0],
       for(triple=triplet(path,wrap=closed))
-        if (!is_collinear(triple,eps=eps) || (triple[1]-triple[0])*(triple[2]-triple[1])<0) triple[1],
+        if (_path_keep_vertex(triple,eps)) triple[1],
       if(!closed) last(path)
     ];
 
+
+
+// Keep reversals. For a forward step, measure the offset in path units.
+function _path_keep_vertex(pts, eps) =
+    let(step=pts[1]-pts[0], chord=pts[2]-pts[0])
+    step*(pts[2]-pts[1])<0 || chord*chord==0 ||
+    norm(step - (step*chord)/(chord*chord)*chord) > eps;
 
 
 // Function: path_merge_collinear_indexed()
@@ -203,7 +210,7 @@ function path_merge_collinear_indexed(path, indices, closed, eps=_EPSILON) =
       if(!closed) indices[0],
       for(triple=triplet(indices,wrap=closed))
         let(pts=select(path,triple))
-        if (!is_collinear(pts,eps=eps) || (pts[1]-pts[0])*(pts[2]-pts[1])<0) triple[1],
+        if (_path_keep_vertex(pts,eps)) triple[1],
       if(!closed) last(indices)
     ];
 
@@ -1103,6 +1110,10 @@ function path_cut_points(path, cutdist, closed, direction=false) =
 // Main recursive path cut function
 function path_cut_points_recurse(path, dists, closed=false, pind=0, dtotal=0, dind=0, result=[]) =
     dind == len(dists) ? result :
+    // The terminal index is a sentinel. Wrapping it would add a phantom segment.
+    pind == len(path)+(closed?1:0) ?
+        assert(last(dists)==dtotal, "\nPath is too short for specified cut distance.")
+        concat(result, [for (i=[dind:len(dists)-1]) last(result)]) :
     let(
         lastpt = len(result)==0? [] : last(result)[0],       // location of last cut point
         dpartial = len(result)==0? 0 : norm(lastpt-select(path,pind)),  // remaining length in segment
@@ -1267,11 +1278,14 @@ function _tag_self_crossing_subpaths(path, nonzero, closed=true, eps=_EPSILON) =
         for (subpath = subpaths) let(
             seg = select(subpath,0,1),
             mp = mean(seg),
-            n = line_normal(seg) * _boundary_probe_distance(mp,seg,probe_data,eps),
+            dist = _boundary_probe_distance(mp,seg,probe_data,eps),
+            // Classify off the edge even where the safe offset is below eps.
+            side_eps = min(eps,dist/2),
+            n = line_normal(seg) * dist,
             p1 = mp + n,
             p2 = mp - n,
-            p1in = point_in_polygon(p1, path, nonzero=nonzero,eps=eps) >= 0,
-            p2in = point_in_polygon(p2, path, nonzero=nonzero,eps=eps) >= 0,
+            p1in = point_in_polygon(p1, path, nonzero=nonzero,eps=side_eps) >= 0,
+            p2in = point_in_polygon(p2, path, nonzero=nonzero,eps=side_eps) >= 0,
             tag = (p1in && p2in)? "I" : "O"
         ) [tag, subpath]
     ];
@@ -1476,7 +1490,8 @@ function _assemble_path_fragments(fragments, eps=_EPSILON, _finished=[]) =
         result = l_area < r_area? result_l : result_r,
         newpath = list_unwrap(result[0],eps=eps),
         remainder = result[1],
-        finished = min(l_area,r_area)<eps ? _finished : concat(_finished, [newpath])
+        // Tolerance applies to joining endpoints. A short edge can bound a valid face.
+        finished = len(newpath)<3 || polygon_area(newpath)==0 ? _finished : concat(_finished, [newpath])
     ) _assemble_path_fragments(
         fragments=remainder,
         eps=eps,
