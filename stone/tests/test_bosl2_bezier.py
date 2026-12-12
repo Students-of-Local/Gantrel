@@ -84,3 +84,33 @@ def test_invalid_deflection(tmp_path, openscad, fn, tolerance):
     result, _ = render(tmp_path, openscad,
                        f"echo({fn}([[0,0],[1,0],[2,0],[3,0]],max_deflect={tolerance}));")
     assert result.returncode != 0 and "max_deflect must be" in result.stderr
+
+
+@pytest.mark.parametrize("path", [False, True])
+@pytest.mark.parametrize("cubic,root", [
+    ("[[-20,-1],[340,7],[-5060,15],[52900,23]]", "1/24"),
+    ("[[1,0],[329,0],[-4655,0],[49049,0]]", "1/8"),
+])
+def test_unsampled_minimum(tmp_path, openscad, cubic, root, path):
+    result, _ = render(tmp_path, openscad, f"p={cubic}; zero={root}; path={str(path).lower()};" + """
+        // Evaluate the cubic in Bernstein form independently of the search.
+        function at(t)=(1-t)^3*p[0]+3*(1-t)^2*t*p[1]+3*(1-t)*t^2*p[2]+t^3*p[3];
+        assert(norm(at(zero))<1e-10);
+        a=path ? bezpath_closest_point([p[0],p[0],p[0],each p],[0,0])
+               : [1,bezier_closest_point(p,[0,0])];
+        assert(a[0]==1 && norm(at(a[1]))<=.01,[a,at(a[1])]);
+    """)
+    assert result.returncode == 0, result.stderr
+
+
+def test_restricted_closest_point(tmp_path, openscad):
+    result, _ = render(tmp_path, openscad, """
+        // x=(9*u-4)^2 intersects x=.25 twice. Only u=.5 is in this section.
+        p=[[16,0],[-20,0],[25,0]];
+        for(interval=[[.45,.8],[.8,.45]]) {
+            u=bezier_closest_point(p,[.25,0],1e-6,interval[0],interval[1]);
+            assert(.45<=u && u<=.8 && abs((9*u-4)^2-.25)<=1e-6,u);
+        }
+        assert(bezier_closest_point(p,[0,0],.01,.6,.6)==.6);
+    """)
+    assert result.returncode == 0, result.stderr

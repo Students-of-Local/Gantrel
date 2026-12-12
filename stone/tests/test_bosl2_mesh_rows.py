@@ -37,3 +37,36 @@ from test_bosl2_data import render
 def test_mesh_invariants(tmp_path, openscad, case):
     result, _ = render(tmp_path, openscad, case)
     assert result.returncode == 0 and "ERROR:" not in result.stderr, result.stderr
+
+
+@pytest.mark.parametrize("case", [
+    """
+    ring=[[0,0,0],[1,0,0],[0,1,0]];
+    tip=[[0,0,1]];
+    for(r=[ring,concat(ring,[ring[0]])], swap=[false,true], rev=[false,true]) {
+        v=vnf_tri_array(swap?[tip,r]:[r,tip],col_wrap=true,caps=true,reverse=rev);
+        assert(len(v[1])==4);
+        assert(all([for(f=v[1]) len(f)==3 && len(unique(select(v[0],f)))==3]));
+        assert(approx(abs(vnf_volume(v)),1/6));
+        assert(vnf_boundary(v)==[]);
+    }
+    """,
+    """
+    verts=[[0,0,0],[1,0,0],[0,1,0]];
+    for(f=[[0,1,2],[0,2,1]],i=[0:2]) {
+        issues=_vnf_validate([verts,[[0,1,2],list_rotate(f,i)]],show_warns=false);
+        assert(in_list("DUP_FACE",[for(issue=issues) issue[0]]));
+    }
+    """,
+    """
+    fold=[[[0,0,0],[1,0,0],[0,1,0],[0,0,1]],[[0,1,2],[1,0,3]]];
+    for(style=["default","alt","quincunx"]) {
+        a=vnf_sheet(fold,[0,-.1],style=style);
+        b=vnf_sheet(fold,[-.1,0],style=style);
+        assert(a==b && vnf_volume(a)>0 && vnf_boundary(a)==[]);
+    }
+    """,
+])
+def test_mesh_ends(tmp_path, openscad, case):
+    result, _ = render(tmp_path, openscad, case)
+    assert result.returncode == 0 and "ERROR:" not in result.stderr, result.stderr

@@ -326,33 +326,46 @@ function bezier_curvature(bezier, u) =
 //   color("blue") translate(bezier_points(bez,u)) sphere(r=1);
 function bezier_closest_point(bezier, pt, max_err=0.01, u=0, end_u=1) =
     assert(is_finite(max_err) && max_err>0, "max_err must be a positive finite number")
-    all_equal(bezier) || u==end_u || (u+end_u)/2==u || (u+end_u)/2==end_u ? u :
+    u==end_u ? u :
     let(
-        steps = len(bezier)*3,
-        uvals = [u, for (i=[0:1:steps]) (end_u-u)*(i/steps)+u, end_u],
-        path = bezier_points(bezier,uvals),
-        minima_ranges = [
-            for (i = [1:1:len(uvals)-2]) let(
-                d1 = norm(path[i-1]-pt),
-                d2 = norm(path[i  ]-pt),
-                d3 = norm(path[i+1]-pt)
-            ) if (d2<=d1 && d2<=d3) [uvals[i-1],uvals[i+1]]
-        ]
-        // Speed is bounded by the largest derivative control vector. A chord
-        // can collapse to zero even when the curve folds back on itself.
-    ) abs(end_u-u)*(len(bezier)-1)*max([for(d=deltas(bezier)) norm(d)])<=max_err
-        ? uvals[min_index([for(p=path) norm(p-pt)])]
-    : len(minima_ranges)>1? (
-        let(
-            min_us = [
-                for (minima = minima_ranges)
-                    bezier_closest_point(bezier, pt, max_err=max_err, u=minima.x, end_u=minima.y)
-            ],
-            dists = [for (v=min_us) norm(bezier_points(bezier,v)-pt)],
-            min_i = min_index(dists)
-        ) min_us[min_i]
-    ) : let(minima = minima_ranges[0])
-    bezier_closest_point(bezier, pt, max_err=max_err, u=minima[0], end_u=minima[1]);
+        lo=min(u,end_u), hi=max(u,end_u),
+        prefix=hi==1 ? bezier : _bez_split(bezier,hi)[0],
+        section=lo==0 ? prefix : _bez_split(prefix,lo/hi)[1]
+    )
+    _bez_nearest(u<end_u ? section : reverse(section),pt,max_err,u,end_u)[1];
+
+
+// de Casteljau subdivision gives both child control polygons and their shared point.
+function _bez_split(p,t,left=[],right=[]) =
+    len(p)==1 ? [[each left,p[0]],[p[0],each right]] :
+    _bez_split([for(i=[1:1:len(p)-1]) (1-t)*p[i-1]+t*p[i]],t,
+               [each left,p[0]],[last(p),each right]);
+
+
+// Work relative to the query point. Every point on this interval is a convex
+// combination of its controls. Their minimum projection on any unit direction
+// bounds distance from below. Use the direction to the nearest point on the
+// chord, so the bound tightens as subdivision straightens each piece.
+function _bez_lower_bound(p) =
+    let(a=p[0], v=last(p)-a, q=v*v==0 ? a : a+max(0,min(1,-(a*v)/(v*v)))*v)
+    norm(q)==0 ? 0 : max(0,min([for(x=p) x*q])/norm(q));
+
+
+// best is [distance, parameter] at a point already on the curve.
+function _bez_search(p,lo,hi,tol,best) =
+    let(mid=(lo+hi)/2)
+    mid==lo || mid==hi || best[0]<=tol || _bez_lower_bound(p)>=best[0]-tol ? best :
+    let(halves=_bez_split(p,.5), d=norm(halves[1][0]),
+        candidate=d<best[0] ? [d,mid] : best,
+        first=norm(p[0])<=norm(last(p)) ? 0 : 1,
+        bounds=[lo,mid,hi],
+        next=_bez_search(halves[first],bounds[first],bounds[first+1],tol,candidate))
+    _bez_search(halves[1-first],bounds[1-first],bounds[2-first],tol,next);
+
+
+function _bez_nearest(curve,pt,tol,lo=0,hi=1) =
+    let(p=[for(x=curve) x-pt], a=norm(p[0]), b=norm(last(p)))
+    _bez_search(p,lo,hi,tol,a<=b ? [a,lo] : [b,hi]);
 
 
 // Function: bezier_length()
@@ -559,24 +572,13 @@ function bezpath_curve(bezpath, splinesteps=16, N=3, endpoint=true, order=[]) =
 function bezpath_closest_point(bezpath, pt, N=3, max_err=0.01, seg=0, min_seg=undef, min_u=undef, min_dist=undef) =
     assert(is_vector(pt))
     assert(is_int(N) && N>0)
-    assert(is_num(max_err))
+    assert(is_finite(max_err) && max_err>0, "max_err must be a positive finite number")
     assert(len(bezpath)>N && (len(bezpath)-1)%N == 0, str("\nA degree ",N," bezier path should have a multiple of ",N," points in it, plus 1."))
-    let(curve = select(bezpath,seg*N,(seg+1)*N))
-    (seg*N+1 >= len(bezpath))? (
-        let(curve = select(bezpath, min_seg*N, (min_seg+1)*N))
-        [min_seg, bezier_closest_point(curve, pt, max_err=max_err)]
-    ) : (
-        let(
-            curve = select(bezpath,seg*N,(seg+1)*N),
-            u = bezier_closest_point(curve, pt, max_err=max_err),
-            dist = norm(bezier_points(curve, u)-pt),
-            mseg = (min_dist==undef || dist<min_dist)? seg : min_seg,
-            mdist = (min_dist==undef || dist<min_dist)? dist : min_dist,
-            mu = (min_dist==undef || dist<min_dist)? u : min_u
-        )
-        bezpath_closest_point(bezpath, pt, N, max_err, seg+1, mseg, mu, mdist)
-    );
-
+    seg*N+1 >= len(bezpath) ? [min_seg,min_u] :
+    let(hit=_bez_nearest(select(bezpath,seg*N,(seg+1)*N),pt,max_err),
+        closer=is_undef(min_dist) || hit[0]<min_dist)
+    bezpath_closest_point(bezpath,pt,N,max_err,seg+1,
+                          closer ? seg : min_seg, closer ? hit[1] : min_u, closer ? hit[0] : min_dist);
 
 
 // Function: bezpath_length()
