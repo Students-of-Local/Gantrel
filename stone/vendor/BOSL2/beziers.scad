@@ -294,11 +294,10 @@ function bezier_curvature(bezier, u) =
         d1 = bezier_derivative(bezier, u, 1),
         d2 = bezier_derivative(bezier, u, 2)
     ) [
-        for(i=idx(d1))
-        sqrt(
-            sqr(norm(d1[i])*norm(d2[i])) -
-            sqr(d1[i]*d2[i])
-        ) / pow(norm(d1[i]),3)
+        // The norm of the coordinate-pair determinants is the parallelogram
+        // area, without subtracting two nearly equal squared lengths.
+        for(i=idx(d1)) let(v=d1[i], a=d2[i])
+        norm([for(j=idx(v), k=[j+1:1:len(v)-1]) v[j]*a[k]-v[k]*a[j]]) / pow(norm(v),3)
     ];
 
 
@@ -1690,7 +1689,15 @@ function bezier_sheet(patch, delta, splinesteps=16, style="default", thickness=u
         offset0 = pts - del[0]*normals,
         offset1 = pts - del[1]*normals,
         allpoints = [for(i=idx(offset0)) concat(offset0[i], reverse(offset1[i]))],
-        vnf = vnf_vertex_array(allpoints, col_wrap=true, caps=true, style=style)        
+        band = vnf_vertex_array(allpoints, col_wrap=true, style=style),
+        // A curved end is not a planar cap. Triangulate between matching
+        // samples and map both strips back to the original band vertices.
+        n = len(offset0[0]),
+        indices = concat(count(n),count(n,n,reverse=true)),
+        walls = [for(i=[0,len(allpoints)-1])
+                    let(strip=vnf_vertex_array([offset0[i],offset1[i]],reverse=i==0))
+                    for(face=strip[1]) [for(j=face) i*2*n+indices[j]]],
+        vnf = [band[0], concat(band[1],walls)]
   )
   del[0]<del[1] ? vnf_reverse_faces(vnf) : vnf;
 

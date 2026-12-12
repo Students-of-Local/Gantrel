@@ -1960,19 +1960,32 @@ function vnf_halfspace(plane, vnf, closed=true, boundary=false) =
     assert(_valid_plane(plane), "\nInvalid plane.")
     assert(is_vnf(vnf), "\nInvalid VNF.")
     let(
-         inside = [for(x=vnf[0]) plane*[each x,-1] >= -_EPSILON ? 1 : 0],
+         plane = _normalize_plane(plane),
+         dist = [for(x=vnf[0]) let(d=plane*[each x,-1]) abs(d)<=_EPSILON ? 0 : d],
+         inside = [for(d=dist) d>=0 ? 1 : 0]
+    )
+    all(inside) ? (boundary ? [vnf,[]] : vnf)
+  : max(dist)<=0 ? (boundary ? [[[],[]],[]] : [[],[]])
+  : let(
+         // A separate component may merely touch the plane from outside.
+         // Retain contact edges only where a kept face meets them. Compare
+         // coordinates because adjacent faces can use different indices.
+         touching = [for(f=vnf[1]) if(max(select(dist,f))>0)
+                        for(k=f) if(dist[k]==0) vnf[0][k]],
+         faces = !in_list(0,dist) ? vnf[1] :
+                 [for(f=vnf[1]) if(max(select(dist,f))>0 ||
+                       any([for(k=f) if(dist[k]==0) in_list(vnf[0][k],touching)])) f],
          vertexmap = [0,each cumsum(inside)],
-         faces_edges_vertices = _vnfcut(plane, vnf[0],vertexmap,inside, vnf[1], last(vertexmap)),
+         faces_edges_vertices = _vnfcut(dist, vnf[0],vertexmap,inside, faces, last(vertexmap)),
          newvert = concat(bselect(vnf[0],inside), faces_edges_vertices[2])
     )
     closed==false && !boundary ? [newvert, faces_edges_vertices[0]]
   : let(
         allpaths = _assemble_paths(newvert, faces_edges_vertices[1]),
-        newpaths = [for(p=allpaths) if (len(p)>=3) p
-                                    else assert(approx(p[0],p[1]),"\nOrphan edge found when assembling cut edges.")
-           ]
+        // An open sheet may have a two-point cut path, but it cannot form a cap.
+        newpaths = [for(p=allpaths) if (len(p)>=3) p]
     )
-    boundary ? [[newvert, faces_edges_vertices[0]], newpaths]
+    boundary ? [[newvert, faces_edges_vertices[0]], allpaths]
   : len(newpaths)<=1 ? [newvert, concat(faces_edges_vertices[0], newpaths)]
   : let(
            M = project_plane(plane),
@@ -2000,34 +2013,41 @@ function _assemble_paths(vertices, edges, paths=[],i=0) =
      _assemble_paths(vertices, edges, concat(keep_path, [update_path]), i+1);
 
 
-function _vnfcut(plane, vertices, vertexmap, inside, faces, vertcount, newfaces=[], newedges=[], newvertices=[], i=0) =
+function _vnfcut(dist, vertices, vertexmap, inside, faces, vertcount, newfaces=[], newedges=[], newvertices=[], i=0) =
    i==len(faces) ? [newfaces, newedges, newvertices] :
    let(
         pts_inside = select(inside,faces[i])
    )
-   all(pts_inside) ? _vnfcut(plane, vertices, vertexmap, inside, faces, vertcount,
+   all(pts_inside) ? _vnfcut(dist, vertices, vertexmap, inside, faces, vertcount,
                              concat(newfaces, [select(vertexmap,faces[i])]), newedges, newvertices, i+1):
-   !any(pts_inside) ? _vnfcut(plane, vertices, vertexmap,inside, faces, vertcount, newfaces, newedges, newvertices, i+1):
+   !any(pts_inside) ? _vnfcut(dist, vertices, vertexmap,inside, faces, vertcount, newfaces, newedges, newvertices, i+1):
    let(
         first = search([[1,0]],pair(pts_inside,wrap=true),0)[0],
         second = search([[0,1]],pair(pts_inside,wrap=true),0)[0]
    )
    assert(len(first)==1 && len(second)==1, "\nFound concave face in VNF. Run vnf_triangulate first to ensure convex faces.")
    let(
-        newface = [each select(vertexmap,select(faces[i],second[0]+1,first[0])),vertcount, vertcount+1],
-        newvert = [plane_line_intersection(plane, select(vertices,select(faces[i],first[0],first[0]+1)),eps=0),
-                   plane_line_intersection(plane, select(vertices,select(faces[i],second[0],second[0]+1)),eps=0)]
+        kept = select(faces[i],second[0]+1,first[0]),
+        a = last(kept),
+        b = kept[0],
+        // An endpoint on the plane is already in kept. Reuse its index so
+        // cutting along an existing edge cannot introduce zero-length sides.
+        crossings = [for(k=[first[0],second[0]])
+                         let(l=faces[i][k], r=select(faces[i],k+1))
+                         if(dist[l]!=0 && dist[r]!=0)
+                             lerp(vertices[l],vertices[r],dist[l]/(dist[l]-dist[r]))],
+        next = vertcount + len(crossings),
+        exit_idx = dist[a]==0 ? vertexmap[a] : vertcount,
+        enter_idx = dist[b]==0 ? vertexmap[b] : next-1,
+        newface = [each select(vertexmap,kept), for(k=[vertcount:1:next-1]) k],
+        // An excluded face touching along a whole edge contributes just
+        // that edge to the cap. A single contact point contributes nothing.
+        keep_face = len(newface)>=3 && max(select(dist,kept))>0
    )
-   true //!approx(newvert[0],newvert[1])
-       ? _vnfcut(plane, vertices, vertexmap, inside, faces, vertcount+2,
-                 concat(newfaces, [newface]), concat(newedges,[[vertcount+1,vertcount]]),concat(newvertices,newvert),i+1)
-   :len(newface)>3
-       ? _vnfcut(plane, vertices, vertexmap, inside, faces, vertcount+1,
-                 concat(newfaces, [list_head(newface)]), newedges,concat(newvertices,[newvert[0]]),i+1)
-   :
-   _vnfcut(plane, vertices, vertexmap, inside, faces, vertcount,newfaces, newedges, newvert, i+1);
-
-
+   _vnfcut(dist, vertices, vertexmap, inside, faces, next,
+           keep_face ? concat(newfaces,[newface]) : newfaces,
+           enter_idx==exit_idx ? newedges : concat(newedges,[[enter_idx,exit_idx]]),
+           concat(newvertices,crossings), i+1);
 
 
 function _triangulate_planar_convex_polygons(polys) =
