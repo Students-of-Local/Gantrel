@@ -5,8 +5,20 @@ import subprocess
 import pytest
 
 
-@pytest.mark.parametrize("height", ["", "h=5,", "length=5,", "height=5,", "l=5,"])
-def test_chamfered_through_hole(tmp_path, openscad, height):
+@pytest.mark.parametrize("params,zmin,zmax,volume", [
+    *[(h + "ends=os_chamfer(height=2),ends_hole=os_chamfer(height=.5)",
+       0, 5 if h else 4, 3855 if h else 2991)
+      for h in ["", "h=5,", "length=5,", "height=5,", "l=5,"]],
+    # Matching chamfers consume all four units of nominal height.
+    ("ends=os_chamfer(height=2)", 0, 4, 2880),
+    ("h=5,extra=.25", -.25, 5.25, 5.5*(30**2 - 6**2)),
+    # Each extra unit adds a 26x26 plate minus the 7x7 bore opening.
+    ("h=5,ends=os_chamfer(height=2,extra=1),ends_hole=os_chamfer(height=.5)",
+     -1, 6, 3855 + 2*627),
+    ("h=5,bot=os_chamfer(height=2,extra=1.25),top=os_chamfer(height=2,extra=.5),"
+     "ends_hole=os_chamfer(height=.5,extra=0)", -1.25, 5.5, 3855 + 1.75*627),
+])
+def test_chamfered_through_hole(tmp_path, openscad, params, zmin, zmax, volume):
     import trimesh
 
     lib = Path(__file__).resolve().parents[1] / "vendor/BOSL2/std.scad"
@@ -14,17 +26,15 @@ def test_chamfered_through_hole(tmp_path, openscad, height):
     out = tmp_path / "plate.stl"
     src.write_text(f"include <{lib}>\n" + """
         offset_sweep([square(30,center=true),square(6,center=true)],
-    """ + height + """
-            ends=os_chamfer(height=2),ends_hole=os_chamfer(height=0.5),offset="delta");
+    """ + params + """,offset="delta");
     """)
     result = subprocess.run([openscad, "--hardwarnings", "-o", out, src],
                             capture_output=True, text=True, timeout=30)
     assert result.returncode == 0 and "ERROR:" not in result.stderr, result.stderr
     mesh = trimesh.load(out)
     assert mesh.is_volume and mesh.body_count == 1 and mesh.euler_number == 0
-    # Two square frustums minus a 6x6 bore with two half-unit chamfers.
-    assert mesh.extents[2] == pytest.approx(5 if height else 4)
-    assert mesh.volume == pytest.approx(3855 if height else 2991, abs=.02)
+    assert mesh.bounds[:, 2] == pytest.approx([zmin, zmax])
+    assert mesh.volume == pytest.approx(volume, abs=.02)
 
 
 def test_join_on_plane(tmp_path, openscad):

@@ -600,6 +600,11 @@ function _rounding_offsets(edgespec,z_dir=1) =
         )
         quant(extra > 0 ? concat(offsets, [(offsets==[] ? [0,0] : last(offsets))+[0,z_dir*extra]]) : offsets, 1/1024);
 
+// Read the nominal endpoint directly. Quantization of the extra step must
+// not change the height of the profile, including a straight end.
+function _os_profile_height(offsets,spec) =
+    let(i=len(offsets)-(struct_val(spec,"extra")>0 ? 2 : 1))
+    i<0 ? 0 : abs(offsets[i].y);
 
 
 // Function: smooth_path()
@@ -1671,6 +1676,17 @@ module offset_stroke(path, width=1, rounded=true, start, end, check_valid=true, 
 //                                         ends=os_circle(r=1.7));
 
 
+// Each cutter must clear the corresponding outside face even when either
+// profile overrides the default extension.
+function _os_cutter_spec(outer,hole,extra) =
+    let(
+        outside=struct_set([],default(outer,[])),
+        spec=struct_set([],first_defined([hole,outer,[]])),
+        clearance=max(0,struct_val(outside,"extra",extra))+.2,
+        extension=max(clearance,struct_val(spec,"extra",extra))
+    )
+    flatten(struct_set(spec==[] ? [["for","offset_sweep"]] : spec,"extra",extension));
+
 module _offset_sweep_region(region, height, 
                     bottom, top, 
                     h, l, length, ends, bot, top_hole, bot_hole, bottom_hole, ends_hole, 
@@ -1700,8 +1716,8 @@ module _offset_sweep_region(region, height,
           named_anchor("base", [0,0,-final_height/2], UP),
           named_anchor("top", [0,0,final_height/2], UP)          
         ];
-    bottom_hole=first_defined([bottom_hole, bot_hole, ends_hole, bottom, bot, ends]);
-    top_hole = first_defined([top_hole,ends_hole,top,ends]);
+    bottom_hole=_os_cutter_spec(first_defined([bottom,bot,ends]),first_defined([bottom_hole,bot_hole,ends_hole]),extra);
+    top_hole=_os_cutter_spec(first_defined([top,ends]),first_defined([top_hole,ends_hole]),extra);
     geom = in_list(atype,["hull","intersect"]) ? attach_geom(region=region,h=final_height,cp=cp,anchors=anchors,extent=atype=="hull")
                                                : attach_geom(vnf=vnf_join(vnf_list), cp=cp,anchors=anchors, extent = atype=="surf_hull");
     attachable(anchor,spin,orient,geom=geom){
@@ -1711,7 +1727,7 @@ module _offset_sweep_region(region, height,
                    for(path=holes[i])
                        offset_sweep(path=path, height=final_height, top=top_hole, bottom=bottom_hole,
                                     offset=offset, r=r, steps=steps,
-                                    quality=quality, check_valid=check_valid, extra=extra+0.2, cut=cut, chamfer_width=chamfer_width,
+                                    quality=quality, check_valid=check_valid, cut=cut, chamfer_width=chamfer_width,
                                     chamfer_height=chamfer_height, joint=joint, k=k, angle=angle, anchor="zcenter", _flipdir=true,convexity=convexity);
                 } 
             children();
@@ -1762,14 +1778,16 @@ function _make_offset_polyhedron(path,offsets, offset_type, flip_faces, quality,
         );  
 
 
-/// End-specific chamfer dimensions replace a conflicting inherited dimension mode.
+/// End-specific dimensions replace conflicting inherited dimensions.
 function _os_merge_spec(defaults, spec) =
     let(
         local=struct_set([],spec),
         type=struct_val(local,"type",struct_val(defaults,"type")),
         cut=struct_val(local,"cut"),
         dims=num_defined([struct_val(local,"chamfer_height"),struct_val(local,"chamfer_width")]),
-        clean=type!="chamfer" ? defaults
+        clean=in_list(type,["circle","teardrop"]) && is_def(struct_val(local,"r"))
+              ? struct_set(defaults,["cut",undef])
+            : type!="chamfer" ? defaults
             : is_def(cut) ? struct_set(defaults,["chamfer_height",undef,"chamfer_width",undef])
             : dims>0 ? struct_set(defaults,["cut",undef])
             : defaults
@@ -1838,9 +1856,8 @@ function offset_sweep(
                 ? echo("WARNING: You have selected offset=\"chamfer\", which leads to exponential growth in the vertex count and requested more than 5 layers.  This can be slow or run out of recursion depth.")
                 : 0,
 
-        // "Extra" height enlarges the result beyond the requested height, so subtract it
-        bottom_height = len(offsets_bot)==0 ? 0 : abs(last(offsets_bot)[1]) - struct_val(bottom,"extra"),
-        top_height = len(offsets_top)==0 ? 0 : abs(last(offsets_top)[1]) - struct_val(top,"extra"),
+        bottom_height = _os_profile_height(offsets_bot,bottom),
+        top_height = _os_profile_height(offsets_top,top),
 
         height = one_defined([l,h,height,length], "l,h,height,length", dflt=u_add(bottom_height,top_height)),
         dummy1 = assert(is_finite(height) && height>0, "Height must be positive"),
@@ -2167,9 +2184,8 @@ module convex_offset_extrude(
         offsets_bot = _rounding_offsets(bottom, -1);
         offsets_top = _rounding_offsets(top, 1);
 
-        // "Extra" height enlarges the result beyond the requested height, so subtract it
-        bottom_height = len(offsets_bot)==0 ? 0 : abs(last(offsets_bot)[1]) - struct_val(bottom,"extra");
-        top_height = len(offsets_top)==0 ? 0 : abs(last(offsets_top)[1]) - struct_val(top,"extra");
+        bottom_height = _os_profile_height(offsets_bot,bottom);
+        top_height = _os_profile_height(offsets_top,top);
 
         height = one_defined([l,h,height,length], "l,h,height,length", dflt=u_add(bottom_height,top_height));
         middle = height-bottom_height-top_height;
