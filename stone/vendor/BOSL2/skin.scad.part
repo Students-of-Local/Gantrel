@@ -961,27 +961,17 @@ function linear_sweep(
                                                style=style, samples=tex_samples, anchor="origin")
             : let(
                   caps = is_bool(caps) ? [caps,caps] : caps, 
-                  trgns = [
-                      for (rgn = regions) [
-                          for (path = rgn) let(
-                              p = list_unwrap(path),
-                              path = is_undef(maxseg)? p : [
-                                  for (seg = pair(p,true)) each
-                                  let( steps = ceil(norm(seg.y - seg.x) / maxseg) )
-                                  lerpn(seg.x, seg.y, steps, false)
-                              ]
-                          ) apply(topmat, path)
+                  // Caps must share every subdivided edge with the walls.
+                  sampled = [for(rgn=regions) [
+                      for(raw=rgn) let(p=list_unwrap(raw))
+                      is_undef(maxseg) ? p : [
+                          for(seg=pair(p,true)) each
+                          lerpn(seg.x,seg.y,ceil(norm(seg.y-seg.x)/maxseg),false)
                       ]
-                  ],        
+                  ]],
+                  trgns = [for(rgn=sampled) [for(path=rgn) apply(topmat,path)]],
                   vnf = vnf_join([
-                      for (rgn = regions)
-                      for (pathnum = idx(rgn)) let(
-                          p = list_unwrap(rgn[pathnum]),
-                          path = is_undef(maxseg)? p : [
-                              for (seg=pair(p,true)) each
-                              let(steps=ceil(norm(seg.y-seg.x)/maxseg))
-                              lerpn(seg.x, seg.y, steps, false)
-                          ],
+                      for (rgn = sampled, path = rgn) let(
                           verts = [
                               for (i=[0:1:slices]) let(
                                   u = i / slices,
@@ -992,7 +982,7 @@ function linear_sweep(
                               ) apply(m, path3d(path))
                           ]
                       ) vnf_vertex_array(verts, caps=false, col_wrap=true, style=style),
-                      if (caps[0]) for (rgn = regions) vnf_from_region(rgn, down(h/2), reverse=true),
+                      if (caps[0]) for (rgn = sampled) vnf_from_region(rgn, down(h/2), reverse=true),
                       if (caps[1]) for (rgn = trgns) vnf_from_region(rgn, up(h/2), reverse=false)
                   ])
               )
@@ -2563,7 +2553,7 @@ function path_sweep2d(shape, path, closed=false, caps, quality=1, style="min_edg
    let(
         profile = ccw_polygon(shape),
         flip = closed && is_polygon_clockwise(path) ? -1 : 1,
-        path = flip ? reverse(path) : path,
+        path = reverse(path),  // Offset winding reverses the end order.
         proflist= transpose(
                      [for(pt = profile)
                         let(
@@ -2576,7 +2566,7 @@ function path_sweep2d(shape, path, closed=false, caps, quality=1, style="min_edg
         vnf = vnf_vertex_array([
                          each proflist,
                          if (closed) proflist[0]
-                        ],cap1=fullcaps[0],cap2=fullcaps[1],col_wrap=true,style=style)
+                        ],cap1=fullcaps[1],cap2=fullcaps[0],col_wrap=true,style=style)
    )
    reorient(anchor,spin,orient,vnf=vnf,p=vnf,extent=atype=="hull",cp=cp);
 

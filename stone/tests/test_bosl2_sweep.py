@@ -1,0 +1,53 @@
+"""Check sweep end selection and the cap edges used by solid operations."""
+from pathlib import Path
+import subprocess
+
+import pytest
+
+from test_bosl2_data import render
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("first", [False, True])
+def test_path_cap(tmp_path, openscad, reverse, first):
+    params = f"rev={str(reverse).lower()}; first={str(first).lower()};"
+    result, _ = render(tmp_path, openscad, params + """
+        shape=[[1,0],[3,0],[3,2],[1,2]];
+        p=rev ? [[10,0],[0,0]] : [[0,0],[10,0]];
+        v=path_sweep2d(shape,p,caps=[first,!first]);
+        caps=[for(f=v[1]) if(len(f)==4) select(v[0],f)];
+        assert(len(caps)==1 && all([for(pt=caps[0]) pt.x==p[first?0:1].x]));
+        assert(approx(vnf_volume(path_sweep2d(shape,p)),40));
+    """)
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("hole", [False, True])
+def test_subdivided_base(tmp_path, openscad, hole):
+    result, _ = render(tmp_path, openscad, f"hole={str(hole).lower()};" + """
+        outer=square([6,4],center=true);
+        region=hole ? [outer,square([2,2],center=true)] : [outer];
+        v=linear_sweep(region,height=3,maxseg=2);
+        assert(approx(vnf_volume(v),hole?60:72));
+        assert(vnf_boundary(v)==[]);
+    """)
+    assert result.returncode == 0, result.stderr
+
+
+def test_subdivided_cut(tmp_path, openscad):
+    lib = Path(__file__).resolve().parents[1] / "vendor/BOSL2/std.scad"
+    src = tmp_path / "cut.scad"
+    out = tmp_path / "cut.stl"
+    src.write_text(f"include <{lib}>\n" + """
+        difference() {
+            vnf_polyhedron(linear_sweep(square([6,4]),height=3,maxseg=2));
+            translate([2,1,-1]) cube([1,1,5]);
+        }
+    """)
+    result = subprocess.run([openscad, "--hardwarnings", "-o", out, src],
+                            capture_output=True, text=True, timeout=30)
+    assert result.returncode == 0 and "ERROR:" not in result.stderr, result.stderr
+    import trimesh
+    mesh = trimesh.load(out)
+    assert mesh.is_volume and mesh.volume == pytest.approx(69)
+    assert mesh.euler_number == 0
