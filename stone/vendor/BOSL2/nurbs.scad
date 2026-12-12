@@ -90,10 +90,11 @@ function _nurbs_param_info(control, degree, mult, type="clamped", knots) =
                 let(gmult=_calc_mult(xknots))
                 assert(gmult[0]+last(gmult)<=degree+1, "For closed spline, first and last knot multiplicity together cannot total more than the degree+1")
                 _extend_knot_vector(xknots,0,len(control2)+degree+1),
-        bound = type=="clamped" ? undef
-              : [knot2[degree], knot2[len(control2)]]
+        bound = [knot2[degree], knot2[len(control2)]]
     )
-    [control2, mult2, knot2, bound];
+    assert(bound[0]<bound[1], "Empty knot domain")
+    // Evaluate in public parameter units so rescaling knots cannot collapse short domains.
+    [control2, mult2, [for (t=knot2) (t-bound[0])/(bound[1]-bound[0])], [0,1]];
 
 
 
@@ -106,7 +107,7 @@ function _nurbs_breaks(degree, pinfo) =
         bound   = pinfo[3],
         tvals   = [
             for (i=[degree:1:len(control)-1])
-                if (!approx(knot[i],knot[i+1])) knot[i],
+                if (knot[i]<knot[i+1]) knot[i],
             knot[len(control)]
         ]
     )
@@ -230,8 +231,8 @@ function nurbs_curve_breaks(control, degree, mult, type="clamped", knots) =
 //   guarantees is treated as differentiable.  At the domain endpoints of clamped and open curves
 //   only one side of the curve exists, and the one-sided derivative is returned as the derivative
 //   there (never NAN).  Closed curves are periodic, so both sides exist everywhere, including at
-//   the seam.  A clamped or open curve whose first and last control points coincide is also treated
-//   as periodic at its domain boundary — this is the case for a clamped curve built by gluing
+//   the seam.  A clamped or open curve whose first and last controls and evaluated endpoints coincide is treated
+//   as periodic at its domain boundary. This is the case for a clamped curve built by gluing
 //   segments end to end (as in the circle example below), and for the curve
 //   {{nurbs_interp()}}(`closed=true`, `corners=`) returns, whose corners force a "clamped" type
 //   NURBS that nonetheless starts and ends at the same corner point.  The `two_sided` parameter
@@ -407,8 +408,19 @@ function nurbs_curve(control,degree,splinesteps,u,  mult,weights,type="clamped",
                                                      mult=mult, knots=knots, type=type,
                                                      deriv=[for(k=[0:1:max_d]) k], two_sided=true, close_loop=close_loop),
                                n_u     = len(hderivs[0]),
+                               // An open or clamped loop can meet in Euclidean space with different endpoint
+                               // weights. Convert each side with its own homogeneous point.
+                               seam = type=="closed" || weights[0]==last(weights) ||
+                                      !approx(control[0],last(control)) ? undef :
+                                   let(ends=nurbs_curve(hctrl,degree,type=type,u=[1,0],mult=mult,knots=knots,
+                                              deriv=[for(k=[0:1:max_d]) k],two_sided=true))
+                                   let(sides=[for(j=[0,1]) _rational_derivs_at_u(
+                                       [ends[0][j],for(k=[1:1:max_d]) ends[k][j][0]],dim,max_d)])
+                                   // Open splines need not interpolate their end controls.
+                                   approx(sides[0][0],sides[1][0]) ? sides : undef,
                                geo_lr  = [for(i=[0:1:n_u-1])
-                                   let(
+                                   is_def(seam) && (is_undef(u) ? i==0 || i==n_u-1 : u[i]==0 || u[i]==1)
+                                   ? seam : let(
                                         anypair = [for(k=[1:1:max_d]) if (len(hderivs[k][i])==2) 1] != [],
                                         geo_l = _rational_derivs_at_u(
                                                     [hderivs[0][i], for(k=[1:1:max_d]) hderivs[k][i][0]],
@@ -422,15 +434,15 @@ function nurbs_curve(control,degree,splinesteps,u,  mult,weights,type="clamped",
                                ]
                           )
                           is_list(deriv) ?
-                              [for(d=deriv) [for(i=[0:1:n_u-1]) _sided_out(geo_lr[i][0][d], geo_lr[i][1][d], d, two_sided)]]
+                              [for(d=deriv) [for(i=[0:1:n_u-1])
+                                  d==0 ? select(hderivs[0][i],0,-2)/last(hderivs[0][i])
+                                       : _sided_out(geo_lr[i][0][d], geo_lr[i][1][d], d, two_sided)]]
                           :
                               [for(i=[0:1:n_u-1]) _sided_out(geo_lr[i][0][deriv], geo_lr[i][1][deriv], deriv, two_sided)]
   :
     let(
-         uniform = is_undef(knots),
          pinfo   = _nurbs_param_info(control, degree, mult, type, knots),
          control = pinfo[0],
-         mult    = pinfo[1],
          knot    = pinfo[2],
          bound   = pinfo[3],
          dummy_deriv = is_list(deriv) ?
@@ -441,56 +453,20 @@ function nurbs_curve(control,degree,splinesteps,u,  mult,weights,type="clamped",
              assert(deriv>=0, "Derivative order must be non-negative")
              assert(deriv<=degree, str("Derivative order ",deriv," exceeds curve degree ",degree))
              0 : 0,
-         adjusted_u_orig = !is_undef(splinesteps) ?
+         adjusted_u = !is_undef(splinesteps) ?
                               [for(i=[degree:1:len(control)-1])
                                 each
-                                  if (!approx(knot[i],knot[i+1]))
+                                  if (knot[i]<knot[i+1])
                                     lerpn(knot[i],knot[i+1],splinesteps, endpoint=false),
                                if (type!="closed" || close_loop) knot[len(control)]
                               ]
-                         : is_undef(bound) ? u
-                         : add_scalar((bound[1]-bound[0])*u,bound[0]),
-         reorder = is_undef(splinesteps) && !is_increasing(adjusted_u_orig) ?
-                      let(ind = sortidx(adjusted_u_orig))
-                      [ind,sortidx(ind)]
-                 : false,
-         // The u list needs to be sorted for the algorithm to identify the knot spans, so sort it if necessary
-         adjusted_u = reorder ? select(adjusted_u_orig,reorder[0]) : adjusted_u_orig,
+                         : [for(t=u) t==1 ? bound[1] : bound[0]+(bound[1]-bound[0])*t],
+         knotidx_list = [for(t=adjusted_u)
+             _active_nurbs_span(knot,t,degree,len(control),t==bound[1])],
          nurbs_pts =
                    deriv != 0 ?
-                       let(
-                           msum_d = uniform ? cumsum(mult) : undef,
-                           kmult_d = !uniform ? _calc_mult(knot) : undef,
-                           knotidx_list = uniform ?
-                               [for(uval=adjusted_u)
-                                  let(
-                                      mind = floor(uval*(len(mult)-1)),
-                                      knotidxR = msum_d[mind]-1
-                                  )
-                                  knotidxR<len(control) ? knotidxR : knotidxR - mult[mind]
-                               ]
-                           : [for(
-                                  kind=kmult_d[0]-1, uind=0, kmultind=1, output=undef, done=false
-                                     ;
-                                  !done
-                                     ;
-                                  output = (uind<len(adjusted_u) && approx(adjusted_u[uind],knot[kind]) && kind>kmult_d[0]-1
-                                            && ((kmultind>=len(kmult_d)-1 || kind+kmult_d[kmultind]>=len(control))))
-                                                            ?kind-kmult_d[kmultind-1]
-                                         : (uind<len(adjusted_u) && adjusted_u[uind]>=knot[kind] && adjusted_u[uind]>=knot[kind]
-                                             && adjusted_u[uind]<knot[kind+kmult_d[kmultind]]) ? kind
-                                         : undef,
-                                  done = uind==len(adjusted_u),
-                                  uind = is_def(output) ? uind+1 : uind,
-                                  inc_k = uind<len(adjusted_u) && adjusted_u[uind]>=knot[kind+kmult_d[kmultind]],
-                                  kind = inc_k ? kind+kmult_d[kmultind] : kind,
-                                  kmultind = inc_k ? kmultind+1 : kmultind
-                              )
-                              if (is_def(output)) output]
-                       )
                        // Chain rule: t = bound[0] + (bound[1]-bound[0])*u, so
                        // d^k/du^k = (bound[1]-bound[0])^k * d^k/dt^k.
-                       // For clamped, bound=undef and the mapping is identity (no scaling needed).
                        let(
                            // Knot-run info for every evaluation point: [first_index, multiplicity]
                            // when the point lies (approx) on a knot, undef otherwise.  Used to
@@ -518,52 +494,20 @@ function nurbs_curve(control,degree,splinesteps,u,  mult,weights,type="clamped",
                              _deriv_sided(base, deriv, runinfo[i], adjusted_u[i], knot, control,
                                           degree, type, scale, two_sided)
                          ]
-                   : uniform?
-                          let(
-                              msum = cumsum(mult)
-                          )
-                          [for(uval=adjusted_u)
-                             let(
-                                 mind = floor(uval*(len(mult)-1)),
-                                 knotidxR=msum[mind]-1,
-                                 knotidx = knotidxR<len(control) ? knotidxR : knotidxR - mult[mind]
-                             )
-                             _nurbs_pt(knot,select(control,knotidx-degree,knotidx),uval,1,degree,knotidx)
-                          ]
-                      : let(
-                          kmult = _calc_mult(knot),
-                          knotidx =
-                            [for(
-                                 kind = kmult[0]-1,
-                                 uind=0,
-                                 kmultind=1,
-                                 output=undef,
-                                 done=false
-                                    ;
-                                 !done
-                                    ;
-                                 output = (uind<len(adjusted_u) && approx(adjusted_u[uind],knot[kind]) && kind>kmult[0]-1
-                                           && ((kmultind>=len(kmult)-1 || kind+kmult[kmultind]>=len(control))))
-                                                           ?kind-kmult[kmultind-1]
-                                        : (uind<len(adjusted_u) && adjusted_u[uind]>=knot[kind] && adjusted_u[uind]>=knot[kind]
-                                            && adjusted_u[uind]<knot[kind+kmult[kmultind]]) ? kind
-                                        : undef,
-                                 done =  uind==len(adjusted_u),
-                                 uind = is_def(output) ? uind+1 : uind,
-                                 inc_k = uind<len(adjusted_u) && adjusted_u[uind]>=knot[kind+kmult[kmultind]],
-                                 kind = inc_k ? kind+kmult[kmultind] : kind,
-                                 kmultind = inc_k ? kmultind+1 : kmultind
-                             )
-                             if (is_def(output)) output]
-                        )
-                        [for(i=idx(adjusted_u))
-                           _nurbs_pt(knot,slice(control, knotidx[i]-degree,knotidx[i]), adjusted_u[i], 1, degree, knotidx[i])
-                        ]
+                   : [for(i=idx(adjusted_u))
+                         let(k=knotidx_list[i])
+                         _nurbs_pt(knot,select(control,k-degree,k),adjusted_u[i],1,degree,k)]
          )
-         !reorder ? nurbs_pts
-         : !is_list(deriv) ? select(nurbs_pts,reorder[1])
-         : [for(dr=nurbs_pts) select(dr,reorder[1])];
-       
+         nurbs_pts;
+
+// Use the right span at every knot except the end of the active domain.
+// Search within the control window even when the knot vector extends beyond it.
+function _active_nurbs_span(knots,t,lo,hi,left) =
+    hi-lo<=1 ? lo :
+    let(mid=floor((lo+hi)/2))
+    t<knots[mid] || (left && t==knots[mid])
+      ? _active_nurbs_span(knots,t,lo,mid,left)
+      : _active_nurbs_span(knots,t,mid,hi,left);
 
 function _nurbs_pt(knot, control, u, r, p, k) = 
     r>p ? control[0]
@@ -716,7 +660,7 @@ function _calc_mult(knots) =
   let(
       ind=[ 0,
             for(i=[1:len(knots)-1])
-              if (!approx(knots[i],knots[i-1])) i,
+              if (knots[i]!=knots[i-1]) i,
             len(knots)
           ]
   )
@@ -1245,8 +1189,6 @@ function nurbs_interp(points, degree, method="centripetal", closed=false,
            "nurbs_interp: extra_pts requires degree >= 2")
     assert(smooth == 1 || smooth == 2 || smooth == 3,
            str("nurbs_interp: smooth must be 1, 2, or 3, got ", smooth))
-    assert(smooth != 3 || degree >= 2,
-           "nurbs_interp: smooth=3 (bending energy) requires degree >= 2")
     let(
         type     = closed ? "closed" : "clamped",
         raw = type == "clamped"
@@ -2148,39 +2090,41 @@ function nurbs_normals(patch, degree, splinesteps, u, v, weights, type=["clamped
 // (its v dependence enters through the C0-continuous v basis) and dS/dv only
 // across v-creases, so the two-sided curve derivative in each direction
 // supplies exactly the sector tangents needed at creases.  For rational
-// patches the collapse runs in homogeneous space and the geometric partials
-// come from the quotient rule at each point.
+// patches collapse in homogeneous space, then pass geometric control points
+// and weights to the curve evaluator. This lets it recognize coincident
+// endpoints and use each side's own weight when differentiating at a seam.
+
+function _nurbs_partial(ctrl, degree, steps, samples, type, mult, knots, rational) =
+    nurbs_curve(rational ? [for (h=ctrl) select(h,0,-2)/last(h)] : ctrl,
+                degree, splinesteps=steps, u=samples, type=type, mult=mult, knots=knots,
+                weights=rational ? [for (h=ctrl) last(h)] : undef, deriv=1, two_sided=true);
 
 function _nurbs_normals_grid(hpatch, degree, splinesteps, u, v, type, mult, knots, rational, two_sided) =
     let(
-        // collapse v, then differentiate in u (also yields the surface points)
+        // collapse v, then differentiate in u
         rowcurves = [for (r = idx(hpatch))
             nurbs_curve(hpatch[r], degree[1], splinesteps=splinesteps[1], u=v, type=type[1], mult=mult[1], knots=knots[1])],
         ures = [for (b = idx(rowcurves[0]))
-            nurbs_curve([for (r = idx(hpatch)) rowcurves[r][b]], degree[0], splinesteps=splinesteps[0], u=u,
-                        type=type[0], mult=mult[0], knots=knots[0], deriv=[0,1], two_sided=true)],
+            _nurbs_partial(column(rowcurves,b), degree[0], splinesteps[0], u,
+                           type[0], mult[0], knots[0], rational)],
         // collapse u, then differentiate in v
         colcurves = [for (c = idx(hpatch[0]))
             nurbs_curve(column(hpatch,c), degree[0], splinesteps=splinesteps[0], u=u, type=type[0], mult=mult[0], knots=knots[0])],
         vres = [for (a = idx(colcurves[0]))
-            nurbs_curve([for (c = idx(hpatch[0])) colcurves[c][a]], degree[1], splinesteps=splinesteps[1], u=v,
-                        type=type[1], mult=mult[1], knots=knots[1], deriv=1, two_sided=true)]
+            _nurbs_partial(column(colcurves,a), degree[1], splinesteps[1], v,
+                           type[1], mult[1], knots[1], rational)]
     )
     [for (a = idx(colcurves[0]))
         [for (b = idx(rowcurves[0]))
-            _nurbs_normal_at(ures[b][0][a], ures[b][1][a], vres[a][b], rational, two_sided)]];
+            _nurbs_normal_at(ures[b][a], vres[a][b], two_sided)]];
 
 
 // Assemble the normal entry at one sample point from the (possibly two-sided)
-// homogeneous partials.  hu and hv are singletons [t] or pairs [t_minus,t_plus]
+// geometric partials.  su and sv are singletons [t] or pairs [t_minus,t_plus]
 // as returned by nurbs_curve(two_sided=true).
 
-function _nurbs_normal_at(H, hu, hv, rational, two_sided) =
+function _nurbs_normal_at(su, sv, two_sided) =
     let(
-        S  = rational ? select(H,0,-2)/last(H) : H,
-        w  = rational ? last(H) : 1,
-        su = [for (h = hu) rational ? (select(h,0,-2) - last(h)*S)/w : h],
-        sv = [for (h = hv) rational ? (select(h,0,-2) - last(h)*S)/w : h],
         m  = [for (i = [0,1])
                  [for (j = [0,1])
                      let(
@@ -2307,7 +2251,7 @@ function nurbs_vnf(patch, degree, splinesteps=16, weights, type="clamped", mult,
         pts = nurbs_patch_points(patch=patch, degree=degree, splinesteps=splinesteps, type=type, mult=mult, knots=knots, weights=weights),
         tpts = flip ? (transpose(pts)) : pts
    )
-   vnf_vertex_array(tpts, style=style, row_wrap=type[flip?1:0]=="closed", col_wrap=type[flip?0:1]=="closed",reverse=reverse,triangulate=triangulate,
+   vnf_vertex_array(tpts, style=style, row_wrap=type[flip?1:0]=="closed", col_wrap=type[flip?0:1]=="closed",reverse=flip ? !reverse : reverse,triangulate=triangulate,
                     caps=caps,cap1=cap1,cap2=cap2);
 
 
@@ -2339,7 +2283,7 @@ module nurbs_vnf(patch, degree, splinesteps=16, weights, type="clamped", mult, k
        flip = havecaps && type[0]=="closed";
        pts = nurbs_patch_points(patch=patch, degree=degree, splinesteps=splinesteps, type=type, mult=mult, knots=knots, weights=weights);
        tpts = flip ? (transpose(pts)) : pts;
-       vnf_vertex_array(tpts, style=style, row_wrap=type[flip?1:0]=="closed", col_wrap=type[flip?0:1]=="closed", reverse=reverse, triangulate=triangulate, cp=cp,
+       vnf_vertex_array(tpts, style=style, row_wrap=type[flip?1:0]=="closed", col_wrap=type[flip?0:1]=="closed", reverse=flip ? !reverse : reverse, triangulate=triangulate, cp=cp,
                         convexity=convexity, anchor=anchor, spin=spin, orient=orient, atype=atype, caps=caps, cap1=cap1, cap2=cap2) children();
    }
 }
