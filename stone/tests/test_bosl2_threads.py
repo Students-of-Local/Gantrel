@@ -83,3 +83,23 @@ def test_m6_threaded_screw(tmp_path, openscad):
     # A right-hand 1 mm thread has almost constant crest phase across eight turns.
     phase = z[crest] - np.arctan2(y[crest], x[crest]) / (2*np.pi)
     assert abs(np.mean(np.exp(2j*np.pi*phase))) > .85
+
+
+@pytest.mark.parametrize("option,shaft,head", [
+    ("hole_oversize=.2", 6.2, 10.6),
+    ("head_oversize=.2", 6.6, 10.2),
+    ("oversize=[.3,.4]", 6.3, 10.4),
+])
+def test_independent_clearances(tmp_path, openscad, option, shaft, head):
+    mesh = export(tmp_path, openscad,
+                  f'screw_hole("M6",head="socket",length=10,tolerance="normal",{option});')
+    sides = np.abs(mesh.face_normals[:, 2]) < 1e-6
+    spans = 2*np.sum(mesh.face_normals[sides] * mesh.triangles_center[sides], axis=1)
+    assert [min(spans), max(spans)] == pytest.approx([shaft, head], abs=.001)
+
+
+def test_inherited_flat_head(tmp_path, openscad):
+    direct = export(tmp_path, openscad, 'screw("M6",head="flat",length=12);')
+    child = export(tmp_path, openscad, 'screw_hole("M6",head="flat",length=12) !screw();')
+    assert child.extents == pytest.approx(direct.extents, abs=.001)
+    assert child.volume == pytest.approx(direct.volume, rel=.0001)

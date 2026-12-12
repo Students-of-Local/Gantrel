@@ -5,9 +5,9 @@ import subprocess
 import pytest
 
 
-def check(tmp_path, openscad, body):
+def check(tmp_path, openscad, body, ext="csg"):
     lib = Path(__file__).resolve().parents[1] / "vendor/BOSL2"
-    src, out = tmp_path / "nut.scad", tmp_path / "nut.csg"
+    src, out = tmp_path / "nut.scad", tmp_path / f"nut.{ext}"
     src.write_text(f"include <{lib}/std.scad>\ninclude <{lib}/screws.scad>\n$fn=24;\n" + body)
     result = subprocess.run([openscad, "--hardwarnings", "-o", out, src],
                             capture_output=True, text=True, timeout=30)
@@ -55,3 +55,34 @@ def test_tap_mask_keeps_resolved_uts_pitch(tmp_path, openscad):
             }
     """)
     assert "fine UTS" in log
+
+
+@pytest.mark.parametrize("spec", ['screw_info("M6",thread="fine")', '"M6x0.75"'])
+def test_nested_hole_pitch(tmp_path, openscad, spec):
+    import numpy as np
+    import trimesh
+
+    log = check(tmp_path, openscad, f"""
+        module pitch(p) {{
+            actual=struct_val($screw_spec,"pitch");
+            assert(approx(actual,p),[actual,p]);
+            echo("pitch checked");
+        }}
+        screw_hole({spec},length=12) {{
+            right(15) screw_hole(length=8) pitch(0);
+            right(30) screw_hole(length=8,thread=true) pitch(.75);
+        }}
+    """, "stl")
+    assert log.count("pitch checked") == 2
+    mesh = trimesh.load(tmp_path / "nut.stl")
+    assert mesh.is_volume
+    parent, smooth, tapped = sorted(mesh.split(), key=lambda m: m.centroid[0])
+    assert smooth.extents[:2] == pytest.approx(parent.extents[:2])
+    sx, sy, _ = smooth.vertices.T
+    radii = np.hypot(sx-15, sy)
+    assert np.ptp(radii[radii > .1]) < .0001
+    # Each full turn intersects the positive X ray at both edges of a crest.
+    x, y, z = tapped.vertices.T
+    crests = np.sort(z[(x > x.max()-.0001) & (abs(y)<.0001) & (abs(z)<3)])
+    assert len(crests) >= 12
+    assert np.diff(crests[::2]) == pytest.approx(.75, abs=.0001)

@@ -29,3 +29,29 @@ def test_counterbore_clearance(tmp_path, openscad, sides):
     walls = spans[(abs(normals[:, 2]) < 1e-6) & (spans > 8)]
     assert len(walls) == 2*sides
     assert min(walls) == pytest.approx(10.6, abs=.001)
+
+
+@pytest.mark.parametrize("sides", [8, 17, 96])
+@pytest.mark.parametrize("head", ["flat", "flat sharp"])
+def test_countersink_profile(tmp_path, openscad, sides, head):
+    from trimesh.intersections import mesh_plane
+
+    mesh = export(tmp_path, openscad, f"""
+        let($fn={sides}) screw_hole("M6",head="{head}",length=12,
+                                     anchor=BOTTOM,tolerance="normal");
+    """)
+    # A 90 degree cone loses 2 mm of diameter per mm of depth.
+    # Its 13.2 mm opening meets the 6.6 mm shaft at 3.3 mm.
+    for depth in [0, 1.5, 3.29, 3.31, 5]:
+        cut = mesh_plane(mesh, [0, 0, 1], [0, 0, 12-depth])[:, :, :2]
+        p = cut[:, 0]
+        v = cut[:, 1] - p
+        t = np.clip(-np.sum(p*v, axis=1)/np.sum(v*v, axis=1), 0, 1)
+        diameter = 2*min(np.linalg.norm(p+t[:, None]*v, axis=1))
+        assert diameter == pytest.approx(max(13.2-2*depth, 6.6), abs=.001)
+
+
+@pytest.mark.parametrize("head", ["flat", "flat sharp"])
+def test_external_flat_length(tmp_path, openscad, head):
+    mesh = export(tmp_path, openscad, f'screw("M6x0",head="{head}",length=12,anchor=BOTTOM);')
+    assert mesh.bounds[:, 2] == pytest.approx([0, 12], abs=.001)

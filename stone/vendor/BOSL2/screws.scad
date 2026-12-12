@@ -491,9 +491,9 @@ function _get_spec(spec, needtype, origin, thread,   // common parameters
              : undef,
         p = is_struct(spec) ? struct_val(spec,"pitch") : undef,
         mating_pitch = is_struct(spec) ? struct_val(spec,"mating_pitch") : undef,
-        recover_pitch = is_struct(spec) && spec_origin=="screw_hole" && origin!="screw_hole"
+        recover_pitch = is_struct(spec) && spec_origin=="screw_hole"
                         && p==0 && (is_def(mating_pitch) || is_string(specname))
-                        && (is_undef(requested_thread) || requested_thread==true),
+                        && (requested_thread==true || (origin!="screw_hole" && is_undef(requested_thread))),
         thread = recover_pitch && is_def(mating_pitch) ? mating_pitch
                : recover_pitch ? struct_val(screw_info(specname,thread=requested_thread),"pitch")
                : is_def(name) && is_struct(spec) && is_undef(requested_thread) ? p
@@ -590,7 +590,8 @@ module screw(spec, head, drive, thread, drive_size,
                                 ["head_size", reset_headsize],
                                ]);
    dummy = _validate_screw_spec(spec);
-   $screw_spec = spec;
+   // The theoretical sharp diameter belongs to the cutter, not the mating screw.
+   $screw_spec = _internal && flathead ? struct_set(spec,"head_size",struct_val(tempspec,"head_size")) : spec;
    pitch =  struct_val(spec, "pitch") ;
    threadspec = pitch==0 ? undef : thread_specification(spec, internal=_internal, tolerance=tolerance);
    nominal_diam = _nominal_diam(spec);
@@ -610,10 +611,12 @@ module screw(spec, head, drive, thread, drive_size,
                : counterbore==true || is_undef(counterbore) || counterbore==0 ? struct_val(spec, "head_height")
                : counterbore;
    head_diam = struct_val(spec, "head_size",0) + struct_val(spec, "head_oversize",0);
-   flat_height = !flathead ? 0 
+   shaft_span = d_major*rad_scale+islop;
+   cone_shaft = _internal && _teardrop==false ? shaft_span/rad_scale-islop : shaft_span;
+   flat_height = !flathead ? 0
                : let( given_height = struct_val(spec, "head_height"))
                  all_positive(given_height) ? given_height
-               : (struct_val(spec,"head_size_sharp")+struct_val(spec,"head_oversize",0)-d_major*rad_scale-islop)/2/tan(struct_val(spec,"head_angle")/2);
+               : (struct_val(spec,"head_size_sharp")+struct_val(spec,"head_oversize",0)-cone_shaft)/2/tan(struct_val(spec,"head_angle")/2);
 
    flat_cbore_height = flathead && is_num(counterbore) ? counterbore : 0;
 
@@ -696,7 +699,7 @@ module screw(spec, head, drive, thread, drive_size,
        difference(){
          union(){
            screw_head(spec,details,counterbore=counterbore,flat_height=flat_height,
-                      slop=islop,teardrop=_teardrop);
+                      slop=islop,teardrop=_teardrop,_mask_sides=_internal ? sides : undef);
            if (_shoulder_len>0)
              up(eps_shoulder-flat_height){
                if (_teardrop!=false) //////
@@ -884,7 +887,7 @@ module screw_hole(spec, head, thread, oversize, hole_oversize, head_oversize,
    oversize = force_list(oversize,2);
    hole_oversize = first_defined([hole_oversize, oversize[0],struct_val(screwspec,"shaft_oversize")]);
    head_oversize = first_defined([head_oversize, oversize[1],struct_val(screwspec,"head_oversize")]);
-   if (threaded || is_def(hole_oversize) || tolerance==0 || tolerance=="none") {
+   if (threaded || (is_def(hole_oversize) && (is_def(head_oversize) || checkhead=="none")) || tolerance==0 || tolerance=="none") {
      default_tag("remove")
        screw(screwspec,thread=threaded,shaft_undersize=u_mul(-1,hole_oversize), head_undersize=u_mul(-1,head_oversize),
              blunt_start=blunt_start, blunt_start1=blunt_start1, blunt_start2=blunt_start2, 
@@ -1007,8 +1010,8 @@ module screw_hole(spec, head, thread, oversize, hole_oversize, head_oversize,
              : assert(false,str("Unknown tolerance ",tolerance, " for unthreaded clearance hole.  Use one of \"close\", \"normal\", or \"loose\""));
      tol_table = struct_val(screwspec,"system")=="UTS" ? UTS_clearance[tol_ind] : ISO_clearance[tol_ind];
      tol_gap = lookup(_nominal_diam(screwspec), tol_table);
-     // If we got here, hole_oversize is undefined and oversize is undefined
-     hole_oversize = downcase(tolerance)=="tap" ? -pitch
+     hole_oversize = is_def(hole_oversize) ? hole_oversize
+                   : downcase(tolerance)=="tap" ? -pitch
                    : downcase(tolerance)=="self tap" ? -pitch*lookup(pitch,[[1,0.72],[1.5,.6]])
                    : tol_gap;
      head_oversize = default(head_oversize, tol_gap);
@@ -1484,10 +1487,11 @@ function _parse_drive(drive=undef, drive_size=undef) =
 //    teardrop = if true make flatheads and counterbores teardrop shaped with the flat 5% away from the edge of the screw.  If numeric, specify the fraction of extra to add.  Set to "max" for a pointed teardrop.  Default: false
 //    slop = enlarge diameter by this extra amount (beyond that specified in the screw specification).  Default: 0
 function screw_head(screw_info,details=false, counterbore=0,flat_height,teardrop=false,slop=0) = no_function("screw_head");
-module screw_head(screw_info,details=false, counterbore=0,flat_height,teardrop=false,slop=0) {
+module screw_head(screw_info,details=false, counterbore=0,flat_height,teardrop=false,slop=0,_mask_sides) {
    no_children($children);
    head_oversize = struct_val(screw_info, "head_oversize",0) + slop;
    head = struct_val(screw_info, "head");
+   mask = is_def(_mask_sides);
    head_size = struct_val(screw_info, "head_size",0) + head_oversize;
    head_height = struct_val(screw_info, "head_height");
    dum0=assert(is_def(head_height) || in_list(head,["flat","none"]), "Undefined head height only allowed with flat head or headless screws")
@@ -1502,7 +1506,7 @@ module screw_head(screw_info,details=false, counterbore=0,flat_height,teardrop=f
    dum3=assert(is_finite(counterbore_temp) && counterbore_temp>=0, str(counterbore==true? "Must specify numerical counterbore height with flat head screw"
                                                              : "Counterbore must be a nonnegative number"));
 
-   counterbore = counterbore_temp==0 && head!="flat" ? counterbore_temp : counterbore_temp + 0.01;
+   counterbore = counterbore_temp + (mask && (head=="flat" || counterbore_temp>0) ? .01 : 0);
    adj_diam = struct_val(screw_info, "diameter") + head_oversize;   // Used for determining chamfers and ribbing
    attachable(){
      union(){
@@ -1522,10 +1526,13 @@ module screw_head(screw_info,details=false, counterbore=0,flat_height,teardrop=f
            slopeheight = flat_height - sidewall_height;
            r1 = head_size/2;
            r2 = r1 - tan(angle)*slopeheight;
-           n = segs(r1);
-           prof1 = teardrop!=false ? teardrop2d(r=r1,cap_h=is_num(teardrop)?r1*(1+teardrop):undef,$fn=n) : circle(r=r1, $fn=n);
-           prof2 = teardrop!=false ? teardrop2d(r=r2,cap_h=is_num(teardrop)?r2*(1+teardrop):undef,$fn=n) : circle(r=r2, $fn=n);
-           skin([prof2,prof1,prof1], z=[-flat_height, -flat_height+slopeheight, counterbore],slices=0);
+           // Both cone profiles must touch the nominal circle at each facet,
+           // and the lower polygon must line up with the shaft facets.
+           n = mask && teardrop==false ? _mask_sides : segs(r1);
+           scale = mask ? 1/cos(180/n) : 1;
+           prof1 = teardrop!=false ? teardrop2d(r=r1,cap_h=is_num(teardrop)?r1*(1+teardrop):undef,$fn=n) : circle(r=r1*scale, $fn=n);
+           prof2 = teardrop!=false ? teardrop2d(r=r2,cap_h=is_num(teardrop)?r2*(1+teardrop):undef,$fn=n) : circle(r=r2*scale, $fn=n);
+           skin([prof2,prof1,if(cylheight>0) prof1], z=[-flat_height,-sidewall_height,if(cylheight>0) counterbore],slices=0);
          }
          if (head!="flat" && counterbore==0) {
            if (in_list(head,["round","pan round","button","fillister","cheese"])) {
