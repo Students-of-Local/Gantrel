@@ -787,7 +787,7 @@ function mask2d_chamfer(edge, angle, inset=0, excess=0.01, mask_angle, flat_top=
                          let(
                              angle=default(angle,mask_angle/2),
                              y = is_def(y) ? y
-                               : w/tan(angle)
+                               : w/(tan(angle)*sin(mask_angle))
                          )                               
                          [w+y*cos(mask_angle),y]
            : is_def(x) ? assert(num_defined([y,edge,angle])<=1, "Conflicting values of x, y, height, edge and angle given")

@@ -46,3 +46,22 @@ def test_ring_bore(tmp_path, openscad):
 
     # The volume difference is the 64-sided annulus times the thickness.
     assert hook(2) - hook(3) == pytest.approx(4*32*sin(2*pi/64)*(3**2-2**2), abs=.01)
+
+
+@pytest.mark.parametrize("diagonal", ["true", "false"])
+def test_tall_triangle(tmp_path, openscad, diagonal):
+    mesh = solid(tmp_path, openscad, "walls",
+                 f"thinning_triangle(h=100,l=20,thick=5,wall=3,diagonly={diagonal},center=true);")
+    _, y, z = mesh.vertices.T
+    assert mesh.extents == pytest.approx([5, 20, 100], abs=.01)
+    # The entire mesh must lie below the diagonal through (-10,50) and (10,-50).
+    assert max(z + 5*y) == pytest.approx(0, abs=.001)
+
+
+def test_impossible_hook_wall(tmp_path, openscad):
+    lib = Path(__file__).resolve().parents[1] / "vendor/BOSL2"
+    src, out = tmp_path / "invalid.scad", tmp_path / "invalid.echo"
+    src.write_text(f"include <{lib}/std.scad>\ninclude <{lib}/hooks.scad>\n"
+                   "ring_hook([16,4],hole_z=10,or=6,wall=7);")
+    subprocess.run([openscad, "--hardwarnings", "-o", out, src], timeout=30)
+    assert "Hole doesn't fit" in out.read_text()

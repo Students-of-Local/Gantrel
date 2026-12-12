@@ -1462,8 +1462,10 @@ module half_mask(size=100, planar=false, pattern, pattern_size, pattern_width,
 
     // Compensate artificial outer faces, extending further when the seam needs room.
     margin = abs(r) + 1e-6*max([1,each dims]);
-    left_x = min(-dims.x/2+r, seam[0].x-margin);
-    right_x = max(dims.x/2-r, last(seam).x+margin);
+    // Keep the centers of rounded outer corners outside the requested coverage.
+    half_width = dims.x/2 + max(0,-r);
+    left_x = min(-half_width, seam[0].x-margin);
+    right_x = max(half_width, last(seam).x+margin);
     lower_y = min(-normal_size/2+r, min(ys)-margin);
     upper_y = max(normal_size/2-r, max(ys)+margin);
 
@@ -2199,7 +2201,10 @@ module partition(size=100, spread=10, cutsize=10, cutpath="jigsaw", gap=0, cutpa
     req_children($children);
     size = is_vector(size)? size : [size,size,size];
     cutsize = is_vector(cutsize)? cutsize : [cutsize*2, cutsize];
-    rsize = v_abs(rot(spin,p=size));
+    // Project both footprint axes onto the cut frame before summing their spans.
+    c = abs(cos(spin));
+    s = abs(sin(spin));
+    rsize = [c*size.x+s*size.y, s*size.x+c*size.y, size.z];
     vec = rot(spin,p=BACK)*spread/2;
     move(vec) {
         $idx = 0;
@@ -2248,10 +2253,12 @@ function _partition_cutpath(l, h, cutsize, cutpath, gap, cutpath_centered) =
         _reps = reps_raw%2==0 && cutpath_centered ? reps_raw-1 : reps_raw,
         reps = max(1, _reps),
         cplen = reps*cutsize.x + max(0, reps-1)*gap,
+        // Extend both ends through any unused span after fitting whole repeats.
+        edge = max(l,cplen)/2,
         path = deduplicate(concat(
-            [[-l/2, cutpath[0].y*cutsize.y]],
+            [[-edge, cutpath[0].y*cutsize.y]],
             [for (i=[0:1:reps-1], pt=cutpath) v_mul(pt,cutsize)+[i*(cutsize.x+gap) - cplen/2, 0]],
-            [[ cplen/2, cutpath[len(cutpath)-1].y*cutsize.y]]
+            [[ edge, cutpath[len(cutpath)-1].y*cutsize.y]]
         ))
     ) path;
 

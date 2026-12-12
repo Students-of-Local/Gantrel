@@ -779,7 +779,7 @@ module thinning_triangle(h=50, l=100, thick=5, ang=30, strut=5, wall=3, diagonly
             }
             xrot(-dang) {
                 translate([0, 0, h/2]) {
-                    cube(size=[thick+0.1, l*2, h], center=true);
+                    cube(size=[thick+0.1, dlen+0.1, h], center=true);
                 }
             }
         }
