@@ -9,6 +9,36 @@ from test_bosl2_data import render
 @pytest.mark.parametrize("case", [
     """
     p=[[0,0],[2,0],[0,3],[0,0]];
+    for(w=[undef,[1,1,1,1]]) {
+        a=nurbs_curve(p,2,type="open",weights=w,u=[0,1],deriv=2);
+        assert(approx(a,[[-16,12],[8,-24]]),a);
+    }
+    """,
+    """
+    p=[[0,0],[1,0],[1,1],[2,1]];
+    k=[0,.5,.5+EPSILON/2,1];
+    d=nurbs_curve(p,1,knots=k,u=.5+EPSILON/4,deriv=1);
+    assert(approx(d*(k[2]-k[1]),[0,1]),d);
+    assert(approx(nurbs_curve(select(p,0,2),1,u=.5-EPSILON/2,deriv=1),[2,0]));
+    """,
+    """
+    p=[[0,0],[1,0],[1,1]];
+    for(scale=[1e-12,1,1e12]) {
+        a=nurbs_curve(p,1,weights=repeat(scale,3),u=.5,deriv=1,two_sided=true);
+        assert(approx(a,[[2,0],[0,2]]),a);
+    }
+    """,
+    """
+    p=[[0,0],[1,0],[2,0],[2,1],[2,2]];
+    for(w=[undef,repeat(1,5)]) {
+        d=nurbs_curve(p,2,mult=[1,2,1],weights=w,u=.5,deriv=[1,2]);
+        assert(is_nan(d[0]) && is_nan(d[1]),d);
+        a=nurbs_curve(p,2,mult=[1,2,1],weights=w,u=.5,deriv=2,two_sided=true);
+        assert(approx(a,[[0,0],[0,0]]),a);
+    }
+    """,
+    """
+    p=[[0,0],[2,0],[0,3],[0,0]];
     w=[1,1,1,2];
     d=nurbs_curve(p,2,type="open",weights=w,u=[0,1],deriv=[0,1]);
     assert(approx(d[0],[[1,0],[0,1]]),d);
