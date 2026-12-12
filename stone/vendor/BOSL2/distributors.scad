@@ -225,7 +225,7 @@ function xcopies(spacing, n, l, sp, p=_NO_ARG) =
         dir = RIGHT,
         sp = is_finite(sp)? (sp*dir) : sp,
         mats = is_vector(spacing)
-          ? let(sp = default(sp,[0,0,0])) [for (n = spacing) translate(sp + n*dir)]
+          ? let(sp = point3d(default(sp,[0,0,0]))) [for (n = spacing) translate(sp + n*dir)]
           : line_copies(l=u_mul(l,dir), spacing=u_mul(spacing,dir), n=n, p1=sp)
     )
     p==_NO_ARG? mats : [for (m = mats) apply(m, p)];
@@ -308,7 +308,7 @@ function ycopies(spacing, n, l, sp, p=_NO_ARG) =
         dir = BACK,
         sp = is_finite(sp)? (sp*dir) : sp,
         mats = is_vector(spacing)
-          ? let(sp = default(sp,[0,0,0])) [for (n = spacing) translate(sp + n*dir)]
+          ? let(sp = point3d(default(sp,[0,0,0]))) [for (n = spacing) translate(sp + n*dir)]
           : line_copies(l=u_mul(l,dir), spacing=u_mul(spacing,dir), n=n, p1=sp)
     )
     p==_NO_ARG? mats : [for (m = mats) apply(m, p)];
@@ -405,7 +405,7 @@ function zcopies(spacing, n, l, sp, p=_NO_ARG) =
         dir = UP,
         sp = is_finite(sp)? (sp*dir) : sp,
         mats = is_vector(spacing)
-          ? let(sp = default(sp,[0,0,0])) [for (n = spacing) translate(sp + n*dir)]
+          ? let(sp = point3d(default(sp,[0,0,0]))) [for (n = spacing) translate(sp + n*dir)]
           : line_copies(l=u_mul(l,dir), spacing=u_mul(spacing,dir), n=n, p1=sp)
     )
     p==_NO_ARG? mats : [for (m = mats) apply(m, p)];
@@ -516,6 +516,16 @@ module line_copies(spacing, n, l, p1, p2)
     }
 }
 
+// Allow floating point roundoff when fitting a whole number of intervals.
+function _copy_roundoff(length) = 8*pow(2,-52)*length;
+
+function _copy_intervals(length, step, start=0) =
+    assert(step>0, "Expected positive spacing.")
+    // Reconstruct the endpoint before comparing, as subtracting a nearby start loses precision.
+    let(q=(length-start)/step, nearest=round(q))
+    abs(start+nearest*step-length)<=_copy_roundoff(length) ? nearest : floor(q);
+
+
 function line_copies(spacing, n, l, p1, p2, p=_NO_ARG) =
     assert(is_undef(spacing) || is_finite(spacing) || is_vector(spacing))
     assert(!is_list(spacing) || len(spacing)==2 || len(spacing)==3, "Vector `spacing` must have length 2 or 3")
@@ -532,10 +542,10 @@ function line_copies(spacing, n, l, p1, p2, p=_NO_ARG) =
     let(
         ll = is_def(l)? scalar_vec3(l, 0)
            : is_def(spacing) && is_def(n)? (n-1) * scalar_vec3(spacing, 0)
-           : is_def(p1) && is_def(p2)? point3d(p2-p1)
+           : is_def(p1) && is_def(p2)? point3d(p2)-point3d(p1)
            : undef,
         cnt = is_def(n)? n
-            : is_def(spacing) && is_def(ll) ? floor(norm(ll) / norm(scalar_vec3(spacing, 0)) + 1.000001)
+            : is_def(spacing) && is_def(ll) ? _copy_intervals(norm(ll),norm(scalar_vec3(spacing,0)))+1
             : 2,
         spc = cnt<=1? [0,0,0]
             : is_undef(spacing) && is_def(ll)? ll/(cnt-1) 
@@ -543,7 +553,8 @@ function line_copies(spacing, n, l, p1, p2, p=_NO_ARG) =
             : scalar_vec3(spacing, 0)
     )
     assert(!is_undef(cnt), "Need two of `spacing`, 'l', 'n', or `p1`/`p2` arguments in `line_copies()`.")
-    let( spos = !is_undef(p1)? point3d(p1) : -(cnt-1)/2 * spc )
+    let(spos = is_def(p2) && is_def(spacing) ? point3d(p1) + (ll-(cnt-1)*spc)/2 :
+               is_def(p1) ? point3d(p1) : -(cnt-1)/2 * spc)
     [for (i=[0:1:cnt-1]) translate(i * spc + spos, p=p)];
 
 
@@ -1570,37 +1581,11 @@ function _sphere_copies_fraction(cone_ang, fraction) =
 module path_copies(path, n, spacing, sp=undef, rotate_children=true, dist, closed)
 {
     req_children($children);  
-    is_1reg = is_1region(path);
-    path = is_1reg ? path[0] : path;
-    closed = default(closed, is_1reg);
-    length = path_length(path,closed);
-    dist = is_num(dist) ? [dist] : dist;
-    distind = is_def(dist) ? sortidx(dist) : undef;
-    distances =
-        is_def(dist) ? assert(is_undef(n) && is_undef(spacing) && is_undef(sp), "Can't use n, spacing or sp with dist")
-                       select(dist,distind)
-      : is_def(sp)? (   // Start point given
-            is_def(n) && is_def(spacing)? count(n,sp,spacing) :
-            is_def(n)? lerpn(sp, length, n) :
-            list([sp:spacing:length])
-        )
-      : is_def(n) && is_undef(spacing)? lerpn(0,length,n,!closed) // N alone given
-      : (      // No start point and spacing is given, N maybe given
-        let(
-            n = is_def(n)? n : floor(length/spacing)+(closed?0:1),
-            ptlist = count(n,0,spacing),
-            listcenter = mean(ptlist)
-        ) closed?
-            sort([for(entry=ptlist) posmod(entry-listcenter,length)]) :
-            [for(entry=ptlist) entry + length/2-listcenter ]
-    );
-    distOK = min(distances)>=0 && max(distances)<=length;
-    dummy = assert(distOK,"Cannot fit all of the copies");
-    cutlist = path_cut_points(path, distances, closed, direction=true);
-    planar = len(path[0])==2;
+    cutlist = _path_copy_cuts(path,n,spacing,sp,dist,closed);
+    planar = len(cutlist[0][0])==2;
     for(i=[0:1:len(cutlist)-1]) {
         $pos = cutlist[i][0];
-        $idx = is_def(dist) ? distind[i] : i;
+        $idx = i;
         $dir = cutlist[i][2];
         $normal = cutlist[i][3];
         translate($pos) {
@@ -1619,36 +1604,54 @@ module path_copies(path, n, spacing, sp=undef, rotate_children=true, dist, close
 }
 
 
+// Bound only generated locations. Explicit distances are checked without rounding.
+function _path_copy_run(length,spacing,n,sp) =
+    let(fits=_copy_intervals(length,spacing,default(sp,0)),
+        intervals=is_def(n)? n-1 : fits)
+    assert(intervals<=fits,"Cannot fit all of the copies")
+    let(start=default(sp,max(0,(length-intervals*spacing)/2)))
+    [for(i=[0:intervals]) min(length,start+i*spacing)];
+
+
+// Sort explicit distances for the path walker, then restore caller order for both APIs.
+function _path_copy_cuts(path,n,spacing,sp,dist,closed) =
+    let(
+        region = is_1region(path),
+        path = region ? path[0] : path,
+        closed = default(closed,region),
+        length = path_length(path,closed),
+        dist = is_num(dist) ? [dist] : dist
+    )
+    assert(is_undef(dist) || (is_vector(dist) && len(dist)>0 && num_defined([n,spacing,sp])==0),
+           "Give distances alone, without n, spacing or sp.")
+    assert(is_undef(spacing) || (is_finite(spacing) && spacing>0), "Expected positive spacing.")
+    assert(is_undef(n) || (is_int(n) && n>0), "Expected a positive copy count.")
+    assert(is_undef(sp) || (is_finite(sp) && sp>=0 && sp<=length), "Cannot fit all of the copies")
+    assert(num_defined([n,spacing,dist])>0, "Give n, spacing or dist.")
+    // A centered run must fit inside one circuit before wrapping around the seam.
+    assert(!closed || is_undef(n) || is_undef(spacing) || length-(n-1)*spacing>_copy_roundoff(length),
+           "Cannot fit all of the copies")
+    let(
+        // Zero starts a full closed circuit unless both count and spacing pin a run.
+        sp = closed && sp==0 && (is_undef(n) || is_undef(spacing)) ? undef : sp,
+        order = is_def(dist) ? sortidx(dist) : undef,
+        distances = is_def(dist) ? select(dist,order)
+          : is_undef(spacing) ? (n==1 ? [default(sp,closed ? 0 : length/2)]
+                                : lerpn(default(sp,0),length,n,is_def(sp) || !closed))
+          : is_def(sp) || !closed ? _path_copy_run(length,spacing,n,sp)
+          : is_undef(n) ? count(max(1,_copy_intervals(length,spacing)),0,spacing)
+          : sort([for(d=count(n,-(n-1)*spacing/2,spacing)) posmod(d,length)])
+    )
+    assert(len(distances)>0 && min(distances)>=0 && max(distances)<=length, "Cannot fit all of the copies")
+    assert(is_def(dist) || is_increasing(distances,strict=true), "Cannot fit all of the copies")
+    let(cuts=path_cut_points(path,distances,closed,direction=true))
+    is_def(order) ? select(cuts,sortidx(order)) : cuts;
+
+
 function path_copies(path, n, spacing, sp=undef, rotate_children=true, dist, closed, p=_NO_ARG) =
     let(
-        is_1reg = is_1region(path),
-        path = is_1reg ? path[0] : path,
-        closed = default(closed, is_1reg),
-        length = path_length(path,closed),
-        dist = is_num(dist) ? [dist] : dist,
-        distind = is_def(dist) ? sortidx(dist) : undef,
-        distances =
-            is_def(dist) ? assert(is_undef(n) && is_undef(spacing) && is_undef(sp), "Can't use n, spacing or sp with dist")
-                           select(dist,distind)
-          : is_def(sp)? (   // Start point given
-                is_def(n) && is_def(spacing)? count(n,sp,spacing) :
-                is_def(n)? lerpn(sp, length, n) :
-                list([sp:spacing:length])
-            )
-          : is_def(n) && is_undef(spacing)? lerpn(0,length,n,!closed) // N alone given
-          : (      // No start point and spacing is given, N maybe given
-            let(
-                n = is_def(n)? n : floor(length/spacing)+(closed?0:1),
-                ptlist = count(n,0,spacing),
-                listcenter = mean(ptlist)
-            ) closed?
-                sort([for(entry=ptlist) posmod(entry-listcenter,length)]) :
-                [for(entry=ptlist) entry + length/2-listcenter ]
-          ),
-        distOK = min(distances)>=0 && max(distances)<=length,
-        dummy = assert(distOK,"Cannot fit all of the copies"),
-        cutlist = path_cut_points(path, distances, closed, direction=true),
-        planar = len(path[0])==2,
+        cutlist = _path_copy_cuts(path,n,spacing,sp,dist,closed),
+        planar = len(cutlist[0][0])==2,
         mats = [
             for(i=[0:1:len(cutlist)-1])
             translate(cutlist[i][0]) * (
@@ -2101,15 +2104,18 @@ module zdistribute(spacing=10, sizes=undef, l=undef)
 module distribute(spacing=undef, sizes=undef, dir=RIGHT, l=undef)
 {
     req_children($children);  
+    assert(is_vector(dir) && (len(dir)==2 || len(dir)==3) && is_finite(norm(dir)) && norm(dir)>0,
+           "Expected a nonzero direction.");
+    axis = dir/norm(dir);
     gaps = ($children < 2)? [] :
         !is_undef(sizes)? [for (i=[0:1:$children-2]) sizes[i]/2 + sizes[i+1]/2] :
         [for (i=[0:1:$children-2]) 0];
     spc = $children<2 ? 0 : !is_undef(l)? ((l - sum(gaps)) / ($children-1)) : default(spacing, 10);
     gaps2 = [for (gap = gaps) gap+spc];
-    spos = dir * -sum(gaps2)/2;
+    spos = axis * -sum(gaps2)/2;
     spacings = cumsum([0, each gaps2]);
     for (i=[0:1:$children-1]) {
-        $pos = spos + spacings[i] * dir;
+        $pos = spos + spacings[i] * axis;
         $idx = i;
         translate($pos) children(i);
     }

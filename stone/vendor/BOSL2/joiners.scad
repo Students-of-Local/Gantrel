@@ -904,7 +904,7 @@ function snap_pin(size,r,radius,d,diameter, l,length, nub_depth, snap, thickness
 module snap_pin(size,r,radius,d,diameter, l,length, nub_depth, snap, thickness, clearance=0.2, preload, pointed=true, anchor=FRONT, spin=0, orient=FRONT) {
   preload_default = 0.2;
   sizedat = _pin_size(size);
-  radius = get_radius(r1=r,r2=radius,d1=d,d2=diameter,dflt=struct_val(sizedat,"diameter")/2);
+  radius = get_radius(r1=r,r2=radius,d1=d,d2=diameter,dflt=is_undef(size) ? undef : struct_val(sizedat,"diameter")/2);
   length = first_defined([l,length,struct_val(sizedat,"length")]);
   snap = first_defined([snap, struct_val(sizedat,"snap")]);
   thickness = first_defined([thickness, struct_val(sizedat,"thickness")]);
@@ -986,7 +986,7 @@ module snap_pin(size,r,radius,d,diameter, l,length, nub_depth, snap, thickness, 
 function snap_pin_socket(size, r, radius, l,length, d,diameter,nub_depth, snap, fixed=true, pointed=true, fins=false, anchor=BOTTOM, spin=0, orient=DOWN) = no_function("snap_pin_socket");
 module snap_pin_socket(size, r, radius, l,length, d,diameter,nub_depth, snap, fixed=true, pointed=true, fins=false, anchor=BOTTOM, spin=0, orient=DOWN) {
   sizedat = _pin_size(size);
-  radius = get_radius(r1=r,r2=radius,d1=d,d2=diameter,dflt=struct_val(sizedat,"diameter")/2);
+  radius = get_radius(r1=r,r2=radius,d1=d,d2=diameter,dflt=is_undef(size) ? undef : struct_val(sizedat,"diameter")/2);
   length = first_defined([l,length,struct_val(sizedat,"length")]);
   snap = first_defined([snap, struct_val(sizedat,"snap")]);
   nub_depth = first_defined([nub_depth, struct_val(sizedat,"nub_depth")]);

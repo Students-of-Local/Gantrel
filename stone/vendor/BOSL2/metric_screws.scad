@@ -323,22 +323,11 @@ function get_metric_jis_thread_pitch(size) = lookup(size, [
 // Function: get_metric_nut_size()
 // Synopsis: Returns the flat-to-flat diameter of a metric nut.
 // Description: Returns the typical metric nut flat-to-flat diameter for a given bolt `size`.
-function get_metric_nut_size(size) = lookup(size, [
-        [ 2.0,  4.0],
-        [ 2.5,  5.0],
-        [ 3.0,  5.5],
-        [ 4.0,  7.0],
-        [ 5.0,  8.0],
-        [ 6.0, 10.0],
-        [ 7.0, 11.0],
-        [ 8.0, 13.0],
-        [10.0, 17.0],
-        [12.0, 19.0],
-        [14.0, 22.0],
-        [16.0, 24.0],
-        [18.0, 27.0],
-        [20.0, 30.0]
-    ]);
+function get_metric_nut_size(size) =
+    assert(is_finite(size) && size>=1.6 && size<=64, "Metric nut size must be M1.6 through M64")
+    // The legacy hex bolt and nut tables share wrench sizes from M3 up.
+    size>=3 ? get_metric_bolt_head_size(size) :
+    lookup(size, [[1.6,3.2],[2,4],[2.5,5],[3,5.5]]);
 
 
 // Function: get_metric_nut_thickness()
@@ -624,9 +613,8 @@ module metric_bolt(
 
                 // Phillips drive hole
                 if (headtype != "socket" && phillips != undef) {
-                    down(headtype != "hex"? H/6 : 0) {
-                        phillips_mask(size=phillips); //, shaft=D);
-                    }
+                    top = headlen + (headtype=="countersunk" && flange>0 ? H/4 : 0);
+                    up(top+0.01) phillips_mask(size=phillips,anchor=TOP);
                 }
 
                 // Torx drive hole
