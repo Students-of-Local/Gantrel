@@ -44,6 +44,34 @@ class Records(unittest.TestCase):
             self.assertEqual(r.stderr, b"")
             return r.stdout.decode()
 
+    def test_schema(self):
+        raw = self.cli("schema", self.inventory)
+        self.assertEqual(raw, self.cli("schema", self.inventory))
+
+        def fields(node, expected):
+            self.assertEqual(node["type"], "object")
+            self.assertFalse(node["additionalProperties"])
+            self.assertEqual(node["required"], list(expected))
+            self.assertEqual(set(node["properties"]), set(expected))
+            return node["properties"]
+
+        parts = fields(json.loads(raw), self.inventory)
+        trace = fields(parts["wake"], self.wake)
+        self.assertEqual(trace["follows"], {"type": "string", "enum": ["raft_2", "Buoy-A"]})
+        self.assertEqual(trace["radius"], {"type": "number"})
+        for name, source in [("Buoy-A", self.buoy), ("raft_2", self.box)]:
+            solid = fields(parts[name], source)
+            self.assertEqual(solid["color"], trace["color"])
+            self.assertEqual(solid["color"], {"type": "string", "pattern": "^[a-fA-F0-9]{6}$"})
+            dims = fields(solid["dimensions"], source["dimensions"])
+            frames = solid["keyframes"]
+            self.assertEqual((frames["type"], frames["minItems"]), ("array", 1))
+            coords = fields(frames["items"], self.first)
+            for value in [*dims.values(), *coords.values()]:
+                self.assertEqual(value, {"type": "number"})
+        for bad in [{}, {"ink": "trace"}, {"bad name": "box"}, {"gear": "sphere"}]:
+            self.cli("schema", bad, fail=True)
+
     def test_grammar(self):
         grammar = self.cli("grammar", self.inventory)
         self.assertIn("root ::=", grammar)
