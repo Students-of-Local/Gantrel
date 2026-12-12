@@ -18,3 +18,9 @@ def test_face_angle(tmp_path, openscad, call):
     }
     """.replace("ANG_ARGS", call).replace("INVERSE", "false" if "h=" in call else "true"))
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("args", ["r=10,r2=7", "d=20,d2=14", "side=15,side2=10"])
+def test_conflicting_taper(tmp_path, openscad, args):
+    result, _ = render(tmp_path, openscad, f"regular_prism(4,h=7,{args},ang=45);")
+    assert result.returncode != 0 and "Cannot give ang" in result.stderr

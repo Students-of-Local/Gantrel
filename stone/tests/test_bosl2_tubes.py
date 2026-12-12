@@ -54,3 +54,29 @@ def test_shifted_bore(tmp_path, openscad, top):
         half = [20, top][i] / 2
         assert np.allclose(actual[:4], half - 0.1, atol=2e-4)
         assert np.allclose(actual[4:], half, atol=2e-4)
+
+
+@pytest.mark.parametrize("fixed", ["ir", "or"])
+@pytest.mark.parametrize("align", ["true", "false"])
+@pytest.mark.parametrize("inner", [4, 8])
+def test_default_wall(tmp_path, openscad, fixed, align, inner):
+    args = f"h=1,{fixed}=10,$fn=4,ifn={inner},realign={align},anchor=BOT"
+    default = list(ends(tmp_path, openscad, f"tube({args});"))
+    explicit = list(ends(tmp_path, openscad, f"tube({args},wall=1);"))
+    for a, b in zip(default, explicit):
+        assert len(a) == inner + 4
+        np.testing.assert_allclose(a, b, atol=1e-5)
+
+
+@pytest.mark.parametrize("args", ["ir=9", "ir1=9,ir2=5", "ir1=5,ir2=9", "wall=8"])
+def test_invalid_bore(tmp_path, openscad, args):
+    from test_bosl2_data import render
+    result, _ = render(tmp_path, openscad, f"tube(h=10,or=10,{args},$fn=4,ifn=8,realign=false);")
+    assert result.returncode != 0 and "Invalid bore" in result.stderr
+
+
+@pytest.mark.parametrize("args", ["or1=40,or2=30,ir1=20,ir2=30,$fn=8",
+                                  "or=10,ir=7.4,$fn=4,ifn=8,realign=true"])
+def test_contained_profile(tmp_path, openscad, args):
+    for points in ends(tmp_path, openscad, f"tube(h=1,{args},anchor=BOT);"):
+        assert len(points) >= 8

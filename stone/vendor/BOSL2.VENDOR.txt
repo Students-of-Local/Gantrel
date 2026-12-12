@@ -17,6 +17,6 @@ Local Gantrel changes to the pinned source
 - distributors.scad keeps explicit distance order, centers open copies, starts closed spacing at the first vertex and normalizes distribution axes. It pads 2D start points for Z copies. Generated copies cannot repeat the closed seam. Explicit distance lists can repeat positions.
 - shapes2d.scad keeps corner tangency at the specified radius, matches ring facet angles and accepts two-point boundaries below 180 degrees. Both signs of a full sweep give a complete ring. Keyholes use the documented radii and keep both slot edges tangent. Star arguments have the same limits in both forms.
 - drawing.scad preserves full turns in turtle paths and accepts triangular wedges. turtle3d.scad checks repeat counts before running commands and limits reverse to move. Its automatic arc sampling accounts for multiple turns.
-- shapes3d.scad measures prism taper across faces and accounts for facet rotation, chamfers and shifted openings in tubes. Cones share one apex and sector modules use the function mesh.
+- shapes3d.scad measures prism taper across faces and accounts for facet rotation, chamfers and shifted openings in tubes. Default walls use polygon clearance. Both bore ends must fit. Cylinder bevels use facet angles. Conflicting prism angles fail. Cones share one apex and sector modules use the function mesh.
 
 After importing the complete library and Stone test suite, run PYTHONPATH=src scripts/heavy pytest -q tests/test_bosl2_*.py from stone with OpenSCAD on PATH.

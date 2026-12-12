@@ -1069,7 +1069,7 @@ function regular_prism(n,
     )
 
     assert(is_undef(ang) || (is_finite(ang) && ang>0 && ang<180), "\nang must be a number between 0 and 180")
-    assert(is_undef(ang) || num_true([is_def(height), r1def, r2def])<3, "\nCannot give ang with specification for r1, r2 and height")
+    assert(is_undef(ang) || num_true([is_def(height), r1def || rgen_def, r2def])<3, "\nCannot give ang with specification for r1, r2 and height")
     assert(num_defined([side,od,id,or,ir])<=1, "\nCan define only one of side, id, od, ir, and or.")
     let(
          // Measure the taper across faces. The apothem is the circumradius divided by sc.
@@ -2360,18 +2360,19 @@ function _cyl_path(
                    str("\nclip_angle must less than 90 and more than the base angle from vertical (",-vang,")"))
             undef,
         unscale = noscale ? scale : 1, 
-        chamf1r = !_chamf1? 0
-                : !_fromend1? unscale * _chamf1
-                : unscale * law_of_sines(a=_chamf1, A=chang1, B=180-chang1-(90-sign(_chamf1)*vang)),
-        chamf2r = !_chamf2? 0
-                : !_fromend2? unscale * _chamf2
-                : unscale * law_of_sines(a=_chamf2, A=chang2, B=180-chang2-(90+sign(_chamf2)*vang)),
-        chamf1l = !_chamf1? 0
-                : _fromend1? abs(_chamf1)
-                : abs(law_of_sines(a=_chamf1, A=180-chang1-(90-sign(_chamf1)*vang), B=chang1)),
-        chamf2l = !_chamf2? 0
-                : _fromend2? abs(_chamf2)
-                : abs(law_of_sines(a=_chamf2, A=180-chang2-(90+sign(_chamf2)*vang), B=chang2)),
+        // Project the specified length onto the facet before solving either triangle.
+        // Along a sloping edge only the radial component shrinks.
+        side_scale = !noscale || r1==r2 ? 1 : norm([scale*(r1-r2),l])/norm([r1-r2,l]),
+        face1 = _chamf1 * (_fromend1 ? side_scale : unscale),
+        face2 = _chamf2 * (_fromend2 ? side_scale : unscale),
+        chamf1r = !_fromend1 || !face1 ? face1
+                : law_of_sines(a=face1, A=chang1, B=180-chang1-(90-sign(face1)*vang)),
+        chamf2r = !_fromend2 || !face2 ? face2
+                : law_of_sines(a=face2, A=chang2, B=180-chang2-(90+sign(face2)*vang)),
+        chamf1l = _fromend1 || !face1 ? abs(face1)
+                : abs(law_of_sines(a=face1, A=180-chang1-(90-sign(face1)*vang), B=chang1)),
+        chamf2l = _fromend2 || !face2 ? abs(face2)
+                : abs(law_of_sines(a=face2, A=180-chang2-(90+sign(face2)*vang), B=chang2)),
         td_ang = teardrop == true? 45
                : teardrop == false? 90
                : assert(is_finite(teardrop))
@@ -3668,25 +3669,29 @@ module tube(
      * polygon from it.  Otherwise derive the inner polygon from the
      * explicitly supplied outer dimension.
      */
-    adj_ir1 = wall_defined && !is_def(irr1)
+    adj_ir1 = !is_def(irr1)
       ? _tube_inner_radius(isides,osides,outer_circum1,wall,realign)
       : inner_circum1;
 
-    adj_ir2 = wall_defined && !is_def(irr2)
+    adj_ir2 = !is_def(irr2)
       ? _tube_inner_radius(isides,osides,outer_circum2,wall,realign)
       : inner_circum2;
 
-    adj_r1 = wall_defined && !is_def(orr1)
+    adj_r1 = !is_def(orr1)
       ? _tube_outer_radius(isides,osides,inner_circum1,wall,realign)
       : outer_circum1;
 
-    adj_r2 = wall_defined && !is_def(orr2)
+    adj_r2 = !is_def(orr2)
       ? _tube_outer_radius(isides,osides,inner_circum2,wall,realign)
       : outer_circum2;
 
+    // The largest bore projection on a shell face normal must fit the apothem.
+    // Allow a coincident end on a tapered tube, including round-off at equality.
+    projection = cos(_tube_poly_deltas(isides,osides,realign)[0]);
+    fits = function (ri,ro) ri >= 0 && ri*projection <= ro*(cos(180/osides)+1e-12);
     morecheck =
-        assert(adj_ir1 <= adj_r1, "\nInner radius is larger than outer radius.")
-        assert(adj_ir2 <= adj_r2, "\nInner radius is larger than outer radius.");
+        assert(fits(adj_ir1,adj_r1), "\nInvalid bore at bottom of tube.")
+        assert(fits(adj_ir2,adj_r2), "\nInvalid bore at top of tube.");
 
     $fn = default(rounding_fn,$fn);
 
