@@ -19,7 +19,7 @@ PIN = "32a61841002c04aeb8a3953a1e1ad214245663df1fc6aea00297c1b09eacb0b9"
 
 def check(donor, work):
     extras = {p.name: p.read_bytes() for p in sorted(donor.glob("*.scad"))
-              if p.name == "gears.scad" or not (LIB / p.name).exists()}
+              if not (LIB / p.name).exists()}
     digest = hashlib.sha256()
     for name, data in extras.items():
         digest.update(name.encode() + b"\0" + hashlib.sha256(data).digest())
@@ -35,8 +35,8 @@ def check(donor, work):
     lib.mkdir(parents=True)
     for source in LIB.glob("*.scad"):
         shutil.copyfile(source, lib / source.name)
-    with (lib / "gears.scad").open("ab") as staged:
-        staged.write(gears[boundary:])
+    prefix = (HERE.parent / "staging/gears.scad.part").read_bytes()
+    (lib / "gears.scad").write_bytes(prefix + gears[boundary:])
     for name, data in extras.items():
         (lib / name).write_bytes(data)
     tests = work / "tests"
@@ -45,7 +45,7 @@ def check(donor, work):
     names.extend(sorted(HERE.glob("test_bosl2_partition*.py")))
     names.extend(sorted(HERE.glob("test_bosl2_threads*.py")))
     names.extend(sorted(HERE.glob("test_bosl2_bearings*.py")))
-    names.append(HERE / "test_bosl2_gears.py")
+    names.extend(sorted(HERE.glob("test_bosl2_gears*.py")))
     for path in [HERE / "test_bosl2_data.py", *names]:
         shutil.copyfile(path, tests / path.name)
     (tests / "conftest.py").write_text(

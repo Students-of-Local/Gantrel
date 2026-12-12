@@ -1162,7 +1162,7 @@ function spur_gear(
     assert(is_finite(shaft_diam) && shaft_diam>=0, "\nshaft_diam must be nonnegative and finite")
     assert(is_integer(hide) && hide>=0 && hide<teeth, str("\nhide must be an integer from 0 to ",teeth-1,"; got ",hide))
     assert(is_finite(PA) && PA>=0 && PA<90, str("\npressure_angle must be finite and in [0,90) degrees; got ",PA))
-    assert(clearance==undef || (is_finite(clearance) && clearance>=0), "\nclearance must be nonnegative and finite")
+    assert(clearance==undef || is_finite(clearance), "\nclearance must be finite")
     assert(is_finite(backlash) && backlash>=0, "\nbacklash must be nonnegative and finite")
     assert(is_finite(helical) && abs(helical)<90, str("\nhelical must be finite and strictly between -90 and 90 degrees; got ",helical))
     assert(is_bool(herringbone), "\nherringbone must be boolean")
@@ -1198,7 +1198,7 @@ function spur_gear(
         rvnf = herringbone
           ? let(
                 wall_vnf = linear_sweep(rgn, height=thickness/2, twist=twist/2, slices=ceil(slices/2), center=false, caps=false),
-                cap_vnf = vnf_from_region(rgn, transform=up(thickness/2)*zrot(twist/2))
+                cap_vnf = vnf_from_region(rgn, transform=up(thickness/2)*zrot(-twist/2))
             )
             vnf_join([
                 wall_vnf, zflip(p=wall_vnf),
@@ -1249,7 +1249,7 @@ module spur_gear(
         assert(is_finite(shaft_diam) && shaft_diam>=0, "\nshaft_diam must be nonnegative and finite")
         assert(is_integer(hide) && hide>=0 && hide<teeth, str("\nhide must be an integer from 0 to ",teeth-1,"; got ",hide))
         assert(is_finite(PA) && PA>=0 && PA<90, str("\npressure_angle must be finite and in [0,90) degrees; got ",PA))
-        assert(clearance==undef || (is_finite(clearance) && clearance>=0), "\nclearance must be nonnegative and finite")
+        assert(clearance==undef || is_finite(clearance), "\nclearance must be finite")
         assert(is_finite(backlash) && backlash>=0, "\nbacklash must be nonnegative and finite")
         assert(is_finite(helical) && abs(helical)<90, str("\nhelical must be finite and strictly between -90 and 90 degrees; got ",helical))
         assert(is_bool(herringbone), "\nherringbone must be boolean")
@@ -1490,7 +1490,7 @@ function spur_gear2d(
     assert(is_finite(shaft_diam) && shaft_diam>=0, "\nshaft_diam must be nonnegative and finite")
     assert(is_integer(hide) && hide>=0 && hide<teeth, str("\nhide must be an integer from 0 to ",teeth-1,"; got ",hide))
     assert(is_finite(PA) && PA>=0 && PA<90, str("\npressure_angle must be finite and in [0,90) degrees; got ",PA))
-    assert(clearance==undef || is_finite(clearance), "\nclearance must be nonnegative and finite")
+    assert(clearance==undef || is_finite(clearance), "\nclearance must be finite")
     assert(is_finite(backlash) && backlash>=0, "\nbacklash must be nonnegative and finite")
     assert(is_finite(helical) && abs(helical)<90, str("\nhelical must be finite and strictly between -90 and 90 degrees; got ",helical))
     assert(is_finite(gear_spin), "\ngear_spin must be finite")
@@ -1521,11 +1521,11 @@ function spur_gear2d(
                 each zrot(-i*360/teeth+gear_spin, p=tooth),
             if (hide>0) [0,0],
         ],
-        rgn = [
-            list_unwrap(deduplicate(perim)),
-            if (shaft_diam>0 && !hide)
-                reverse(circle(d=shaft_diam, $fn=max(16,segs(shaft_diam/2)))),
-        ]
+        outline = list_unwrap(deduplicate(perim)),
+        bore = shaft_diam>0 ? circle(d=shaft_diam, $fn=max(16,segs(shaft_diam/2))) : [],
+        rgn = shaft_diam==0 ? [outline]
+            : hide>0 ? difference(outline, bore)
+            : [outline, reverse(bore)]
     ) reorient(anchor,spin, two_d=true, r=anchor_rad, p=rgn);
 module spur_gear2d(
     // BEGIN GEAR_API_COMPAT
@@ -1562,7 +1562,7 @@ module spur_gear2d(
         assert(is_finite(shaft_diam) && shaft_diam>=0, "\nshaft_diam must be nonnegative and finite")
         assert(is_integer(hide) && hide>=0 && hide<teeth, str("\nhide must be an integer from 0 to ",teeth-1,"; got ",hide))
         assert(is_finite(PA) && PA>=0 && PA<90, str("\npressure_angle must be finite and in [0,90) degrees; got ",PA))
-        assert(clearance==undef || is_finite(clearance), "\nclearance must be nonnegative and finite")
+        assert(clearance==undef || is_finite(clearance), "\nclearance must be finite")
         assert(is_finite(backlash) && backlash>=0, "\nbacklash must be nonnegative and finite")
         assert(is_finite(helical) && abs(helical)<90, str("\nhelical must be finite and strictly between -90 and 90 degrees; got ",helical))
         assert(is_finite(gear_spin), "\ngear_spin must be finite");
@@ -2101,11 +2101,7 @@ module rack(
         named_anchor("root-front",  [0,-thickness/2,-d], FWD),
         named_anchor("root-back",   [0, thickness/2,-d], BACK),
     ];
-    endfix = sin(helical)*thickness/2;
-    override = function(anchor)
-        anchor.z==1 ? [ [anchor.x*l/2-endfix*anchor.y,anchor.y*thickness/2,a], undef, undef]
-      : anchor.x!=0 ? [ [anchor.x*l/2-endfix*anchor.y,anchor.y*thickness/2,anchor.z*bottom], undef,undef]
-      :               undef;
+    override = _rack_override(l,thickness,a,bottom,helical,herringbone);
     size = [l, thickness, 2*bottom];
     _spec = _gear_spec("rack",pitch/PI,teeth,PA,helical,thickness=thickness,
                            shift=profile_shift,clearance=default(clearance,pitch/PI/4),
@@ -2150,6 +2146,15 @@ module rack(
         _gear_publish(_spec,_pose) children();
     }
 }
+// The mirrored rack shears both faces in the same direction.
+function _rack_override(l,thickness,a,bottom,helical,herringbone) =
+    function(anchor)
+        let(y=anchor.y*thickness/2,
+            x=anchor.x*l/2-tan(helical)*(herringbone ? abs(y) : y))
+        anchor.z==1 || anchor.x!=0
+            ? [[x,y,anchor.z==1 ? a : anchor.z*bottom],undef,undef]
+            : undef;
+
 function rack(
     // BEGIN GEAR_API_COMPAT
     _p0="__gear_legacy_omitted__", _p1="__gear_legacy_omitted__", _p2="__gear_legacy_omitted__",
@@ -2238,7 +2243,8 @@ function rack(
             named_anchor("root-front",  [0,-thickness/2,-d], DOWN),
             named_anchor("root-back",   [0, thickness/2,-d], UP),
         ]
-    ) reorient(anchor,spin,orient, size=size, anchors=anchors, p=out);
+    ) reorient(anchor,spin,orient, size=size, anchors=anchors,
+               override=_rack_override(l,thickness,a,bottom,helical,herringbone), p=out);
 
 
 // Function&Module: rack2d()
@@ -3373,6 +3379,8 @@ function bevel_gear(
                        [for(i=[0:1:teeth-1]) let(
                            A = bot_verts[i*face_pts],
                            B = bot_verts[(i+1)*face_pts-1],
+                           check = assert(min(norm(point2d(A)),norm(point2d(B)))+factor>_EPSILON,
+                                          "Conical backing reaches or crosses the shaft axis. Reduce backing or set cone_backing=false."),
                            adjA = point3d(factor*unit(point2d(A)),-backing),
                            adjB = point3d(factor*unit(point2d(B)),-backing)
                        )
