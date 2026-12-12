@@ -103,7 +103,7 @@ from test_bosl2_data import render
     """
     patch=[for(y=[3:-1:0]) [for(x=[0:3]) [x*10,y*10,0]]];
     solid=nurbs_sheet([0,-10],patch,3,splinesteps=4);
-    assert(approx(abs(vnf_volume(solid)),9000));
+    assert(approx(vnf_volume(solid),9000));
     vnf_polyhedron(solid);
     """,
 ])

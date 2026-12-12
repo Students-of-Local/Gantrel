@@ -1628,7 +1628,9 @@ function nurbs_sheet(delta, patch, degree, splinesteps=16, edge="chamfer", style
                                   : [for (k=[0:1:K]) [a, k/K]]],
         vexp = [for (b=idx(M[0])) each edge=="sharp" || !vsplit[b] ? [[b,0]]
                                      : [for (k=[0:1:K]) [b, k/K]]],
-        offsurf = [for (d = delta)
+        // Put the smaller offset first. With P - d*N this gives clockwise
+        // exterior faces independently of the order in which offsets were supplied.
+        offsurf = [for (d = sort(delta))
             [for (ui = uexp)
                 [for (vi = vexp)
                     let(P = pts[ui[0]][vi[0]], sect = M[ui[0]][vi[0]])
@@ -1647,14 +1649,23 @@ function nurbs_sheet(delta, patch, degree, splinesteps=16, edge="chamfer", style
             : v_closed ?
                  // flat edges at the u ends: stack the surfaces into one closed band of rows
                  vnf_vertex_array(concat(offsurf[0], reverse(offsurf[1])), row_wrap=true, col_wrap=true, style=style)
-            :    // flat edges at the v ends; u direction closed wraps rows, clamped gets end caps
-                 vnf_vertex_array([for (i=idx(offsurf[0])) concat(offsurf[0][i], reverse(offsurf[1][i]))],
-                                  col_wrap=true, row_wrap=u_closed, caps=!u_closed, style=style)
+            : _sheet_band(offsurf,u_closed,style)
     )
-    // If delta[0] > delta[1], reverse all faces to ensure consistent face orientation.
-    // This allows delta order to be arbitrary while maintaining equivalent geometry with
-    // proper normal direction for rendering and 3D printing.
-    delta[0] > delta[1] ? vnf_reverse_faces(vnf) : vnf;
+    vnf;
+
+
+// The two offset curves at an open end need not lie in a plane. Connect
+// corresponding samples with triangles sharing the band's vertex indices.
+function _sheet_band(surfaces,wrap,style) =
+    let(rows=[for(i=idx(surfaces[0])) concat(surfaces[0][i],reverse(surfaces[1][i]))],
+        band=vnf_vertex_array(rows,col_wrap=true,row_wrap=wrap,style=style))
+    wrap ? band :
+    let(n=len(rows[0])/2,
+        indices=concat(count(n),count(n,n,reverse=true)),
+        walls=[for(i=[0,len(rows)-1])
+            let(strip=vnf_vertex_array([surfaces[0][i],surfaces[1][i]],reverse=i==0))
+            for(face=strip[1]) [for(j=face) i*2*n+indices[j]]])
+    [band[0],concat(band[1],walls)];
 
 
 // Spherical interpolation between unit vectors (nlerp fallback when nearly parallel).
@@ -2681,7 +2692,7 @@ function _nearest_nonempty_span(U, lo, hi, s) =
 function _nurbs_interp_clamped(points, degree, method,
                                 deriv, start_deriv, end_deriv,
                                 curvature, start_curvature, end_curvature,
-                                corners, extra_pts=0, smooth=3) =
+                                corners, extra_pts=0, smooth=3, segment_params=undef) =
     let(n = len(points) - 1, p = degree, dim = len(points[0]))
     assert(n >= p,
            str("nurbs_interp (clamped): need at least ", p+1,
@@ -2734,20 +2745,20 @@ function _nurbs_interp_clamped(points, degree, method,
     has_corners
       ? _nurbs_interp_clamped_corners(points, p, method, eff_der, eff_curv, corner_idxs,
                                        extra_pts=extra_pts, smooth=smooth)
-      : (has_any_der || has_any_curv || extra_pts > 0)
-        ? _nurbs_interp_clamped_constrained(points, p, method, eff_der, eff_curv, extra_pts, smooth)
-        : _nurbs_interp_clamped_basic(points, p, method, smooth);
+      : let(params = is_def(segment_params) ? segment_params : _interp_params(points, method))
+        (has_any_der || has_any_curv || extra_pts > 0)
+        ? _nurbs_interp_clamped_constrained(points, p, params, eff_der, eff_curv, extra_pts, smooth)
+        : _nurbs_interp_clamped_basic(points, p, params);
 
 
 // Basic clamped interpolation (no derivatives).
 // n+1 points -> n+1 control points.
 
-function _nurbs_interp_clamped_basic(points, p, method, smooth=3) =
+function _nurbs_interp_clamped_basic(points, p, params) =
     let(
         n       = len(points) - 1,
         M       = n + 1,
         dim     = len(points[0]),
-        params  = _interp_params(points, method),
         int_kn  = _avg_knots_interior(params, p),
         U_full  = _full_clamped_knots(int_kn, p),
         N_mat   = _collocation_matrix(params, n, p, U_full),
@@ -2862,6 +2873,10 @@ function _nurbs_interp_clamped_corners(points, p, method, eff_der, eff_curv, cor
                 i0       = seg_bounds[s],
                 i1       = seg_bounds[s+1],
                 seg_pts  = [for (k = [i0:1:i1]) points[k]],
+                // Recomputing distances here would lose turns at the cut and
+                // change the chord range used by dynamic parameterization.
+                width    = params[i1] - params[i0],
+                local_u  = [for (k = [i0:1:i1]) (params[k] - params[i0]) / width],
                 // Reduce degree if the segment has fewer than p+1 points.
                 seg_p    = seg_degrees[s],
                 // Replace NaN corner markers with undef at shared endpoints.
@@ -2874,7 +2889,7 @@ function _nurbs_interp_clamped_corners(points, p, method, eff_der, eff_curv, cor
                                                  seg_der, undef, undef,
                                                  seg_curv, undef, undef,
                                                  extra_pts=seg_extra[s],
-                                                 smooth=smooth)
+                                                 smooth=smooth, segment_params=local_u)
             )
             [r[0], r[1], seg_p]   // [control, knots, degree]
         ],
@@ -2901,15 +2916,13 @@ function _nurbs_interp_clamped_corners(points, p, method, eff_der, eff_curv, cor
 // once per constraint type (deriv and curvature each add one duplication per
 // constrained point).  This provides one extra DOF per extra constraint.
 
-function _nurbs_interp_clamped_constrained(points, p, method, eff_der, eff_curv,
+function _nurbs_interp_clamped_constrained(points, p, params, eff_der, eff_curv,
                                             extra_pts=0, smooth=3) =
     let(
         n         = len(points) - 1,
         dim       = len(points[0]),
         path_len  = path_length(points),
         path_len2 = path_len * path_len,
-        params    = _interp_params(points, method),
-
         // First-derivative specs: [index, C'(t) vector].
         // eff_der entries are already dim-projected by _nurbs_interp_clamped.
         der_specs = is_undef(eff_der) ? []
@@ -3272,10 +3285,11 @@ function _closed_constrained_solve(points, p, method, eff_der, eff_curv, rot,
 
         // Build bar_knots: standard periodic averaging of N data
         // params, then insert knots for constraints and extra_pts.
-        base_bar       = _avg_knots_periodic(raw_params, p)[0],
+        averaged       = _avg_knots_periodic(raw_params,p),
+        base_bar       = averaged[0],
         constraint_idxs = [for (spec = der_specs) spec[0],
                            for (spec = curv_specs) spec[0]],
-        constraint_ts  = [for (k = constraint_idxs) raw_params[k]],
+        constraint_ts  = [for (k = constraint_idxs) averaged[1][k]],
         after_constr   = _insert_constraint_knots(base_bar, constraint_ts),
         // _widest_span_params silently caps the request at the available span count.
         extra_ts       = extra_pts == 0 ? []
@@ -3289,7 +3303,7 @@ function _closed_constrained_solve(points, p, method, eff_der, eff_curv, rot,
         // Split any knot span that contains multiple data parameters.
         // Without this, two data points in the same span produce a
         // rank-deficient collocation matrix (§9.2.1 Schoenberg-Whitney).
-        occ_splits     = _span_split_params(aug_bar_pre, raw_params),
+        occ_splits     = _span_split_params(aug_bar_pre, averaged[1]),
         n_occ          = len(occ_splits),
         M              = M_pre + n_occ,
         aug_bar        = n_occ == 0 ? aug_bar_pre
@@ -3299,17 +3313,9 @@ function _closed_constrained_solve(points, p, method, eff_der, eff_curv, rot,
         T              = aug_bar[M],
         U_full         = _full_closed_knots(aug_bar, M, p),
 
-        // Map raw params into active domain [aug_bar[p], aug_bar[p]+T].
-        // Nudge any shifted parameter that lands on or near a knot.
-        raw_shifted = add_scalar(raw_params, aug_bar[p]),
-        eps_knot    = T / M * (p == 2 ? 0.01 : 1e-6),
-        params      = [for (k = [0:1:n-1])
-            let(
-                u     = raw_shifted[k],
-                d_min = min([for (j = [0:1:M + 2*p]) abs(u - U_full[j])])
-            )
-            d_min < eps_knot ? u + eps_knot : u
-        ],
+        // Solve at the same periodic parameters returned to the caller.
+        public_u = _periodic_samples(averaged,aug_bar,p),
+        params = add_scalar(public_u,aug_bar[p]),
 
         // Constraint matrix A: interpolation + derivative + curvature rows.
         N_rows = n + n_constraint,
@@ -3347,12 +3353,12 @@ function _closed_constrained_solve(points, p, method, eff_der, eff_curv, rot,
         direct = M == N_rows ? linear_solve(A_constr, rhs_constr) : []
     )
     direct != []
-    ? [direct, aug_bar, rot]
+    ? [direct, aug_bar, rot, public_u]
     : let(
         R    = _regularization_matrix(M, smooth, p, U_full, periodic=true),
         ctrl = _nullspace_solve(R, A_constr, rhs_constr)
       )
-      is_undef(ctrl) ? undef : [ctrl, aug_bar, rot];
+      is_undef(ctrl) ? undef : [ctrl, aug_bar, rot, public_u];
 
 
 

@@ -57,3 +57,22 @@ def test_periodic_round_trip(tmp_path, openscad, degree):
         }
     """)
     assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize("extra,constrained", [(1, False), (0, True), (1, True)])
+def test_closed_constraints(tmp_path, openscad, extra, constrained):
+    library = Path(__file__).resolve().parents[1] / "vendor/BOSL2/nurbs.scad"
+    result, _ = render(tmp_path, openscad, f"include <{library}>\ne={extra}; use_d={str(constrained).lower()};" + """
+        for (h=[1,.001]) {
+            pts=[[0,0],[1,0],[1,1],[0,h]];
+            ds=use_d ? [[1,0],undef,undef,undef] : undef;
+            c=nurbs_interp(pts,2,method="length",closed=true,extra_pts=e,deriv=ds);
+            assert(min(c[6])>=0 && max(c[6])<=1,c[6]);
+            assert(approx(nurbs_curve(c,u=c[6]),pts,1e-6),c[6]);
+            if(use_d) {
+                d=nurbs_curve(c,u=c[6][0],deriv=1);
+                assert(approx(d,[path_length(pts,closed=true),0],1e-6),d);
+            }
+        }
+    """)
+    assert result.returncode == 0, result.stderr
