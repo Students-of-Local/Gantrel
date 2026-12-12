@@ -799,7 +799,7 @@ function _quant_anch(x) = approx(x,0) ? 0 : sign(x);
 function _make_anchor_legal(anchor,geom) =
     is_string(anchor) ? anchor
   : in_list(geom[0], ["prismoid","trapezoid"]) ? [for(v=anchor) _quant_anch(v)]
-  : in_list(geom[0], ["conoid", "extrusion_extent"]) ? [anchor.x,anchor.y, _quant_anch(point3d(anchor).z)]
+  : in_list(geom[0], ["conoid", "extrusion_extent", "extrusion_isect"]) ? [anchor.x,anchor.y, _quant_anch(point3d(anchor).z)]
   : anchor;
 
   

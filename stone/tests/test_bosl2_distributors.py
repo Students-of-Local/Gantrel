@@ -31,6 +31,27 @@ from test_bosl2_data import render
     }
     """, 8),
     ("""
+    for(start=[undef,0]) {
+        assert(path_copies(box,n=4,sp=start,closed=true,p=O)==path3d(box));
+        assert(path_copies(box,spacing=10,sp=start,closed=true,p=O)==path3d(box));
+        path_copies(box,n=4,sp=start,closed=true) check(box);
+        path_copies(box,spacing=10,sp=start,closed=true) check(box);
+    }
+    mid=[[5,0],[10,5],[5,10],[0,5]];
+    assert(path_copies([box],n=4,spacing=10,p=O)==path3d(mid));
+    path_copies([box],n=4,spacing=10) check(mid);
+    path_copies([box],n=4,spacing=10,sp=0) check(box);
+    assert(path_copies([box],dist=[0,40],p=O)==[O,O]);
+    """, 24),
+    ("""
+    for(pair=[[10,10.1],[2.2,2.3]],total=[undef,2]) {
+        p=[[0,0],[pair[1],0]];
+        want=[[pair[0],0],[pair[1],0]];
+        assert(approx(path_copies(p,sp=pair[0],spacing=0.1,n=total,p=O),path3d(want)));
+        path_copies(p,sp=pair[0],spacing=0.1,n=total) check(want);
+    }
+    """, 8),
+    ("""
     want=[[2,0],[0,2]];
     assert(approx(path_copies([box],n=2,spacing=4,p=O),path3d(want)));
     path_copies([box],n=2,spacing=4) check(want);
@@ -62,7 +83,7 @@ from test_bosl2_data import render
         distribute(spacing=7,sizes=[2,4],dir=dir) {check(want); check(want);}
     }
     """, 18)
-], ids=["center", "axis", "closed", "explicit", "order", "direction"])
+], ids=["center", "axis", "closed", "seam", "near-end", "explicit", "order", "direction"])
 def test_copy_coordinates(tmp_path, openscad, case, children):
     setup = """
     O=[0,0,0]; line=[[0,0],[10,0]]; box=[[0,0],[10,0],[10,10],[0,10]];
@@ -82,6 +103,12 @@ def test_copy_coordinates(tmp_path, openscad, case, children):
     ("echo(path_copies([[0,0],[10,0]],dist=[10.00000001]));", "Cannot fit"),
     ("echo(path_copies([[0,0],[10,0]],spacing=0));", "positive spacing"),
     ("echo(path_copies([[0,0],[10,0]],n=3,spacing=5.00000001));", "Cannot fit"),
+    ("echo(path_copies(square(10),n=5,spacing=10,closed=true));", "Cannot fit"),
+    ("path_copies(square(10),n=5,spacing=10,closed=true,sp=0) cube(1);", "Cannot fit"),
+    ("path_copies(square(10),n=5,spacing=11,closed=true) cube(1);", "Cannot fit"),
+    ("echo(path_copies(square(0.225),n=4,spacing=0.3,sp=0,closed=true));", "Cannot fit"),
+    ("echo(path_copies(square(10),n=2,sp=40,closed=true));", "Cannot fit"),
+    ("echo(path_copies([[0,0],[10.1,0]],sp=10,n=2,spacing=0.10000001));", "Cannot fit"),
 ])
 def test_invalid_distribution(tmp_path, openscad, case, reason):
     result, _ = render(tmp_path, openscad, case)

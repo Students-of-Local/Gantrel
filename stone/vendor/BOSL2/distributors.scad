@@ -517,10 +517,13 @@ module line_copies(spacing, n, l, p1, p2)
 }
 
 // Allow floating point roundoff when fitting a whole number of intervals.
-function _copy_intervals(length, step) =
+function _copy_roundoff(length) = 8*pow(2,-52)*length;
+
+function _copy_intervals(length, step, start=0) =
     assert(step>0, "Expected positive spacing.")
-    let(q=length/step)
-    abs(q-round(q))<=q*8*pow(2,-52) ? round(q) : floor(q);
+    // Reconstruct the endpoint before comparing, as subtracting a nearby start loses precision.
+    let(q=(length-start)/step, nearest=round(q))
+    abs(start+nearest*step-length)<=_copy_roundoff(length) ? nearest : floor(q);
 
 
 function line_copies(spacing, n, l, p1, p2, p=_NO_ARG) =
@@ -1603,10 +1606,10 @@ module path_copies(path, n, spacing, sp=undef, rotate_children=true, dist, close
 
 // Bound only generated locations. Explicit distances are checked without rounding.
 function _path_copy_run(length,spacing,n,sp) =
-    let(room=length-default(sp,0), fits=_copy_intervals(room,spacing),
+    let(fits=_copy_intervals(length,spacing,default(sp,0)),
         intervals=is_def(n)? n-1 : fits)
     assert(intervals<=fits,"Cannot fit all of the copies")
-    let(start=default(sp,max(0,(room-intervals*spacing)/2)))
+    let(start=default(sp,max(0,(length-intervals*spacing)/2)))
     [for(i=[0:intervals]) min(length,start+i*spacing)];
 
 
@@ -1625,7 +1628,12 @@ function _path_copy_cuts(path,n,spacing,sp,dist,closed) =
     assert(is_undef(n) || (is_int(n) && n>0), "Expected a positive copy count.")
     assert(is_undef(sp) || (is_finite(sp) && sp>=0 && sp<=length), "Cannot fit all of the copies")
     assert(num_defined([n,spacing,dist])>0, "Give n, spacing or dist.")
+    // A centered run must fit inside one circuit before wrapping around the seam.
+    assert(!closed || is_undef(n) || is_undef(spacing) || length-(n-1)*spacing>_copy_roundoff(length),
+           "Cannot fit all of the copies")
     let(
+        // Zero starts a full closed circuit unless both count and spacing pin a run.
+        sp = closed && sp==0 && (is_undef(n) || is_undef(spacing)) ? undef : sp,
         order = is_def(dist) ? sortidx(dist) : undef,
         distances = is_def(dist) ? select(dist,order)
           : is_undef(spacing) ? (n==1 ? [default(sp,closed ? 0 : length/2)]
@@ -1635,6 +1643,7 @@ function _path_copy_cuts(path,n,spacing,sp,dist,closed) =
           : sort([for(d=count(n,-(n-1)*spacing/2,spacing)) posmod(d,length)])
     )
     assert(len(distances)>0 && min(distances)>=0 && max(distances)<=length, "Cannot fit all of the copies")
+    assert(is_def(dist) || is_increasing(distances,strict=true), "Cannot fit all of the copies")
     let(cuts=path_cut_points(path,distances,closed,direction=true))
     is_def(order) ? select(cuts,sortidx(order)) : cuts;
 
