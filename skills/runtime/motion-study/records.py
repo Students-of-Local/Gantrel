@@ -1,4 +1,4 @@
-"""Emit a GBNF grammar or convert named numeric records into motion parts."""
+"""Emit a JSON Schema or GBNF grammar or convert named numeric records into motion parts."""
 import argparse
 import importlib.util
 import json
@@ -48,6 +48,26 @@ def grammar(types):
     ])
 
 
+def schema(types):
+    """Describe the named records without supplying any measurements."""
+    def obj(properties):
+        return dict(type="object", properties=properties, required=list(properties),
+                    additionalProperties=False)
+
+    number = {"type": "number"}
+    color = {"type": "string", "pattern": "^[a-fA-F0-9]{6}$"}
+    solids = [name for name, kind in types.items() if kind != "trace"]
+    frames = dict(type="array", items=obj(dict.fromkeys(KEY, number)), minItems=1)
+
+    def shape(kind):
+        if kind == "trace":
+            return obj(dict(follows=dict(type="string", enum=solids), radius=number, color=color))
+        return obj(dict(dimensions=obj(dict.fromkeys(SIZES[kind], number)),
+                        color=color, keyframes=frames))
+
+    return obj({name: shape(kind) for name, kind in types.items()})
+
+
 def fields(row, keys):
     if not isinstance(row, dict) or row.keys() != set(keys):
         raise ValueError("expected fields " + ", ".join(keys))
@@ -85,7 +105,7 @@ def convert(types, reply, parts, motion):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
-    for action in ("grammar", "convert"):
+    for action in ("grammar", "schema", "convert"):
         cmd = commands.add_parser(action)
         cmd.add_argument("inventory", type=Path)
         if action == "convert":
@@ -99,6 +119,8 @@ def main():
         types = inventory(motion.parse(args.inventory.read_text(encoding="utf-8")))
         if args.action == "grammar":
             print(grammar(types))
+        elif args.action == "schema":
+            print(json.dumps(schema(types), separators=(",", ":")))
         else:
             response = motion.parse(args.response.read_text(encoding="utf-8"))
             data = convert(types, response, parts, motion)
