@@ -5,7 +5,7 @@ import subprocess
 import pytest
 
 
-@pytest.mark.parametrize("height", ["", "h=4,", "length=4,"])
+@pytest.mark.parametrize("height", ["", "h=5,", "length=5,", "height=5,", "l=5,"])
 def test_chamfered_through_hole(tmp_path, openscad, height):
     import trimesh
 
@@ -23,4 +23,15 @@ def test_chamfered_through_hole(tmp_path, openscad, height):
     mesh = trimesh.load(out)
     assert mesh.is_volume and mesh.body_count == 1 and mesh.euler_number == 0
     # Two square frustums minus a 6x6 bore with two half-unit chamfers.
-    assert mesh.volume == pytest.approx(2991, abs=.02)
+    assert mesh.extents[2] == pytest.approx(5 if height else 4)
+    assert mesh.volume == pytest.approx(3855 if height else 2991, abs=.02)
+
+
+def test_join_on_plane(tmp_path, openscad):
+    from test_bosl2_data import render
+    result, _ = render(tmp_path, openscad, """
+        v=join_prism(circle(r=15,$fn=24),base="plane",length=18,fillet=3,n=12);
+        assert(approx(max(column(v[0],2)),18));
+        assert(vnf_boundary(v)==[] && vnf_volume(v)>0);
+    """)
+    assert result.returncode == 0 and "ERROR:" not in result.stderr, result.stderr
