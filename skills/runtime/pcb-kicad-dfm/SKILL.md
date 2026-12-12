@@ -15,10 +15,18 @@ Catch fabrication, thermal, signal-integrity, EMC, and BOM errors before generat
 
 ## Steps
 
-1. Extract EVERY exact number from the prompt (never copy example values).
-2. Compute annular ring `(pad - drill)/2`, LDO `power_w = (Vin - Vout)*Iout`, `tj_c = Ta + power_w*Rth_ja`, or `fc_hz = 1/(2*pi*R*C)` to final decimal numbers.
-3. Evaluate every limit strictly: if ANY `actual < min` or `tj_c > Tj_max`, set `"verdict": "FAIL"`; set `"PASS"` only when ALL checks pass.
-4. When structured JSON is requested, output ONLY one valid raw JSON object (`{...}`) with evaluated decimal numbers (NEVER write math operators inside JSON, NEVER emit `<tool_call>` or XML), exact booleans (`true`/`false`), and exact requested keys.
+1. Choose one check per calculation. Copy only the request or measured values in the named units. Ask for missing inputs. Use `gantrel-pcb` or `python3 src/gantrel_printer/plan/pcb_verify.py` from Gantrel. Append the check name and a separate `name=value` for each field.
+
+   | Check | Required fields |
+   | --- | --- |
+   | `fab` | `trace_mm space_mm via_drill_mm via_pad_mm copper_to_edge_mm` |
+   | `ldo` | `vin_v vout_v iout_a ta_c rth_ja_c_per_w tj_max_c` |
+   | `rc` | `r_ohm c_farad` |
+   | `trace` | `current_a temp_rise_c copper_oz external` (true or false) |
+
+2. For `fab`, use the profile below only when requested. Supply the shop's actual limits with `min_trace_mm min_space_mm min_drill_mm min_annular_ring_mm min_edge_mm`. Confirm the echoed inputs, including defaults, against the source before accepting a result.
+3. `INCOMPLETE` means ask for the missing or invalid values. Report all `FAIL` errors. `CALCULATED` gives a value without a pass decision. A `PASS` covers only the named check. Require independent ERC, DRC, datasheet and BOM checks before release.
+4. For a JSON request, return only the requested keys, numeric results and booleans in a valid JSON object.
 
 ## Rules and checks
 
