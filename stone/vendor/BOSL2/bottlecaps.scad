@@ -30,7 +30,7 @@ include <structs.scad>
 // Description:
 //   Creates an approximation of a standard PCO-1810 threaded beverage bottle neck.
 // Arguments:
-//   wall = Wall thickness in mm.
+//   wall = Radial wall at the base below the support ring, in mm. Default: 2.225
 //   ---
 //   anchor = Translate so anchor point is at origin (0,0,0). See [anchor](attachments.scad#subsection-anchor).  Default: "support-ring"
 //   spin = Rotate this many degrees around the Z axis after anchor.  See [spin](attachments.scad#subsection-spin). Default: 0
@@ -46,14 +46,16 @@ include <structs.scad>
 //   expose_anchors(0.3)
 //       pco1810_neck()
 //           show_anchors(std=false);
-module pco1810_neck(wall=2, anchor="support-ring", spin=0, orient=UP)
+module pco1810_neck(wall=2.225, anchor="support-ring", spin=0, orient=UP)
 {
     inner_d = 21.74;
-    neck_d = 26.19;
+    neck_d = inner_d + 2*wall;
     neck_h = 5.00;
     support_d = 33.00;
     support_width = 1.45;
     support_rad = 0.40;
+    assert(is_finite(wall) && wall>0 && neck_d+2 <= support_d-2*support_rad,
+           "Base wall must be positive and fit below the support ring");
     support_h = 21.00;
     support_ang = 16;
     tamper_ring_d = 27.97;
@@ -116,7 +118,8 @@ module pco1810_neck(wall=2, anchor="support-ring", spin=0, orient=UP)
                     ]
                 ));
             }
-            up(h-lip_h) {
+            // Keep the clipped thread face clear of the lip plane.
+            up(h-lip_h-0.01) {
                 bottom_half() {
                     difference() {
                         thread_helix(
@@ -141,7 +144,7 @@ module pco1810_neck(wall=2, anchor="support-ring", spin=0, orient=UP)
     }
 }
 
-function  pco1810_neck(wall=2, anchor="support-ring", spin=0, orient=UP) =
+function  pco1810_neck(wall=2.225, anchor="support-ring", spin=0, orient=UP) =
     no_function("pco1810_neck");
 
 
@@ -197,17 +200,19 @@ module pco1810_cap(h, r, d, wall, texture="none", anchor=BOTTOM, spin=0, orient=
         assert(hh >= tamper_ring_h, str("\nheight can't be less than ", tamper_ring_h, "."));
 
     $fn = segs(33/2);
+    end_wall = hh-tamper_ring_h;
     w = cap_id + 2*wwall;
     anchors = [
-        named_anchor("inside-top", [0,0,-(hh/2-wwall)])
+        named_anchor("inside-top", [0,0,end_wall-hh/2])
     ];
     attachable(anchor,spin,orient, d=w, l=hh, anchors=anchors) {
         down(hh/2) zrot(45) {
             difference() {
                 _tex_cyl(w, hh, texture, BOTTOM, "pco1810_cap");
-                up(hh-tamper_ring_h) cyl(d=cap_id, h=tamper_ring_h+wwall, anchor=BOTTOM);
+                up(end_wall) cyl(d=cap_id, h=tamper_ring_h+wwall, anchor=BOTTOM);
             }
-            up(hh-tamper_ring_h+2) thread_helix(d=thread_od-thread_depth*2, pitch=thread_pitch, thread_depth=thread_depth, flank_angle=flank_angle, turns=810/360, lead_in=-thread_depth, internal=true, anchor=BOTTOM);
+            // Overlap the cavity wall without moving the thread crest.
+            up(end_wall+2) thread_helix(d=thread_od-thread_depth*2, pitch=thread_pitch, thread_depth=thread_depth+0.05, flank_angle=flank_angle, turns=810/360, lead_in=-thread_depth, internal=true, anchor=BOTTOM);
         }
         children();
     }
@@ -233,7 +238,7 @@ function pco1810_cap(h, r, d, wall, texture="none", anchor=BOTTOM, spin=0, orien
 // Description:
 //   Creates an approximation of a standard PCO-1881 threaded beverage bottle neck.
 // Arguments:
-//   wall = Wall thickness in mm.
+//   wall = Radial wall at the base below the support ring, in mm. Default: 2.225
 //   ---
 //   anchor = Translate so anchor point is at origin (0,0,0).  See [anchor](attachments.scad#subsection-anchor).  Default: "support_ring"
 //   spin = Rotate this many degrees around the Z axis after anchor.  See [spin](attachments.scad#subsection-spin). Default: 0
@@ -252,14 +257,16 @@ function pco1810_cap(h, r, d, wall, texture="none", anchor=BOTTOM, spin=0, orien
 
 function pco1881_neck(wall, anchor, spin, orient) = no_function("pco1881_neck");
 
-module pco1881_neck(wall=2, anchor="support-ring", spin=0, orient=UP)
+module pco1881_neck(wall=2.225, anchor="support-ring", spin=0, orient=UP)
 {
     inner_d = 21.74;
-    neck_d = 26.19;
+    neck_d = inner_d + 2*wall;
     neck_h = 5.00;
     support_d = 33.00;
     support_width = 0.58;
     support_rad = 0.30;
+    assert(is_finite(wall) && wall>0 && neck_d+2 <= support_d-2*support_rad,
+           "Base wall must be positive and fit below the support ring");
     support_h = 17.00;
     support_ang = 15;
     tamper_ring_d = 33;
@@ -678,7 +685,8 @@ module bottle_adapter_neck_to_cap(
     d = 0,
     taper_lead_in = 0, anchor=CENTER, spin=0, orient=UP
 ) {
-    cap_od = cap_neck_od + 2*(cap_thread_depth - 0.8) + 2 * tolerance;
+    cap_thread_od = cap_neck_od + 2*cap_thread_depth;
+    cap_od = cap_thread_od - 1.6 + 2*tolerance;
     neck_support_od = (neck_support_od == undef || (d == 0 && neck_support_od < cap_od)) ? cap_od+2*cap_wall
                     : neck_support_od;
     cap_neck_id = default(cap_neck_id,neck_id);
@@ -701,7 +709,7 @@ module bottle_adapter_neck_to_cap(
                         height = neck_h,
                         support_d = neck_support_od,
                         pitch = neck_thread_pitch,
-                        round_supp = ((wallt1 < (neck_support_od - neck_id) / 2) && (d > 0 || neck_support_od > (cap_thread_od + 2 * (cap_wall + tolerance)))),
+                        round_supp = ((wallt1 < (neck_support_od - neck_id) / 2) && (d > 0 || neck_support_od > cap_thread_od + 2*(cap_wall + tolerance))),
                         wall = (d > 0) ? wallt1 : min(wallt1, ((cap_od + 2 * (cap_wall) - neck_id) / 2))
                     );
                 }
@@ -775,6 +783,7 @@ function bottle_adapter_neck_to_cap(
 //   cap_neck_od2 = Inner diameter of threads on top cap.  Leave undefined to duplicate cap_neck_od1.
 //   cap_thread_pitch2 = Thread pitch of bottom cap in mm.  Leave undefinced to duplicate cap_thread_pitch1.
 //   d = Distance between caps.
+//   neck_id = Shared opening diameter when individual diameters are omitted.
 //   neck_id1 = Inner diameter of cutout in top cap.
 //   neck_id2 = Inner diameter of cutout in bottom cap.
 //   taper_lead_in = Length to leave straight before tapering on tube between caps if exists.
@@ -797,7 +806,7 @@ module bottle_adapter_cap_to_cap(
     cap_thread_pitch2,
     d = 0,
     neck_id,
-    taper_lead_in = 0, anchor=CENTER, spin,orient
+    taper_lead_in = 0, anchor=CENTER, spin,orient, neck_id1, neck_id2
 ) {
     cap_h2 = default(cap_h2,cap_h1);
     cap_thread_depth2 = default(cap_thread_depth2,cap_thread_depth1);
@@ -805,7 +814,9 @@ module bottle_adapter_cap_to_cap(
     cap_thread_pitch2 = default(cap_thread_pitch2,cap_thread_pitch1);
     taper_lead_in = (d >= taper_lead_in * 2) ? taper_lead_in : d / 2;
 
-    neck_id = min(cap_neck_od1 - cap_thread_depth1, cap_neck_od2-cap_thread_depth2);
+    neck_id1 = first_defined([neck_id1, neck_id, cap_neck_od1 - cap_thread_depth1]);
+    neck_id2 = first_defined([neck_id2, neck_id, cap_neck_od2 - cap_thread_depth2]);
+    assert(all_positive([neck_id1,neck_id2]), "Bore diameters must be positive.");
 
     top_h = cap_h1+wall;
     bot_h = cap_h2+wall;
@@ -858,10 +869,10 @@ module bottle_adapter_cap_to_cap(
           rotate_extrude() {
                   polygon(points = [
                       [0, wall + d / 2 + 0.1],
-                      [neck_id / 2, wall + d / 2],
-                      [neck_id / 2, wall + d / 2 - taper_lead_in],
-                      [neck_id / 2, taper_lead_in - d / 2 - wall],
-                      [neck_id / 2, -d / 2 - wall],
+                      [neck_id1 / 2, wall + d / 2],
+                      [neck_id1 / 2, wall + d / 2 - taper_lead_in],
+                      [neck_id2 / 2, taper_lead_in - d / 2 - wall],
+                      [neck_id2 / 2, -d / 2 - wall],
                       [0, -d / 2 - wall - 0.1]
                   ]);
               }
@@ -1121,6 +1132,10 @@ _sp_thread_width= [
                ];
 
 
+function _sp_width(tpi,style) =
+    style=="M" && tpi==12 ? 1.3 : struct_val(_sp_thread_width,tpi);
+
+
 function _sp_thread_profile(tpi, a, S, style, flip=false) = 
     let(
         pitch = 1/tpi*INCH,
@@ -1169,7 +1184,7 @@ module sp_neck(diam,type,wall,id,style="L",bead=false, anchor=BOTTOM, spin, orie
     tpi = entry[4];
 
     // a is the width of the thread 
-    a = (style=="M" && tpi==12) ? 1.3 : struct_val(_sp_thread_width,tpi);
+    a = _sp_width(tpi,style);
 
     twist = struct_val(_sp_twist, type);
 
@@ -1202,13 +1217,17 @@ module sp_neck(diam,type,wall,id,style="L",bead=false, anchor=BOTTOM, spin, orie
             difference(){
                 union(){
                     thread_helix(d=T-.01, profile=profile, pitch = INCH/tpi, turns=twist/360, lead_in=taperlen, anchor=TOP);
-                    cylinder(d=T-depth*2,h=H,anchor=TOP);
-                    if (bead)
-                      down(bead_shift)
-                         rotate_extrude()
-                            polygon(beadpts);
+                    if (bead && type==400)
+                        // A single profile avoids coincident edges at the bead's upper rim.
+                        rotate_extrude()
+                            polygon([each move([0,-bead_shift],p=list_head(beadpts)), [T/2-depth,0],[0,0]]);
+                    else {
+                        cylinder(d=T-depth*2,h=H,anchor=TOP);
+                        if (bead)
+                            down(bead_shift) rotate_extrude() polygon(beadpts);
+                    }
                 }
-                up(.5)cyl(d=is_def(id) ? id : T-a-2*wall, l=H-extra_bot+1, anchor=TOP);
+                up(.5)cyl(d=is_def(id) ? id : T-a-2*wall, l=H+extra_bot+1, anchor=TOP);
             }
         }
         children();
@@ -1280,7 +1299,7 @@ module sp_cap(diam,type,wall,style="L",top_adj=0, bot_adj=0, texture="none", anc
     H = entry[2]-0.5;
     S = entry[3];
     tpi = entry[4];
-    a = (style=="M" && tpi==12) ? 1.3 : struct_val(_sp_thread_width,tpi);
+    a = _sp_width(tpi,style);
 
     twist = struct_val(_sp_twist, type);
 
@@ -1313,13 +1332,15 @@ module sp_cap(diam,type,wall,style="L",top_adj=0, bot_adj=0, texture="none", anc
 // Topics: Bottles, Threading
 // See Also: sp_neck(), sp_cap()
 // Usage:
-//   true_diam = sp_diameter(diam,type)
+//   true_diam = sp_diameter(diam,type,[style])
 // Description:
 //   Returns the actual base diameter (root of the threads) for a SPI plastic bottle neck given the nominal diameter and type number (400, 410, 415). 
 // Arguments:
 //   diam = nominal diameter
 //   type = closure type number (400, 410 or 415)
-function sp_diameter(diam,type) =
+//   style = Thread style "L" (default) or "M", as in sp_neck().
+function sp_diameter(diam,type,style="L") =
+  assert(in_list(style,["L","M"]), "Unknown SPI thread style.")
   let(
       table = struct_val(_sp_specs,type)
   )
@@ -1328,7 +1349,7 @@ function sp_diameter(diam,type) =
       entry = struct_val(table, diam)
   )
   assert(is_def(entry), str("\nUnknown closure nominal diameter. Allowed diameters for SP",type,": ",struct_keys(table)))
-  entry[0];
+  entry[0] - _sp_width(entry[4],style);
 
 
 
@@ -1463,8 +1484,9 @@ module mason_neck(diam,type,wall,id,style="L", bead=false, anchor=BOTTOM, spin=0
                 [0,W/2]
               ];
 
-    attachable(anchor,spin,orient,r=bead ? beadmax : T/2, l=H){
-        up(H/2){
+    total_h = H + (bead ? W/2 : 0);
+    attachable(anchor,spin,orient,r=bead ? max(beadmax,T/2) : T/2, l=total_h){
+        up(total_h/2){
             difference(){
                 union(){
                     thread_helix(d=T-.01, profile=profile, pitch = INCH/tpi, turns=twist/360, lead_in=taperlen, anchor=TOP);
@@ -1474,7 +1496,7 @@ module mason_neck(diam,type,wall,id,style="L", bead=false, anchor=BOTTOM, spin=0
                          rotate_extrude()
                             polygon(beadpts);
                 }
-                up(.5)cyl(d=is_def(id) ? id : T-a-2*wall, l=H+1, anchor=TOP);
+                up(.5)cyl(d=is_def(id) ? id : T-a-2*wall, l=total_h+1, anchor=TOP);
             }
         }
         children();

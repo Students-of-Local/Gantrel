@@ -8,6 +8,7 @@ from test_bosl2_partitions import solid
 @pytest.mark.parametrize("library,body,bore,diameter,length", [
     ("ball_bearings", 'ball_bearing("608ZZ");', 8, 22, 7),
     ("ball_bearings", 'ball_bearing(ball_bearing_info("608ZZ",struct=true));', 8, 22, 7),
+    ("linear_bearings", "lmXuu_bearing(4);", 4, 8, 12),
     ("linear_bearings", "lmXuu_bearing(8);", 8, 15, 24),
     ("linear_bearings", "lmXuu_bearing(12);", 12, 21, 30),
 ])
@@ -46,10 +47,13 @@ def test_motor_mount(tmp_path, openscad, slot, slop):
                 assert (min(axis[hole])+max(axis[hole]))/2 == pytest.approx(sign*15.5, abs=.001)
 
 
-@pytest.mark.parametrize("chamfer", ["none", "all", "bot", "bottom"])
-def test_plate_thickness(tmp_path, openscad, chamfer):
+@pytest.mark.parametrize("chamfer,volume", [
+    ("none", 19591.20), ("all", 19549.10), ("bot", 19571.04), ("bottom", 19571.04),
+])
+def test_plate_profile(tmp_path, openscad, chamfer, volume):
     mesh = solid(tmp_path, openscad, "tripod_mounts",
                  f'manfrotto_rc2_plate(chamfer="{chamfer}",anchor=BOTTOM);')
+    assert mesh.volume == pytest.approx(volume, abs=.1)
     assert mesh.bounds[:, 2] == pytest.approx([0, 10.5], abs=.001)
 
 

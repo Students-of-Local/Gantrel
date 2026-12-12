@@ -114,7 +114,7 @@ module linear_bearing(l, od=15, id=8, length, anchor=CTR, spin=0, orient=UP) {
             tube(id=id, od=od, l=l-1);
             tube(id=od-1, od=od, l=l);
             tube(id=id, od=id+1, l=l);
-            tube(id=id+2, od=od-2, l=l);
+            if (od-id > 4) tube(id=id+2, od=od-2, l=l);
         }
         children();
     }
