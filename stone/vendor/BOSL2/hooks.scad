@@ -141,7 +141,7 @@ module ring_hook(base_size, hole_z, or, ir, od, id, wall, hole="circle",
         : is_def(ir_tmp) ? ir_tmp
         : or_tmp - wall;
     or = is_def(or_tmp) ? or_tmp : ir + wall;
-    dummy2 = assert(is_path(hole) || ir <= or, "Hole doesn't fit or wall size is negative")
+    dummy2 = assert(is_path(hole) || (ir >= 0 && ir <= or), "Hole doesn't fit or wall size is negative")
              assert(sqrt((0.5*base_size.x)^2 + hole_z^2) > or, "Base corners must be outside the cylinder")
              assert(in_list(hole,["circle","D"]) || is_path(hole,2), "hole must be \"circle\", \"D\" or a 2d path")
              assert(is_undef(outside_segments) || outside_segments>=2, "outside_segments must be at least 2")
