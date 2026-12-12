@@ -42,6 +42,39 @@ class Motion(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "finite|tolerance"):
                 m.verify(data)
 
+    def test_hold_includes_subframe_motion(self):
+        data = study()
+        data["objects"]["latch"]["move"] = [
+            [0,1,0,1], [1,1,0,1], [1.000005,1,0,1], [1.00001,1,2,1], [1.00002,1,0,1], [2,1,0,1]]
+        data["checks"] = [[t,"latch",[1,0,1],0] for t in [1,2]]
+        self.assertEqual(m.verify(data), 2)
+        data["checks"] = [[[1,2],"latch",[1,0,1],0]]
+        with self.assertRaisesRegex(ValueError, "latch at 1.00001 missed"):
+            m.verify(data)
+        data["checks"][0][3] = 2
+        self.assertEqual(m.verify(data), 1)
+
+    def test_hold_boundaries_and_static_origins(self):
+        data = study()
+        del data["objects"]["base"]["move"]
+        data["checks"] = [
+            [[-1,4],"base",[0,0,0],0], [[0,4],"stroke",[0,0,0],0],
+            [[.5,1.5],"latch",[1,1,1],.5], [1,"latch",[1,1,1],0]]
+        self.assertEqual(m.verify(data), 4)
+        for interval in ([.49,1.5], [.5,1.51]):
+            data["checks"][2][0] = interval
+            with self.assertRaisesRegex(ValueError, "missed"):
+                m.verify(data)
+        self.assertLessEqual((ROOT / "format.md").stat().st_size, 667)
+
+    def test_bad_hold(self):
+        data = study()
+        for times in [[], [1], [0,1,2], [2,1], [2,2], [False,1], [0,float("nan")],
+                      [0,1e7], [-1e7,0], ["0",1], [0,None]]:
+            with self.subTest(times=times), self.assertRaises(ValueError):
+                data["checks"][0][0] = times
+                m.verify(data)
+
     def test_bad_inputs(self):
         for change in [
             lambda d: d["objects"].pop("latch"),

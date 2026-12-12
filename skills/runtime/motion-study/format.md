@@ -1,6 +1,6 @@
-3D motion scene. Output one JSON object, no markdown. Root fields:
-camera and target are [x,y,z]. width is the view width.
-objects maps names to parts. Each part has color (6 hex digits without #) and one shape:
+3D motion. One JSON object only. Z up, one unit, numbers within +/-1e6.
+camera and target are [x,y,z]. width sets view width.
+objects maps names to parts. Each needs color (6 hex digits, no #) and one shape:
 box:[sx,sy,sz] or cylinder:[radius,height] or path:[[x,y,z],...] with radius.
-Optional move:[[time,x,y,z],...] places the center or translates a path. Default origin. For paths span:[[time,start,end],...] shows a fraction by length. 0,0 hides. 0,1 shows all. Use increasing times. Optional alpha in (0,1].
-checks is a nonempty array of [time,"name",[x,y,z],tolerance] rows checking origins. Get positions from the brief independently. Z up. Use one unit.
+Optional move:[[time,x,y,z],...] sets center or path translation from origin. Path span:[[time,start,end],...] shows length fractions. 0,0 hides. 0,1 shows all. Times increase. Optional alpha in (0,1].
+checks needs at least one [time,"name",[x,y,z],tolerance] row. Use origins from the brief. Tolerance >= 0. For holds replace time with inclusive [start,end], start < end.

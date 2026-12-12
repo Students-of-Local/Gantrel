@@ -106,11 +106,27 @@ def verify(data):
     require(isinstance(checks, list) and checks, "supply independent contacts")
     for row in checks:
         require(isinstance(row, list) and len(row) == 4, "check needs time, object, position, tolerance")
-        t, name, target, tol = row
-        states = sample(data, t)
-        require(isinstance(name, str) and name in states and num(tol) >= 0, "unknown name or bad tolerance")
-        gap = math.dist(states[name]["at"], vec(target))
-        require(gap <= tol, f"{name} at {t} missed by {gap} (limit {tol})")
+        when, name, target, tol = row
+        require(isinstance(name, str) and name in data["objects"] and num(tol) >= 0,
+                "unknown name or bad tolerance")
+        target = vec(target)
+        keys = data["objects"][name].get("move", [[0,0,0,0]])
+
+        def check(t, position):
+            gap = math.dist(position, target)
+            require(gap <= tol, f"{name} at {t} missed by {gap} (limit {tol})")
+
+        if isinstance(when, list):
+            start, end = vec(when, 2)
+            require(start < end, "hold needs increasing start and end times")
+            check(start, track(keys, start, 3))
+            # Each straight segment stays inside the tolerance ball if both ends do.
+            for key in keys:
+                if start < key[0] < end:
+                    check(key[0], key[1:])
+            check(end, track(keys, end, 3))
+        else:
+            check(when, track(keys, num(when), 3))
     return len(checks)
 
 
