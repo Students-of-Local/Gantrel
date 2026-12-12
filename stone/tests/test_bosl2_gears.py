@@ -185,3 +185,25 @@ def test_rack_shift_inverse(tmp_path, openscad, rack_first, helix, module, shift
     """)
     subprocess.run([openscad, "--hardwarnings", "-o", out, src], timeout=40, check=True)
     assert out.read_text().strip() == "ECHO: true"
+
+
+@pytest.mark.parametrize("first", [True, False])
+@pytest.mark.parametrize("ring", [10, 20, 60])
+def test_ring_inverse_domain(tmp_path, openscad, first, ring):
+    lib = Path(__file__).resolve().parents[1] / "vendor/BOSL2"
+    src, out = tmp_path / "internal.scad", tmp_path / "internal.echo"
+    a, b = (ring, 20) if first else (20, ring)
+    src.write_text(f"""include <{lib}/std.scad>
+        include <{lib}/gears.scad>
+        function shift(d)=get_profile_shift(d,{a},{b},mod=1,internal{1 if first else 2}=true);
+        assert(is_nan(shift(19.5)));
+        assert(approx(shift(20),0));
+        assert(shift(21)>0);
+        echo(true);
+    """)
+    subprocess.run([openscad, "--hardwarnings", "-o", out, src], timeout=40, check=True)
+    result = out.read_text()
+    if ring <= 20:
+        assert "ERROR: Assertion" in result and "more teeth" in result
+    else:
+        assert result.strip() == "ECHO: true"

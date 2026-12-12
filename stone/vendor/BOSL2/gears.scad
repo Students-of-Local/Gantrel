@@ -7550,9 +7550,10 @@ function wolfrom_planetary(
     assert(interval?(min(request)>0 || max(request)<0):request!=0,
            "\nThe selected ratio must be nonzero; interval endpoints must have the same sign")
     assert(!interval || !exact, "\nA ratio interval cannot be combined with exact=true")
-    assert((mode!=2 || min(interval?request:[request])>2) &&
-           (mode!=3 || (min(interval?request:[request])>0 && max(interval?request:[request])<0.5)),
-           "\nThe sun/carrier ratio must be greater than 2; the carrier/sun ratio must lie between 0 and 0.5")
+    // Only one feasible value needs to fall inside a requested interval.
+    let(low=interval?min(request):request,high=interval?max(request):request)
+    assert((mode!=2 || high>2) && (mode!=3 || (high>0 && low<0.5)),
+           "\nThe request must allow a sun/carrier ratio above 2 or a carrier/sun ratio between 0 and 0.5")
     let(target=interval?undef:request, ends=interval?[min(request),max(request)]:undef,
         shared=num_defined([mod,circ_pitch,diam_pitch]),
         count1=num_defined([mod1,circ_pitch1,diam_pitch1]), count2=num_defined([mod2,circ_pitch2,diam_pitch2]))
@@ -10222,6 +10223,8 @@ function get_profile_shift(
        teethsum = teeth1+teeth2,
        y = desired/mod - teethsum/2/cos(helical)
   )
+  assert(teethsum>0, "\nInternal gear must have more teeth than the mated external gear")
+  (internal1 || internal2) && y<0 ? NAN :
   teeth1==0 || teeth2==0 ? y :
   let(pressure_angle_trans = atan(tan(pressure_angle)/cos(helical)),
       pa_eff = acos(teethsum*cos(pressure_angle_trans) / (teethsum+2*y*cos(helical))))
