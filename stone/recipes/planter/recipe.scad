@@ -33,9 +33,13 @@ assert(drain_d < base_d - 2 * wall - 10, "drain_d is too big for the base");
 module pot() vessel(height, base_d, mid_d, top_d, 0.5, sd, rb, rd, tw, S[4], S[5],
                     wall, floor, false, drain_d, quality, max(60, round(height / 1.5)));
 
-// saucer: shallow dish that the pot base sits in, same style, 6 mm wider than the base
+// Bound the pot up to the seated rim plus one sample. Allow for the dish's
+// polygon inradius, rib valleys, 2 mm wall and 1 mm radial clearance.
+limit = min(1, (saucer_h - 2) / height + 1/60);
+reach = max(base_d/2, v_prof(limit, base_d/2, mid_d/2, top_d/2, 0.5));
+inset = 2 + (rb > 0 ? min(rd, 1.2) : 0);
+sb = max(base_d + 12, 2 * ((reach + 1) / cos(180/quality) + inset) / (sd < 3 ? 1 : cos(180/sd)));
 module saucer() {
-    sb = base_d + 12;
     vessel(saucer_h, sb, sb + 4, sb + 8, 0.5, sd, rb, min(rd, 1.2), 0, 0, 0,
            2, 2, false, 0, quality, 24);
 }
@@ -44,5 +48,5 @@ if (part == "pot") pot();
 if (part == "saucer") saucer();
 if (part == "both") {
     translate([-(max(base_d, top_d) / 2 + gap / 2), 0, 0]) pot();
-    translate([base_d / 2 + 10 + gap / 2, 0, 0]) saucer();
+    translate([sb / 2 + 4 + gap / 2, 0, 0]) saucer();
 }

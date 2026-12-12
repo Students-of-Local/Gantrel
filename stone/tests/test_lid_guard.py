@@ -70,3 +70,24 @@ def test_guard_mounts(tmp_path, openscad, style, spokes):
                 mounts.append(tuple(center))
         expected = [(x, y) for x in (-35.75, 35.75) for y in (-35.75, 35.75)]
         np.testing.assert_allclose(sorted(mounts), expected, atol=.002)
+
+
+@pytest.mark.parametrize("style", ['style="grid"', 'style="honeycomb"'])
+def test_large_cells(tmp_path, openscad, style):
+    mesh = render(tmp_path, openscad, "fan_guard", style, "cell=30")
+    assert mesh.body_count == 1
+    render(tmp_path, openscad, "fan_guard", style, "cell=30", "hub_d=10", reject="hub_d")
+
+
+@pytest.mark.parametrize("height", [25, 47.48])
+def test_short_hook(tmp_path, openscad, height):
+    render(tmp_path, openscad, "hook", "holes=1", "reach=60", f"back_h={height}", reject="back_h")
+
+
+def test_hook_bore(tmp_path, openscad):
+    mesh = render(tmp_path, openscad, "hook", "holes=1", "reach=60", "back_h=47.49")
+    for x, diameter in [(-3.4, 4.2), (0, 4.2), (3.4, 7.78)]:
+        cut = mesh.section(plane_origin=[x-33.5, 0, 0], plane_normal=[1, 0, 0])
+        bore = min(cut.discrete, key=lambda loop: np.ptp(loop[:, 1]))
+        np.testing.assert_allclose([bore[:, 1].min(), bore[:, 1].max()],
+                                   [13.745-diameter/2, 13.745+diameter/2], atol=.001)

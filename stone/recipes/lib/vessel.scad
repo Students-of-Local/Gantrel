@@ -19,10 +19,14 @@ function v_r(a, t, rb, rm, rt, at, sides, ribs, rib_depth, twist, wave, waves) =
     ) base + rib - (ribs > 0 ? rib_depth : 0);
 
 // one closed surface as a polyhedron from z0 to z1 (radii from v_r minus inset)
-module v_surface(h, z0, z1, inset, rb, rm, rt, at, sides, ribs, rib_depth, twist, wave, waves, na, nz, foot) {
-    zs = concat(foot > 0 && z0 == 0 ? [0, foot] : [z0],
-                [for (i = [1:nz]) z0 + (z1 - z0) * i / nz]);
-    zz = [for (z = zs) if (!(foot > 0 && z0 == 0 && z > 0 && z < foot) || z == foot) z];
+module v_surface(h, z0, z1, inset, rb, rm, rt, at, sides, ribs, rib_depth, twist, wave, waves, na, nz, foot, floor) {
+    // At most a quarter pitch per slice, with shared heights above the floor.
+    rate = abs(twist) + 2 * PI * abs(wave * waves);
+    steps = max(nz, ceil(max(ribs, sides) * rate / 90));
+    function between(lo, hi) = [for (i = [1:steps-1]) let(z = h*i/steps)
+                                if (z > lo + 1e-7 && z < hi - 1e-7) z];
+    zz = concat(z0 == 0 ? [0, each between(0, foot), foot, each between(foot, floor)] : [],
+                [floor, each between(floor, h), h], z1 > h ? [z1] : []);
     pts = [for (z = zz) for (j = [0:na - 1])
         let (a = 360 * j / na,
              t = min(max(z, 0), h) / h,
@@ -49,9 +53,9 @@ module vessel(h, base_d, mid_d, top_d, belly_at, sides, ribs, rib_depth, twist, 
     samples = ribs > 0 ? 2 * ribs * max(2, ceil(na / (2 * ribs))) : na;
     args = [base_d / 2, mid_d / 2, top_d / 2, belly_at, sides, ribs, rib_depth, twist, wave, waves];
     difference() {
-        v_surface(h, 0, h, 0, args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8], args[9], samples, nz, 0.5);
+        v_surface(h, 0, h, 0, args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8], args[9], samples, nz, 0.5, floor);
         if (!solid)
-            v_surface(h, floor, h + 1, wall, args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8], args[9], samples, nz, 0);
+            v_surface(h, floor, h + 1, wall, args[0], args[1], args[2], args[3], args[4], args[5], args[6], args[7], args[8], args[9], samples, nz, 0, floor);
         if (!solid && drain_d > 0)
             translate([0, 0, -1]) cylinder(d = drain_d, h = floor + 2, $fn = 48);
     }

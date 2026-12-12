@@ -89,7 +89,7 @@ union() {
     }
     // label shelf: 45 degree support under a flat shelf on the back wall
     if (label) {
-        lw = min(12, id / 3);
+        lw = min(12, id / 3, top_in - FLOOR);
         translate([0, id / 2, top_in]) rotate([0, 90, 0])
             linear_extrude(iw, center = true) polygon([[0, 0], [0, -lw], [lw, 0]]);
     }

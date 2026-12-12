@@ -33,6 +33,9 @@ op_r = op_d / 2;
 sp = hole_spacing > 0 ? hole_spacing : std_spacing(size);
 hd = hole_d > 0 ? hole_d : (size <= 60 ? 3.4 : 4.3);
 hub = hub_d >= 0 ? hub_d : (style == "spiral" ? op_d * 0.22 : style == "rings" ? 0 : op_d * 0.16);
+// A grid or hexagon leaves a central cell. Omit the automatic hub if it cannot reach a bar.
+hub_connected = (style != "grid" && style != "honeycomb") || hub * cos(180 / quality) > cell;
+assert(hub_d <= 0 || hub_connected, "hub_d must span the central cell or be zero");
 pitch = ring_pitch > 0 ? ring_pitch : round(op_r / (rings + 0.7));
 inner_edge = min(edge, thickness / 3);
 hole_chamfer = 0.5;
@@ -88,7 +91,7 @@ module grille2d(r_out) {
                     }
                 difference() { circle(r = op_r * 0.62 + blade_w * 0.4); circle(r = op_r * 0.62 - blade_w * 0.4); }
             }
-            if (hub > 0) circle(d = hub);
+            if (hub > 0 && hub_connected) circle(d = hub);
         }
     }
 }

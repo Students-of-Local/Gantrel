@@ -25,7 +25,8 @@ assert(len(SHAFT) > 0, str(product, " has no shaft for a knob"));
 SD = R[1][0];                 // shaft diameter
 L = R[1][2];                  // the shaft's length the knob covers
 FLAT = SHAFT[1];              // across flats, 0 for a round or knurled shaft
-outer_r = max(diameter / 2, SD / 2 + 5);
+assert(diameter >= SD + 10, str("diameter must be at least ", SD + 10, " mm for this shaft"));
+outer_r = diameter / 2;
 face = 2.2;                   // the knob's solid face, the fingers' root
 tip_gap = 0.8;                // room above the shaft's end
 height = face + tip_gap + L;  // the shaft's entry flush with the rim

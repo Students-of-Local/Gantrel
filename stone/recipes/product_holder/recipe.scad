@@ -55,14 +55,11 @@ function rise(f) = open_face(f) ? STOP :
 UNDER = [for (f = FEATS) if (f[2] == "-z" && f[1] != "hole") f];
 PORTS = [for (f = UNDER) if (f[10] > 0) f];
 RISER = len(UNDER) == 0 ? 0 : len(PORTS) > 0 ? max([for (f = PORTS) f[10]]) + 18 : wall + 12;
-FLOOR = mount == "wall" ? max(wall, 4) : wall;
-SHELF_T = 4;                              // the raised shelf at its front, and the backrest
 BASE_T = 4;                               // the foot under a raised shelf
-Z0 = RISER > 0 ? RISER : C + FLOOR;       // the product's bottom above the bed
 
 function t(f) = f == "+y" && RISER > 0 ? BACK_T :
     open_face(f) ? STOP_T : f == ATTACH ? TA : wall;
-BACK_T = ATTACH == "+y" ? max(SHELF_T, TA) : SHELF_T;
+BACK_T = ATTACH == "+y" ? max(4, TA) : 4;
 XL = -C - t("-x");
 XR = W + C + t("+x");
 YF = -C - t("-y");
@@ -137,8 +134,6 @@ module holder() {
 // the part with the bed at z = 0 and its min corner at the origin
 OX = -XL + (RISER > 0 ? 3.5 : 0);
 OY = RISER > 0 ? -FOOT_Y0 : -YF;
-M = [[1, 0, 0, OX], [0, 1, 0, OY], [0, 0, 1, Z0], [0, 0, 0, 1]];
-bed_chamfer() translate([OX, OY, Z0]) holder();
 
 // The load on a wall: the floor (or shelf) cantilevers out from the attach wall. Its section
 // is cut 0.5 mm in from the wall's inner face, the arm to the product's middle plus 1 mm.
@@ -149,11 +144,20 @@ CUTS = ATTACH == "+y" || ATTACH == "" ? sorted([for (s = SLOTS) [s[0], s[1]]]) :
 RUNS = let(edges = concat([XL], [for (c = CUTS) each [c[0], c[1]]], [XR]))
     [for (i = [0:2:len(edges) - 1]) [edges[i], edges[i + 1]]];
 RUN = let(best = max([for (r = RUNS) r[1] - r[0]])) [for (r = RUNS) if (r[1] - r[0] == best) r][0];
+// evals/engineering_grade.py in-plane yield (MPa), safety 2. Round the bending depth up to 0.2 mm.
+ALLOW = (material == "PLA" ? 50 : 47) / 2;
+ARM = (ATTACH == "+y" ? D : W) / 2 + C + 1;
+SPAN = ATTACH == "+y" ? RUN[1] - RUN[0] - 0.4 : YB - YF;
+SHELF_T = ATTACH == "" ? 4 : max(4, ceil(5 * sqrt(6 * load * ARM / (SPAN * ALLOW))) / 5);
+FLOOR = mount == "wall" ? max(wall, SHELF_T) : wall;
+Z0 = RISER > 0 ? RISER : C + FLOOR;       // the product's bottom above the bed
+M = [[1, 0, 0, OX], [0, 1, 0, OY], [0, 0, 1, Z0], [0, 0, 0, 1]];
+bed_chamfer() translate([OX, OY, Z0]) holder();
 SEC_H = RISER > 0 ? SHELF_T : FLOOR;
 SEC_Z = RISER > 0 ? -C - SHELF_T / 2 : -C - FLOOR / 2;
-SEC = ATTACH == "-x" ? [[-C + 0.5, D / 2, SEC_Z], [0, 1, 0], YB - YF, W / 2 + C + 1] :
-      ATTACH == "+x" ? [[W + C - 0.5, D / 2, SEC_Z], [0, 1, 0], YB - YF, W / 2 + C + 1] :
-                       [[(RUN[0] + RUN[1]) / 2, D + C - 0.5, SEC_Z], [1, 0, 0], RUN[1] - RUN[0] - 0.4, D / 2 + C + 1];
+SEC = ATTACH == "-x" ? [[-C + 0.5, D / 2, SEC_Z], [0, 1, 0], SPAN, ARM] :
+      ATTACH == "+x" ? [[W + C - 0.5, D / 2, SEC_Z], [0, 1, 0], SPAN, ARM] :
+                       [[(RUN[0] + RUN[1]) / 2, D + C - 0.5, SEC_Z], [1, 0, 0], SPAN, ARM];
 
 echo(stone_eng = concat([
     ["frame", M],

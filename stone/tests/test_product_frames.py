@@ -41,3 +41,22 @@ def test_board_contacts_standoffs(tmp_path, openscad, model, underside):
     gap = eng["frame"][2][3] - mesh.bounds[1, 2]
     assert gap + underside == pytest.approx(10)
     assert dict(eng["clearance"])["-z"] == pytest.approx(gap)
+
+
+@pytest.mark.parametrize("recipe,product,args,axis,pocket", [
+    ("product_mount", "mac_mini_m4_2024", [], 1, 3.8),
+    ("product_holder", "apple_tv_4k_3rd_gen", ["-D", 'mount="wall"'], 2, 0),
+])
+@pytest.mark.parametrize("material,yield_mpa", [("PLA", 50), ("PETG", 47)])
+def test_bending_section(tmp_path, openscad, recipe, product, args, axis, pocket, material, yield_mpa):
+    sizes = []
+    for force in (1, 200):
+        mesh, eng = export(tmp_path, openscad, recipe, product, *args,
+                           "-D", f"load={force}", "-D", f'material="{material}"')
+        section = dict(eng["load"])
+        web = section["h"] - pocket
+        assert 6 * force * section["arm"] / (section["b"] * web**2) <= yield_mpa / 2
+        sizes.append((mesh.extents[axis], section["h"]))
+    growth, thickness = np.subtract(*reversed(sizes))
+    assert growth > 0
+    assert growth == pytest.approx(thickness, abs=.001)
