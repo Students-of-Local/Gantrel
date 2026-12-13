@@ -15,9 +15,9 @@ set -eu
 TMPDIR="${HEAVY_TMP:-$HOME/.cache/heavy-tmp}"
 mkdir -p "$TMPDIR"
 export TMPDIR
-for var in OMP_NUM_THREADS OPENBLAS_NUM_THREADS MKL_NUM_THREADS; do
-  eval "export $var=\"\${$var:-${HEAVY_THREADS:-4}}\""
-done
+export OMP_NUM_THREADS="${OMP_NUM_THREADS:-${HEAVY_THREADS:-4}}"
+export OPENBLAS_NUM_THREADS="${OPENBLAS_NUM_THREADS:-${HEAVY_THREADS:-4}}"
+export MKL_NUM_THREADS="${MKL_NUM_THREADS:-${HEAVY_THREADS:-4}}"
 export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"
 if command -v systemd-run >/dev/null 2>&1 \
   && systemctl --user show-environment >/dev/null 2>&1; then

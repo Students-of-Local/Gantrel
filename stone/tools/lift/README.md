@@ -45,7 +45,7 @@ hy3dgen is not pip-installed: its setup.py pulls in gradio, fastapi and the text
 | doll.png (RGBA) | .glb | 380 | 493 (31 / 445) | 12.35 | 761,846 | yes |
 | doll.png (RGBA) | .stl | 256 | 244 (44 / 196) | 11.34 | 345,112 | yes |
 
-Inputs are from `~/Projects/stable-point-aware-3d/demo_files/examples/`. Previews of each are in `out/*.png`.
+Inputs are from the `stable-point-aware-3d` demo examples (`demo_files/examples/`). Previews of each are in `out/*.png`.
 
 The Mac was busy during these runs (load average 19 to 45 from other jobs), so wall time swung from 493 to 838 s for the same settings. About half of generation is the 50 diffusion steps (about 5 s each); the rest is volume decoding, 2,766 chunks over a 380^3 grid. `--octree 256` cut decoding from about 6 minutes to 1:47 and the whole run to 244 s, with half the faces. The two doll previews look the same at preview size; compare the meshes up close before you pick 256 for a print.
 
@@ -58,7 +58,7 @@ The first raccoon run reported watertight from the in-memory mesh, but the writt
 | Hunyuan3D-2mini, `hunyuan3d-dit-v2-mini` | Chosen. Works on MPS in fp16 with no code changes, about 12.5 GB peak, clean watertight-or-near meshes with fine detail (whiskers, pockets, goggles). |
 | Hunyuan3D-2mini, `hunyuan3d-dit-v2-mini-turbo` with FlashVDM (5 steps) | Failed on MPS: `RuntimeError: model returned an empty mesh (no surface at mc level)` after 453 s, with a 24.4 GB peak, over the 16 GB budget. Selectable with `--variant turbo` for anyone who wants to debug it. |
 | Hunyuan3D-2.1 / 2 full shape | Not tried: 2mini worked. |
-| SPAR3D | Not tried. `stabilityai/stable-point-aware-3d` is gated and the `donovan756` account has no access yet (`GatedRepoError`). |
+| SPAR3D | Not tried. `stabilityai/stable-point-aware-3d` is gated and the test account had no access (`GatedRepoError`). |
 | TripoSR | Not tried: 2mini worked. |
 
 Hunyuan3D code and weights are under the Tencent Hunyuan 3D 2.0 Community License (`vendor/Hunyuan3D-2/LICENSE`, `weights/tencent/Hunyuan3D-2mini/LICENSE`). It excludes the EU, UK and South Korea and has its own use terms. Read it before shipping lift outputs as part of a product.
