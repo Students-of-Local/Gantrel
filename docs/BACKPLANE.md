@@ -32,3 +32,40 @@ its SHA-256 against both `pin.py` and the release's `SHA256SUMS`, unpacks only `
 `backplane` into `~/.local/share/gantrel/backplane/0.16.4/`, and verifies `backplane-hub --version`.
 It never runs `install.sh`, never asks for `sudo`, and never enables desktop telemetry. Without
 `--yes` it exits 2 and downloads nothing.
+
+## Checkpoint-driven hardware design loop
+
+Use Backplane and KiCad in strict gated stages so layout errors never compound into unroutable boards or broken enclosures:
+
+1. **Schematic & pinout verification:** Capture schematic nets, explicit `PWR_FLAG` / power drivers, decoupling (`100 nF` adjacent to IC power pins), and ESD TVS diodes at external connectors. Cross-check pinouts against datasheets.
+2. **ERC = 0 gate:** Run KiCad ERC before placing a single footprint on the board. Zero unresolved ERC errors.
+3. **Tight placement (minimize ratsnest):** Place connectors, mounting holes, and hot switching loops first; cluster bypass caps and pull-ups at their target pins to minimize crossing airwires and open links.
+4. **Copper zones & ground pour:** Define board outline, keepouts, and unbroken GND reference plane(s) (`L2` on 4-layer stackups) before final trace routing.
+5. **Trace routing & refill:** Route critical clocks, differential pairs, and power rails cleanly without crossing ground-plane splits; refill all copper zones.
+6. **DRC = 0 & Open Links = 0 gate:** Run KiCad DRC and confirm zero DRC errors and zero unrouted open links (`open_links == 0`), plus `.fab.json` shop minimums (`trace >= 0.127 mm`, `space >= 0.127 mm`, `via_drill >= 0.30 mm`, `copper_to_edge >= 0.30 mm`).
+7. **3D STEP & SolidCraft enclosure clearance check:** Export the board STEP and verify mechanical clearance against the SolidCraft / smoothstone enclosure before ordering Gerbers.
+
+Verify a checkpoint JSON report mechanically with:
+
+    gantrel-backplane gate checkpoint.json
+
+Example `checkpoint.json`:
+
+```json
+{
+  "erc_errors": 0,
+  "drc_errors": 0,
+  "open_links": 0,
+  "copper_zones_filled": true,
+  "enclosure_clearance_mm": 1.2,
+  "min_clearance_mm": 0.5,
+  "fab": {
+    "trace_mm": 0.15,
+    "space_mm": 0.15,
+    "via_drill_mm": 0.3,
+    "copper_to_edge_mm": 0.35
+  }
+}
+```
+
+`gantrel-backplane gate` exits `0` with `{"ok": true, "verdict": "PASS", ...}` only when every required gate passes; any non-zero ERC/DRC/open-link count, unfilled zone, fab violation, insufficient enclosure clearance, or symlinked input exits `1`.
