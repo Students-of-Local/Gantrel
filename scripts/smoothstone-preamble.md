@@ -19,6 +19,9 @@ NEXT loop, answer rule and examples below. Keep the separate doctor and non-reci
   and the real supports. For the side-printed hook, downward on the wall is `dir=-y`.
   Ask for missing inputs. Never use a generic example as a load case.
 
+For a sourced STL, [check the drawing](../../../docs/RECHECK.md) after the build.
+After a reset, rerun `gantrel-check` with the saved review path and check the Stone job again.
+
 For other tiers, follow the card and each complete NEXT command in the foreground.
 Stop at questions. Never run a command with an unfilled placeholder.
 After a successful build and its checks, run `gantrel-studio --job ./stone-job --detach` once

@@ -64,5 +64,8 @@ links = re.findall(r"https://github.com/Students-of-Local/Gantrel/blob/main/([^)
 assert "docs/agents.md" in links and "docs/setup/install.md" in links
 for path in links:
     assert Path(path).is_file(), path
+for card in (Path("skills/plugin/smoothstone/SKILL.md"), Path("skills/plugin/smoothstone/tiers/S.md")):
+    guide = re.search(r"\]\(([^)]+/RECHECK.md)\)", card.read_text())
+    assert guide and (card.parent / guide[1]).is_file(), card
 print("ok   the old site points to Gantrel and setup links have repository targets")
 PY

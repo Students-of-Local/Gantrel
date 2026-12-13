@@ -45,6 +45,7 @@ for name in ("SKILL.md", "tiers/S.md", "tiers/M.md"):
         body = body.replace(f'"<{placeholder}>"', f"'<{placeholder}>'")
     if name == "tiers/S.md":
         header, body = body.split("## Rules", 1)
+        rules = rules.replace("](../../../docs/", "](../../../../docs/")
         body = header + "## Gantrel recipe builds" + "\n\n" + rules + "\n\n" + "## Rules for other workflows" + body
         body = body.replace("## Recipe steps", "## Manual recipe steps outside Gantrel")
     example = "stone strength load=3kg at=tip dir=down fixed=bottom"

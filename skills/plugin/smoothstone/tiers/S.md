@@ -26,6 +26,9 @@ NEXT loop, answer rule and examples below. Keep the separate doctor and non-reci
   and the real supports. For the side-printed hook, downward on the wall is `dir=-y`.
   Ask for missing inputs. Never use a generic example as a load case.
 
+For a sourced STL, [check the drawing](../../../../docs/RECHECK.md) after the build.
+After a reset, rerun `gantrel-check` with the saved review path and check the Stone job again.
+
 ## Rules for other workflows
 - For a supplied STL, run stone check on the file. Report failed checks. A passing check does not prove a physical print succeeded.
 - Run the NEXT line that stone printed last. One exception: when stone show lists
