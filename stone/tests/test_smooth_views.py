@@ -97,3 +97,36 @@ def test_smooth_light_costs_little_memory_over_flat():
     _, p_flat = peak(lambda: C._panel(v, f, rgb, 30, 15, v.mean(0), 25, 360))
     _, p_smooth = peak(lambda: C._panel(v, f, rgb, 30, 15, v.mean(0), 25, 360, cn=cn))
     assert p_smooth <= 1.3 * p_flat, (p_smooth / 1e6, p_flat / 1e6)
+
+
+def test_whole_views_preserve_depth_without_mesh_expansion(tmp_path, monkeypatch):
+    """The 92 mm guard expanded from 28,052 to over four million triangles for a preview."""
+    import pytest
+
+    if not trimesh.ray.has_embree:
+        pytest.skip("no Embree backend on this platform")
+
+    def no_expansion(*args, **kwargs):
+        pytest.fail("a preview must not subdivide the mesh when ray tracing is available")
+
+    monkeypatch.setattr(C, "_fine", no_expansion)
+    near = trimesh.creation.box((30, 1, 30)).apply_translation((0, -3, 0))
+    far = trimesh.creation.box((90, 1, 90)).apply_translation((0, 3, 0))
+    mesh = trimesh.util.concatenate([near, far])
+    rgb = np.repeat([[255, 0, 0], [0, 0, 255]], len(near.faces), axis=0)
+    path = tmp_path / "depth.png"
+    assert C.render(mesh, rgb, path, px=160) == 2
+    image = np.array(Image.open(path))
+    # The red plate is in front from -Y, hidden by the blue plate from +Y.
+    assert image[80, 80, 0] > 100 and image[80, 80, 2] == 0
+    assert image[80, 240, 2] > 100 and image[80, 240, 0] == 0
+    assert image[80, 40, 2] > 100
+
+
+def test_views_work_without_embree(monkeypatch, tmp_path):
+    monkeypatch.setattr(trimesh.ray, "has_embree", False)
+    box = trimesh.creation.box((3, 2, 3))
+    rgb = np.full((len(box.faces), 3), [0, 180, 0])
+    path = tmp_path / "fallback.png"
+    assert C.render(box, rgb, path, views=(("front", 0, 0),), px=96) == 1
+    assert Image.open(path).getpixel((48, 48))[1] > 100

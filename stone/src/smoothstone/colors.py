@@ -1378,8 +1378,22 @@ def _fine(v, f, cn: np.ndarray, max_edge: float = RENDER_EDGE):
     return v2, f2, idx, cn2
 
 
+def _visible_faces(intersector, center, half, rotation, size):
+    """Trace parallel rays from the pixel centers, batching the working set independently of mesh size."""
+    ids = np.empty(size * size, dtype=np.int32)
+    step = 2 * half / size
+    for offset in range(0, len(ids), PIXEL_CHUNK):
+        block = ids[offset:offset + PIXEL_CHUNK]
+        y, x = np.divmod(np.arange(offset, offset + len(block)), size)
+        pixels = np.column_stack(((x + 0.5) * step - half, np.full(len(block), -half), half - (y + 0.5) * step))
+        origins = pixels @ rotation + center
+        direction = np.broadcast_to(rotation[1], origins.shape)
+        block[:] = intersector.intersects_first(origins, direction)
+    return ids.reshape(size, size)
+
+
 def _panel(v, f, face_rgb, az, elev, center, half, px, title="", numbers=None, show=None, clip=False, font=None,
-           ss: int = SUPERSAMPLE, cn: np.ndarray | None = None, light=None):
+           ss: int = SUPERSAMPLE, cn: np.ndarray | None = None, light=None, intersector=None):
     """One flat-shaded orthographic view as a PIL image, `half` mm from the center to each edge.
     Drawn at `ss` times the size and box-filtered down, so a smooth edge does not show as pixel
     stairs that a reader (or the blind judge) takes for a stepped paint line. With `cn` (from
@@ -1388,24 +1402,28 @@ def _panel(v, f, face_rgb, az, elev, center, half, px, title="", numbers=None, s
     from PIL import Image, ImageDraw
     from scipy import ndimage
 
-    t = ((v - center) @ _rot(az, elev).T)[f]
+    rotation = _rot(az, elev)
+    t = ((v - center) @ rotation.T)[f]
     n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
     n /= np.linalg.norm(n, axis=1)[:, None] + 1e-12
-    cen = t.mean(1)
-    vis = n[:, 1] < 0
-    if clip:  # a close-up: only the faces around the spot
-        vis &= (np.abs(cen[:, 0]) < half * 1.5) & (np.abs(cen[:, 2]) < half * 1.5)
-    order = np.where(vis)[0]
-    order = order[np.argsort(-cen[order, 1])]  # far first
     P = px * ss
     scale = P / (2 * half)
     sx = t[:, :, 0] * scale + P / 2
     sy = P / 2 - t[:, :, 2] * scale
-    ids = Image.new("I", (P, P), -1)
-    d = ImageDraw.Draw(ids)
-    for i in order:
-        d.polygon([(sx[i, 0], sy[i, 0]), (sx[i, 1], sy[i, 1]), (sx[i, 2], sy[i, 2])], fill=int(i))
-    idbuf = np.asarray(ids, dtype=np.int64)
+    if intersector is not None:
+        idbuf = _visible_faces(intersector, center, half, rotation, P)
+    else:
+        cen = t.mean(1)
+        vis = n[:, 1] < 0
+        if clip:  # a close-up: only the faces around the spot
+            vis &= (np.abs(cen[:, 0]) < half * 1.5) & (np.abs(cen[:, 2]) < half * 1.5)
+        order = np.where(vis)[0]
+        order = order[np.argsort(-cen[order, 1])]  # far first
+        ids = Image.new("I", (P, P), -1)
+        d = ImageDraw.Draw(ids)
+        for i in order:
+            d.polygon([(sx[i, 0], sy[i, 0]), (sx[i, 1], sy[i, 1]), (sx[i, 2], sy[i, 2])], fill=int(i))
+        idbuf = np.asarray(ids, dtype=np.int64)
     img = np.full((P, P, 3), 136, np.float64)
     hit = idbuf >= 0
     fid = idbuf[hit]
@@ -1472,17 +1490,27 @@ def render(mesh, face_rgb: np.ndarray, out_png: Path, views=(("front", 0.0, 0.0)
     """Flat-shaded views of the whole mesh with per-face colors (and each region's number when
     given), one square panel per (name, azimuth, elevation). Returns the number of panels."""
     from PIL import ImageFont
+    from trimesh import ray
 
     v = np.asarray(mesh.vertices, float)
     f = np.asarray(mesh.faces)
     center = (v.min(0) + v.max(0)) / 2
     half = float(np.linalg.norm(v - center, axis=1).max()) * 1.04
-    v, f, idx, cn = _fine(v, f, corner_normals(v, f))
-    face_rgb = np.asarray(face_rgb, float)[idx]
-    numbers = None if numbers is None else np.asarray(numbers)[idx]
+
+    # Reuse one surface index across the entire sheet. The fallback is for platforms
+    # without an Embree wheel, where ray queries via rtree would dominate the build.
+    cn = corner_normals(v, f)
+    intersector = None
+    if ray.has_embree:
+        intersector = ray.ray_pyembree.RayMeshIntersector(mesh)
+    else:
+        v, f, idx, cn = _fine(v, f, cn)
+        face_rgb = np.asarray(face_rgb, float)[idx]
+        numbers = None if numbers is None else np.asarray(numbers)[idx]
     font = ImageFont.load_default(size=max(12, px // 26))
     panels = [_panel(v, f, np.asarray(face_rgb, float), az, el, center, half, px, title=name,
-                     numbers=numbers, show=show, font=font, cn=cn) for name, az, el in views]
+                     numbers=numbers, show=show, font=font, cn=cn, intersector=intersector)
+              for name, az, el in views]
     _sheet(panels, cols or len(panels), out_png)
     return len(panels)
 
