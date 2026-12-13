@@ -31,7 +31,6 @@ FEATS = R[6];
 OPEN = R[4];
 gap = clearance;
 side = wall;
-roof = 6.4;            // 3.8 mm head pocket over a 2.6 mm web
 rail_t = 4.8;
 rail_in = clamp(0.11 * W, 6, 14);
 front = tabs ? -7.5 : -3.2;
@@ -53,6 +52,10 @@ rail_front = tabs ? snap_rear + 1.5 : 0;
 bore_d = iso273_medium(screw);
 head_d = 2 * screw + 1;        // 8.2 mm pan head (DIN 7981 ST4.2) plus room
 head_depth = screw - 0.2;      // 3.1 mm pan head plus room
+// evals/engineering_grade.py in-plane yield (MPa), safety 2. Size the web above the head pockets.
+allow = (material == "PLA" ? 50 : 47) / 2;
+arm = W / 2 + gap + side;
+roof = max(6.4, head_depth + ceil(5 * sqrt(6 * load * arm / ((rear - front) * allow))) / 5);
 hx = [rail_in + 10, W - rail_in - 10];
 hole_x = hx[1] - hx[0] >= 10 ? hx : [W / 2];
 hole_y = [0.25 * D, 0.75 * D];
@@ -149,7 +152,7 @@ sec_x = (rail_in + hole_x[0] - head_d / 2) / 2;
 echo(stone_eng = concat([
     ["frame", M],
     ["clearance", gap],
-    ["load", [["n", load], ["dir", "-z"], ["arm", W / 2 + gap + side], ["b", rear - front], ["h", roof],
+    ["load", [["n", load], ["dir", "-z"], ["arm", arm], ["b", rear - front], ["h", roof],
               ["across_layers", false],
               ["section", [["at", xf_pt(M, [sec_x, D / 2, H + gap + roof / 2])], ["b_dir", xf_dir(M, [0, 1, 0])],
                            ["h_dir", xf_dir(M, [0, 0, 1])]]]]],

@@ -167,3 +167,43 @@ def test_driven_geometry(tmp_path, openscad):
         assert rotation == pytest.approx(delta, abs=.00001)
         travel = measure("track", angle, offset)-start
         assert travel == pytest.approx(-40*delta, abs=.001)
+
+
+@pytest.mark.parametrize("rack_first", [True, False])
+@pytest.mark.parametrize("helix,module,shift", [(0, 1, 1), (23, 2, -.4), (-17, 1.5, .3)])
+def test_rack_shift_inverse(tmp_path, openscad, rack_first, helix, module, shift):
+    lib = Path(__file__).resolve().parents[1] / "vendor/BOSL2"
+    src, out = tmp_path / "shift.scad", tmp_path / "shift.echo"
+    a, b = (0, 20) if rack_first else (20, 0)
+    src.write_text(f"""include <{lib}/std.scad>
+        include <{lib}/gears.scad>
+        desired={module}*(10/cos({helix})+({shift}));
+        x=get_profile_shift(desired,{a},{b},{helix},mod={module});
+        assert(approx(x,{shift}),x);
+        assert(approx(gear_dist({a},{b},{helix},x/3,2*x/3,mod={module}),desired));
+        echo(true);
+    """)
+    subprocess.run([openscad, "--hardwarnings", "-o", out, src], timeout=40, check=True)
+    assert out.read_text().strip() == "ECHO: true"
+
+
+@pytest.mark.parametrize("first", [True, False])
+@pytest.mark.parametrize("ring", [10, 20, 60])
+def test_ring_inverse_domain(tmp_path, openscad, first, ring):
+    lib = Path(__file__).resolve().parents[1] / "vendor/BOSL2"
+    src, out = tmp_path / "internal.scad", tmp_path / "internal.echo"
+    a, b = (ring, 20) if first else (20, ring)
+    src.write_text(f"""include <{lib}/std.scad>
+        include <{lib}/gears.scad>
+        function shift(d)=get_profile_shift(d,{a},{b},mod=1,internal{1 if first else 2}=true);
+        assert(is_nan(shift(19.5)));
+        assert(approx(shift(20),0));
+        assert(shift(21)>0);
+        echo(true);
+    """)
+    subprocess.run([openscad, "--hardwarnings", "-o", out, src], timeout=40, check=True)
+    result = out.read_text()
+    if ring <= 20:
+        assert "ERROR: Assertion" in result and "more teeth" in result
+    else:
+        assert result.strip() == "ECHO: true"

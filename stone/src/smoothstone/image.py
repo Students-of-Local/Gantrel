@@ -189,6 +189,21 @@ def process(src: Path, out_dir: Path, box: list[int] | None = None) -> dict:
     if not src.is_file():
         raise ImageProblem(f"no file at {src}")
     out_dir.mkdir(parents=True, exist_ok=True)
+    from .find import _publish
+    from .job import _lock
+
+    with _lock(out_dir), tempfile.TemporaryDirectory(dir=out_dir) as work:
+        stage = Path(work)
+        info = _prepare(src, stage, box)
+        for key in ("source", "silhouette", "outline", "height"):
+            info[key] = str(out_dir / Path(info[key]).name)
+        (stage / "info.json").write_text(json.dumps(info, indent=2) + "\n")
+        owned = {out_dir / p.name for p in stage.iterdir() if (out_dir / p.name).is_file()}
+        _publish(out_dir, stage, owned, "info.json")
+        return info
+
+
+def _prepare(src, out_dir, box):
     im = _open(src)
     if box:
         x0, y0, x1, y1 = box
@@ -256,5 +271,4 @@ def process(src: Path, out_dir: Path, box: list[int] | None = None) -> dict:
         "height": str(out_dir / "height.png"),
         "recipes": SILHOUETTE_RECIPES if kind == "silhouette" else PHOTO_RECIPES,
     }
-    (out_dir / "info.json").write_text(json.dumps(info, indent=2) + "\n")
     return info

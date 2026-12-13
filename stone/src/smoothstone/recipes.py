@@ -390,10 +390,9 @@ FALSE = {"false", "no", "off", "0", "n"}
 
 def _num(p: Param, raw: str) -> float:
     s = raw.strip().lower()
-    for suffix in filter(None, [p.unit.lower(), "mm", "deg", "%"]):
-        if s.endswith(suffix) and len(s) > len(suffix):
-            s = s[: -len(suffix)].strip()
-            break
+    suffix = p.unit.lower()
+    if suffix and s.endswith(suffix):
+        s = s[:-len(suffix)].strip()
     v = float(s)
     if not math.isfinite(v):
         raise ValueError(raw)

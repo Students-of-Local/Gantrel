@@ -17,7 +17,6 @@ WALL_PERCENTILE = 3
 OVERHANG_COS = math.cos(math.radians(45))
 REST_TOL = 0.05  # mm
 CONTACT_TOL = 0.1  # mm
-BED_SKIP = 0.2  # mm
 # The bed chamfer (lib/stone.scad BED_CHAMFER) steps 0.4 mm in over the first 0.4 mm: a 45 degree
 # slope built from ledges. A downward face lying wholly below this height is that slope, not an
 # overhang.
@@ -135,7 +134,7 @@ def thinnest_wall(mesh, samples: int = WALL_SAMPLES, seed: int = 0) -> float | N
     idx_ray, loc = got
     if len(idx_ray) == 0:
         return None
-    dist = np.linalg.norm(loc - origins[idx_ray], axis=1)
+    dist = np.linalg.norm(loc - pts[idx_ray], axis=1)
     dist = dist[dist > 5e-3]  # drop self hits from float error
     if len(dist) == 0:
         return None
@@ -211,7 +210,13 @@ def largest_gap(mesh, cx: float, cy: float, r: float, z: float, px: float = GAP_
 def grille_results(mesh, log: str | None) -> list[Result]:
     out = []
     for m in GRILLE_ECHO.finditer(log or ""):
-        cx, cy, r, z = (float(m[i]) for i in range(1, 5))
+        try:
+            cx, cy, r, z, setting = (float(m[i]) for i in (1, 2, 3, 4, 6))
+            if r <= 0 or not 0 < z < mesh.extents[2] or not all(map(math.isfinite, (cx, cy, r, setting))):
+                raise ValueError
+        except ValueError:
+            out.append(Result("finger_gap", False, None, "invalid grille measurement"))
+            continue
         gap = largest_gap(mesh, cx, cy, r, float(mesh.bounds[0][2]) + z)
         out.append(Result("finger_gap", gap <= MAX_FINGER_GAP, round(gap, 1),
                           f"largest opening {gap:.1f} mm (max {MAX_FINGER_GAP:.0f} mm, the test finger)",
@@ -269,7 +274,10 @@ def check_mesh(mesh, recipe=None, params=None, bed=None, log=None) -> list[Resul
     # caches it reads are filled here first, so the thread only reads them
     from concurrent.futures import ThreadPoolExecutor
 
-    from . import slicer
+    try:
+        from . import printable, slicer
+    except ImportError as exc:
+        return out + [Result("dependencies", False, None, f"print checks unavailable: {exc}")]
 
     mesh.bounds, mesh.triangles, mesh.faces
     with ThreadPoolExecutor(1) as pool:
@@ -288,7 +296,12 @@ def _check_rest(mesh, out, sliced, recipe, params, bed, log, max_bodies, max_ove
     out.append(Result("slicer", not bad, bad or "ok", "; ".join(bad) or "no non-manifold edges or zero-area faces",
                       advice="a slicer will report this mesh as broken; rebuild the part with stone build"))
 
-    bodies = len(mesh.split(only_watertight=False))
+    shells = mesh.split(only_watertight=False)
+    outer = [s for s in shells if s.volume > 0 and s.is_volume]
+    bodies = len(shells)
+    for s in shells:
+        if s.is_watertight and s.volume < 0 and any(o.contains(s.vertices).all() for o in outer):
+            bodies -= 1
     out.append(Result("bodies", bodies <= max_bodies, bodies,
                       f"{bodies} bodies (max {max_bodies})",
                       advice="the part is in separate pieces; make them touch or overlap"))
@@ -342,25 +355,34 @@ def _check_rest(mesh, out, sliced, recipe, params, bed, log, max_bodies, max_ove
                                  "the bottom edge 0.4 mm, as soft_extrude and bed_chamfer do",
                           direction="up", need=MIN_BED_EDGE, measured=inset))
 
-    out.extend(grille_results(mesh, log))
+    grilles = grille_results(mesh, log)
+    if recipe and recipe.name == "fan_guard" and not grilles:
+        grilles.append(Result("finger_gap", False, None, "missing grille measurement"))
+    out.extend(grilles)
     # before min_wall: thin letters are thin walls too, and the text fix sizes both at once
     out.extend(text_results(log))
 
     wall = thinnest_wall(mesh)
     need_wall = recipe.min_wall if recipe else MIN_WALL
     if wall is None:
-        out.append(Result("min_wall", True, None, "skipped (no ray engine or no hits)"))
+        out.append(Result("min_wall", False, None, "unmeasured (no ray engine or no hits)",
+                          advice="check the ray engine and mesh, then measure again"))
     else:
         out.append(Result("min_wall", wall >= need_wall, round(wall, 2),
                           f"thinnest wall {wall:.2f} mm (need {need_wall} mm)",
                           advice="a wall is too thin; make it thicker",
                           direction="up", need=need_wall, measured=wall))
 
-    face_zmin = tri_z.min(axis=1)
-    face_zmax = tri_z.max(axis=1)
-    over = (nz < -OVERHANG_COS - 1e-3) & (face_zmin > zmin + BED_SKIP) & (face_zmax > zmin + CHAMFER_ZONE)
+    # Clip each triangle at the chamfer plane by similar triangles, independent of tessellation.
+    over = nz < -OVERHANG_COS - 1e-3
+    a, b, c = np.sort(tri_z[over] - zmin - CHAMFER_ZONE, axis=1).T
+    share = (a >= 0).astype(float)
+    low = (a < 0) & (b >= 0)
+    high = (b < 0) & (c > 0)
+    share[low] = 1 - a[low]**2 / ((b - a)[low] * (c - a)[low])
+    share[high] = c[high]**2 / ((c - a)[high] * (c - b)[high])
     total = float(areas.sum())
-    frac = float(areas[over].sum()) / total if total > 0 else 0.0
+    frac = float((areas[over] * share).sum()) / total if total > 0 else 0.0
     out.append(Result("overhang", frac <= max_overhang, round(frac, 4),
                       f"{frac * 100:.1f}% of the surface hangs past 45 deg "
                       f"(max {max_overhang * 100:.0f}%)",
@@ -371,8 +393,11 @@ def _check_rest(mesh, out, sliced, recipe, params, bed, log, max_bodies, max_ove
     if recipe is not None and recipe.dims:
         try:
             want = recipe.expected_dims(recipe.merged(params or {}))
-        except (ValueError, TypeError, ZeroDivisionError, KeyError) as e:
-            out.append(Result("dims", True, None, f"skipped ({e})"))
+            if set(want) != set(recipe.dims) or not all(math.isfinite(v) and v > 0 for v in want.values()):
+                raise ValueError("expected positive finite x, y or z dimensions")
+        except (ValueError, TypeError, ArithmeticError, KeyError) as e:
+            out.append(Result("dims", False, None, f"invalid dimensions {recipe.dims}: {e}",
+                              advice="correct the recipe dimension expressions"))
         else:
             tol = recipe.dims_tol
             axes = {"x": 0, "y": 1, "z": 2}
@@ -416,11 +441,13 @@ def layer_checks(mesh, recipe=None, bed=None, rep=None) -> list[Result]:
                       advice="a cross-section does not close, so the slicer guesses the inside; rebuild the part"))
     grid = printable.occupancy(mesh)
     if grid is None:
-        out.append(Result("tipping", True, None, "skipped (no ray engine)"))
+        out.append(Result("tipping", False, None, "unmeasured (no ray engine)",
+                          advice="check the ray engine and measure again"))
         return out
     angle = printable.tip_angle(mesh, grid)
     if angle is None:
-        out.append(Result("tipping", True, None, "skipped (nothing on the bed)"))
+        out.append(Result("tipping", False, None, "unmeasured (nothing on the bed)",
+                          advice="place a flat base on the bed"))
     else:
         out.append(Result("tipping", angle >= printable.TIP_MIN, round(angle, 1),
                           f"leans {angle:.0f} deg before it tips (need {printable.TIP_MIN:.0f})",
