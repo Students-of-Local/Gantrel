@@ -27,6 +27,7 @@ NEXT loop, answer rule and examples below. Keep the separate doctor and non-reci
   Ask for missing inputs. Never use a generic example as a load case.
 
 ## Rules for other workflows
+- For a supplied STL, run stone check on the file. Report failed checks. A passing check does not prove a physical print succeeded.
 - Run the NEXT line that stone printed last. One exception: when stone show lists
   "Not placed yet", add those sizes to the stone set line first.
 - Think in at most 3 short lines, then call the tool.

@@ -89,9 +89,11 @@ def test_set_points_a_figure_without_photos_at_find(jobenv, monkeypatch):
 def test_set_after_a_given_photo_goes_to_build(jobenv, monkeypatch, tmp_path):
     monkeypatch.setenv("STONE_RECIPES", str(REPO / "recipes"))
     stone("new", "A mini figure of Ada Lovelace, 80 mm tall")
-    from PIL import Image
-    Image.new("RGB", (64, 64), "white").save(tmp_path / "me.png")
-    stone("image", str(tmp_path / "me.png"))
+    from PIL import Image, ImageDraw
+    im = Image.new("RGB", (64, 64), "white")
+    ImageDraw.Draw(im).rectangle((16, 12, 48, 52), fill="black")
+    im.save(tmp_path / "me.png")
+    assert stone("image", str(tmp_path / "me.png"))[1] == 0
     assert stone("set", "figure", "height=80")[2] == "stone build"
 
 

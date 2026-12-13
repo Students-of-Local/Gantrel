@@ -3,7 +3,7 @@ name: smoothstone
 description: Make 3D printable parts that look designed, from a text request or a picture, by choosing and setting tested parametric recipes with the stone CLI. Works for small local models (tier S), mid models (M) and large models (L), and keeps its state on disk so it survives context compaction. Use when someone asks for a printable part, an STL, a 3D model for a printer, or something to 3D print from a photo or drawing.
 ---
 
-# smoothstone
+# Gantrel Stone
 
 The request follows `</skill>`. Use one absolute working directory for the whole job.
 Check `stone status` there. If it contains another job, choose a fresh directory for the new part.
@@ -30,10 +30,9 @@ For other tiers, follow the card and each complete NEXT command in the foregroun
 Stop at questions. Never run a command with an unfilled placeholder.
 After a successful build and its checks, run `gantrel-studio --job ./stone-job --detach` once
 from the same absolute directory if available. Return its Open Gantrel Studio link as printed.
-If stone is missing, point to https://github.com/Students-of-Local/Gantrel#local-studio-plugin
-(Smoothstone commit `132a9d49e9304db1360981da7543e1ec21e5c7a6`). Never install it yourself.
+If stone is missing, point to https://github.com/Students-of-Local/Gantrel#local-studio-plugin. Never install it yourself.
 
-stone turns a request into a print-ready STL. The model picks a recipe and sets its numbers;
+Stone is Gantrel’s printable parts tool. It turns a request into an STL. The model picks a recipe and sets its numbers;
 stone builds the part with OpenSCAD, checks that it prints (watertight, clean for a slicer, one piece,
 flat base, walls, overhangs, size, and layer by layer as a slicer cuts it: `stone slice`), and keeps every step in a job folder. Every stone message ends with one
 line, NEXT: <command>, and `stone status` repeats it, so a model that loses its context goes on

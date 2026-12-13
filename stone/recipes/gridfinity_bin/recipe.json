@@ -109,6 +109,7 @@
  "dims_tol": 0.6,
  "max_bodies": 1,
  "max_overhang": 0.06,
+ "min_wall": 0.6,
  "fix": {
   "min_wall": {
    "param": "wall",
