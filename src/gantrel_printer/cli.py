@@ -508,7 +508,7 @@ def cmd_plan(args):
         nxt = (f"Tell the person the orientation, supports, time and filament. gantrel-printer slice has no "
                f"{p['material']} profile: slice in OrcaSlicer, Bambu Studio or the printer's own slicer with the "
                f"settings above, the part turned as shown (or the --write-oriented file)")
-    out(args, p, "\n".join(lines), nxt)
+    out(args, p, "\n".join(lines), m.repair_advice or nxt)
     return 0
 
 

@@ -15,10 +15,21 @@ Catch fabrication, thermal, signal-integrity, EMC, and BOM errors before generat
 
 ## Steps
 
-1. Extract EVERY exact number from the prompt (never copy example values).
-2. Compute annular ring `(pad - drill)/2`, LDO `power_w = (Vin - Vout)*Iout`, `tj_c = Ta + power_w*Rth_ja`, or `fc_hz = 1/(2*pi*R*C)` to final decimal numbers.
-3. Evaluate every limit strictly: if ANY `actual < min` or `tj_c > Tj_max`, set `"verdict": "FAIL"`; set `"PASS"` only when ALL checks pass.
-4. When structured JSON is requested, output ONLY one valid raw JSON object (`{...}`) with evaluated decimal numbers (NEVER write math operators inside JSON, NEVER emit `<tool_call>` or XML), exact booleans (`true`/`false`), and exact requested keys.
+For a physical candidate with source measurements, follow [Recheck](../../../docs/RECHECK.md).
+After a context reset, run `gantrel-check /absolute/review` with the saved job path before editing.
+
+1. Choose one check per calculation. Copy only the request or measured values in the named units. Ask for missing inputs. Use `gantrel-pcb` or `python3 src/gantrel_printer/plan/pcb_verify.py` from Gantrel. Append the check name and a separate `name=value` for each field.
+
+   | Check | Required fields |
+   | --- | --- |
+   | `fab` | `trace_mm space_mm via_drill_mm via_pad_mm copper_to_edge_mm` |
+   | `ldo` | `vin_v vout_v iout_a ta_c rth_ja_c_per_w tj_max_c` |
+   | `rc` | `r_ohm c_farad` |
+   | `trace` | `current_a temp_rise_c copper_oz external` (true or false) |
+
+2. For `fab`, add `profile=standard` only when the standard profile below is requested. Otherwise omit the profile and supply all five shop limits with `min_trace_mm min_space_mm min_drill_mm min_annular_ring_mm min_edge_mm`. Confirm the echoed inputs, including defaults, against the source before accepting a result.
+3. `INCOMPLETE` means ask for the missing or invalid values. Report all `FAIL` errors. `CALCULATED` gives a value without a pass decision. A `PASS` covers only the named check. Require independent ERC, DRC, datasheet and BOM checks before release.
+4. For a JSON request, return only the requested keys, numeric results and booleans in a valid JSON object.
 
 ## Rules and checks
 
@@ -51,8 +62,10 @@ Catch fabrication, thermal, signal-integrity, EMC, and BOM errors before generat
   - Place `100 nF` ceramic decoupling capacitors **`adjacent_to_ic_power_pins`** (shortest loop to VCC/GND).
   - Place ESD TVS diodes **`at_external_connector`** (first component on entering I/O lines).
 - **Switching regulators:** keep the hot switching current loop (input cap, switch node, inductor) minimal (`hot_loop_rule = "minimize_loop_area"`) and keep switching inductors clear of sensitive analog traces (`keep_analog_clear = true`).
-- **KiCad pre-fab gates:**
-  - BOTH ERC (schematic) and DRC (PCB) must pass with zero unresolved errors (`require_zero_erc_drc = true`), and power input nets require `PWR_FLAG` or explicit power drivers (`require_power_driver = true`).
+- **KiCad & Backplane checkpoint release gates:**
+  - Follow the gated hardware loop in [BACKPLANE.md](../../../docs/BACKPLANE.md): `Schematic -> ERC 0 -> tight placement minimizing ratsnest -> copper zones & ground pour -> clean trace routing -> DRC 0 + Open Links 0 -> 3D STEP / SolidCraft enclosure clearance check`.
+  - BOTH ERC (schematic) and DRC (PCB) must pass with zero unresolved errors (`require_zero_erc_drc = true`), zero unrouted open links (`open_links == 0`), filled copper zones (`copper_zones_filled = true`), and power input nets require `PWR_FLAG` or explicit power drivers (`require_power_driver = true`).
+  - Run `gantrel-backplane gate checkpoint.json` to verify ERC, DRC, open links, copper zone fill, optional `.fab.json` shop minimums, and 3D enclosure clearance mechanically before generating Gerbers.
   - Cross-check pinouts and absolute max ratings against official datasheets (`verify_datasheets = true`) and verify BOM MPN matches exact PCB footprint (`verify_bom_footprint = true`).
 
 ## Sources

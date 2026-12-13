@@ -24,7 +24,7 @@ A local-AI 3D design studio for hobbyists up to professionals, starting with 3D 
 
 > **Status: planned, not released.** Gantrel has no release yet, so there is nothing to install today. These steps are the target behavior. Each one becomes true only when its test in [TESTING.md](https://github.com/Students-of-Local/Gantrel/blob/main/TESTING.md) passes, and [SUPPORTED.md](https://github.com/Students-of-Local/Gantrel/blob/main/SUPPORTED.md) is the source of truth for what works now. An agent must check SUPPORTED.md first and tell the person plainly if a step isn't supported yet.
 
-Follow [docs/agents.md](docs/agents.md) ([web](https://students-of-local.github.io/Gantrel/agents)). In short:
+Follow [docs/agents.md](docs/agents.md) ([web](https://github.com/Students-of-Local/Gantrel/blob/main/docs/agents.md)). In short:
 
 1. **Install:** [docs/setup/install.md](docs/setup/install.md). Check: `fonsviva status` prints `Fonsviva <version> running at http://127.0.0.1:7341`.
 2. **Connect to Fonsviva:** [docs/setup/connect-fonsviva.md](docs/setup/connect-fonsviva.md). Check: `fonsviva keys list` shows `gantrel` as `active`.
@@ -36,7 +36,7 @@ Ask before installing anything or spending money, never print keys, and never tr
 
 ## Skills
 
-Skills live in `skills/maintainer/` (for building this project) and `skills/runtime/` (used by agents inside the app). None exist yet. `skills/plugin/` holds the skills the Local Studio plugin ships; today that is smoothstone, synced from Students-of-Local/smoothstone with `scripts/sync-smoothstone.sh`, never edited by hand. Each one must be original and tested before it merges; see `skills/README.md`. Load the skill that matches your task before starting, and improve it when you learn something. Improvements to the smoothstone skill (including what its own closing rule asks for) go to Students-of-Local/smoothstone and come back here through `scripts/sync-smoothstone.sh`; the other plugin skills, such as printers, are edited in this repo.
+Read [skills/README.md](skills/README.md) and the skill for the task. Edit the recipe engine in `stone/` and its cards in `stone/skill/`. Run `scripts/sync-smoothstone.sh` after a card or preamble change. Test the generated plugin with `tests/plugin/check.sh` and follow [stone/AGENTS.md](stone/AGENTS.md) for builds and evals.
 
 ## Testing and honesty
 
@@ -56,7 +56,7 @@ Gantrel ships on two channels, Stable and Dev (no nightly). See `RELEASES.md`. N
 - `TESTING.md`, `SUPPORTED.md`, `BENCHMARKS.md`: accuracy, honest scope and model benchmarks
 - `skills/maintainer/`, `skills/runtime/`: original, tested skills
 - `plugin.toml`, `skills/plugin/`: the Local Studio plugin package and its skills
-- `scripts/sync-smoothstone.sh`: re-imports the smoothstone skill at a pinned commit
+- `scripts/sync-smoothstone.sh`: generates the plugin cards from local sources
 - `tests/plugin/check.sh`: checks the plugin manifest and that the sync is clean
 - `models/`: per-model instructions
 - `tests/`, `benchmarks/results/`: tests and published results

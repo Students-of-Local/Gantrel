@@ -45,13 +45,21 @@ Planning only reads files. It never talks to a printer, and it never starts a pr
 
    | Exit | Output starts with | What it means | What you do |
    |---|---|---|---|
-   | 0 | `Plan for` | A plan that passed every check | Go to step 4 |
+   | 0 | `Plan for` | The settings passed. Check the mesh warnings | Go to step 4 |
    | 1 | `REFUSED: the part is` | The part is bigger than this printer builds | Go to step 5 |
    | 1 | `REFUSED:` (anything else) | This printer cannot print this filament | Go to step 5 |
    | 1 | `ERROR (mesh)` | The file is broken, too big, or not a mesh | Tell the person the error and its advice |
    | 1 | `ERROR (config)` | Unknown printer or filament | Run `gantrel-printer profiles`, fix the name, run again |
 
-4. Tell the person, in this order, using the numbers the command printed:
+4. Read every `part warning:` first (`part.warnings` in JSON). A settings pass does not verify the mesh.
+   If the mesh is open, non-manifold or has inconsistent winding, stop before slicing. Ask for a repaired
+   export and rerun the plan. Do not rely on the weight or support estimates from the damaged mesh.
+   Check the repaired file with `gantrel-printer risk <file> --printer <name> --material <filament> --json`.
+   The `closed` rule must pass. Turning a single triangle backwards on a cube leaves no holes but makes
+   its three edges disagree with their neighbors. Turning the whole cube inside out is different:
+   the reader can reverse every face together.
+
+   For a usable mesh, report the numbers the command printed:
    - Orientation: the `Orientation:` line (the rotation and the reason).
    - Supports: the `Supports:` line.
    - Time: the `Time:` line. Say it is Gantrel's estimate, and the slicer's number is better.

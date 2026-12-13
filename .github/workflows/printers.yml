@@ -5,18 +5,30 @@ on:
     branches: [main]
   pull_request:
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   test:
     runs-on: ubuntu-latest
-    # The suite takes about 10 minutes and apt has taken up to 9 for ffmpeg; 15 cancelled #21 and #25 mid-suite.
+    # The suite runs in parallel with pytest-xdist; apt has taken up to 9 minutes for ffmpeg on slow mirrors.
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          enable-cache: true
       # The watch tests check the timelapse MP4 with ffmpeg and ffprobe; without them that test is skipped.
       - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends ffmpeg
         timeout-minutes: 12
-      - run: uv run --python 3.12 pytest -v --durations=10 -o faulthandler_timeout=120
+      - name: Run unit and integration tests in parallel
+        env:
+          OPENBLAS_NUM_THREADS: "1"
+          OMP_NUM_THREADS: "1"
+        run: uv run --with pytest-xdist==3.8.0 --python 3.12 pytest -n auto -k "not in_budget and not plans_fast" -v --durations=10 -o faulthandler_timeout=120
+      - name: Run wall-clock performance budget tests uncontended
+        run: uv run --python 3.12 pytest -k "in_budget or plans_fast" -v --durations=10 -o faulthandler_timeout=120
       # Every shared printer pack must pass its check: a refusal fails the build; findings are printed for the
       # reviewer, who compares them with the ones listed in the pull request (profiles/community/README.md).
       - run: uv run --python 3.12 gantrel-printer pack check profiles/community/*.json
@@ -32,6 +44,8 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          enable-cache: true
       - run: sudo apt-get update -q && sudo apt-get install -y -q --no-install-recommends prusa-slicer=2.7.2+dfsg-1build2
         timeout-minutes: 12
       # Logs the version only; the corpus test fails if the slicer is missing, broken or another version.
@@ -50,6 +64,8 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+        with:
+          enable-cache: true
       - run: uv run --python 3.12 pytest -v -s tests/plan/test_corpus.py
         env:
           GANTREL_CORPUS: "1"

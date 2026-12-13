@@ -1,0 +1,1917 @@
+{
+ "about": "Facts for stone's print-failure physics (failsim.py): convection, melt viscosity, bed adhesion and the Creality K2 profile, each with its source. A value with an assumption field is a modeling choice, not a measurement. Entries with copy_of repeat Track S's materials.json and Track T's slicer.json, citations and all, until those files are on main; failsim reads the originals first.",
+ "entries": [
+  {
+   "id": "failsim.gravity",
+   "topic": "failsim",
+   "key": "gravity",
+   "value": 9.80665,
+   "unit": "m/s2",
+   "note": "Standard gravity; weight of strands, beads and parts.",
+   "quote": "It is a constant defined by ISO standard 80000 as 9.80665 m/s2",
+   "source": "Wikipedia, Standard gravity",
+   "cite": "Standard gravity (ISO 80000)",
+   "url": "https://en.wikipedia.org/wiki/Standard_gravity",
+   "checked": "2026-11-24"
+  },
+  {
+   "id": "failsim.h_still",
+   "topic": "failsim",
+   "key": "h_still",
+   "value": 10,
+   "unit": "W/(m2 K)",
+   "note": "Convection from the part's walls in still air (fan off). The paper uses it for its PLA beads; a 0.4 mm bead loses about six times as much (failsim.churchill_chu), so stone keeps it for walls only.",
+   "quote": "Convective heat Transfer coefficient h 10 W·m−2K−1 Natural convection of air",
+   "source": "He, Zhu, Zhang, Yang, Investigation on Bridging Defects in 3D-Printed Polylactic Acid Beams Using Fused Filament Fabrication, Polymers 2026, 18(2), 261, Table 3",
+   "cite": "Polymers 2026 18:261 PLA bridging, Table 3",
+   "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12845589/",
+   "checked": "2026-11-24",
+   "assumption": "With the fan off the part's walls lose 10 W/(m2 K), the value a paper used for beads in still air"
+  },
+  {
+   "id": "failsim.pla.k",
+   "topic": "failsim",
+   "key": "pla.k",
+   "value": 0.13,
+   "unit": "W/(m K)",
+   "note": "PLA thermal conductivity, same table; carries heat up the printed column, and checks the bead is thin enough for a lumped model (Biot number).",
+   "quote": "Thermal conductivity k 0.13 W·m−1K−1",
+   "source": "He, Zhu, Zhang, Yang, Investigation on Bridging Defects in 3D-Printed Polylactic Acid Beams Using Fused Filament Fabrication, Polymers 2026, 18(2), 261, Table 3",
+   "cite": "Polymers 2026 18:261 PLA bridging, Table 3",
+   "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12845589/",
+   "checked": "2026-11-24"
+  },
+  {
+   "id": "failsim.petg.k",
+   "topic": "failsim",
+   "key": "petg.k",
+   "value": 0.21,
+   "unit": "W/(m K)",
+   "note": "PETG thermal conductivity, printed solid, at 50 to 60 C (0.211 and 0.207).",
+   "quote": "50.05 +- 0.25 0.211 +- 0.006; 59.78 +- 0.31 0.207 +- 0.006 (T C, k W/mK, PET G 100%)",
+   "source": "Experimental Investigation of Thermal Conductivity of Selected 3D-Printed Materials, Materials 2025, 18(17), 3950, the 100% infill table",
+   "cite": "Materials 2025 18:3950",
+   "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12428860/",
+   "checked": "2026-11-24"
+  },
+  {
+   "id": "failsim.pla.cp",
+   "topic": "failsim",
+   "key": "pla.cp",
+   "value": 1400,
+   "unit": "J/(kg K)",
+   "note": "PLA specific heat for the lumped bead cooling.",
+   "quote": "with K = 0.20 W·m−1·K−1, ρ = 1240 kg·m−3, and C = 1400 J·kg−1·K−1",
+   "source": "Bhandari and Lopez-Anido, Discrete-Event Simulation Thermal Model for Extrusion-Based Additive Manufacturing of PLA and ABS, Materials 2020, 13(21), 4985",
+   "cite": "Materials 2020 13:4985 PLA and ABS thermal model",
+   "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7664205/",
+   "checked": "2026-11-24"
+  },
+  {
+   "id": "failsim.abs.cp_k",
+   "topic": "failsim",
+   "key": "abs.cp_k",
+   "value": [
+    [
+     0,
+     0.23,
+     780
+    ],
+    [
+     50,
+     0.25,
+     1040
+    ],
+    [
+     100,
+     0.28,
+     1490
+    ],
+    [
+     150,
+     0.29,
+     1710
+    ],
+    [
+     200,
+     0.31,
+     1865
+    ],
+    [
+     250,
+     0.33,
+     2020
+    ]
+   ],
+   "unit": "C, W/(m K), J/(kg K)",
+   "note": "ABS conductivity and specific heat by temperature (their Table 5, from Zhou et al.). stone averages cp from Tg up to the nozzle temperature and k from room air up to Tg. PETG has no sourced specific heat for its melt: stone uses PLA's and says so.",
+   "quote": "Temperature (°C) Thermal Conductivity Specific Heat Capacity Density 0 0.23 780 1050 50 0.25 1040 1050 100 0.28 1490 1050 150 0.29 1710 1050 200 0.31 1865 1050 250 0.33 2020 1050",
+   "source": "Bhandari and Lopez-Anido, Discrete-Event Simulation Thermal Model for Extrusion-Based Additive Manufacturing of PLA and ABS, Materials 2020, 13(21), 4985",
+   "cite": "Materials 2020 13:4985 PLA and ABS thermal model",
+   "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7664205/",
+   "checked": "2026-11-24"
+  },
+  {
+   "id": "failsim.air",
+   "topic": "failsim",
+   "key": "air",
+   "value": [
+    [
+     300,
+     1.177,
+     1.575e-05,
+     0.0264,
+     0.707
+    ],
+    [
+     310,
+     1.139,
+     1.67e-05,
+     0.0271,
+     0.706
+    ],
+    [
+     320,
+     1.103,
+     1.766e-05,
+     0.0279,
+     0.705
+    ],
+    [
+     350,
+     1.009,
+     2.069e-05,
+     0.03,
+     0.702
+    ],
+    [
+     400,
+     0.8823,
+     2.613e-05,
+     0.0335,
+     0.699
+    ],
+    [
+     450,
+     0.7842,
+     3.204e-05,
+     0.0368,
+     0.698
+    ],
+    [
+     500,
+     0.7058,
+     3.839e-05,
+     0.0399,
+     0.698
+    ]
+   ],
+   "unit": "K, kg/m3, m2/s, W/(m K), -",
+   "note": "Dry air at 1 atmosphere by temperature, taken at the mean of the strand's and the air's (the film temperature).",
+   "quote": "300 1.177 1.575e-5 0.0264 0.707 ... 400 0.8823 2.613e-5 0.0335 0.699 (T K, rho, nu, k, Pr)",
+   "source": "Lienhard and Lienhard, A Heat Transfer Textbook, version 6.00, MIT, Table A.6",
+   "cite": "Lienhard 2024 Table A.6",
+   "url": "https://ahtt.mit.edu/wp-content/uploads/2024/04/AHTTv600.pdf",
+   "checked": "2026-11-24"
+  },
+  {
+   "id": "failsim.churchill_chu",
+   "topic": "failsim",
+   "key": "churchill_chu",
+   "value": "Nu = 0.36 + 0.518 Ra^(1/4) / (1 + (0.559/Pr)^(9/16))^(4/9)",
+   "unit": "formula",
+   "note": "Free convection off a horizontal cylinder, 1e-6 <= Ra <= 1e9: a strand in still air. A 0.4 mm strand loses about six times what a flat wall does, so the 10 W/(m2 K) of failsim.h_still is kept for the part's walls only.",
+   "quote": "Churchill and Chu recommend that eqn. (8.28) be used in the range 10^-6 <= RaD <= 10^9",
+   "source": "Lienhard and Lienhard, A Heat Transfer Textbook, version 6.00, MIT, eq. 8.28",
+   "cite": "Lienhard 2024 eq. 8.28",
+   "url": "https://ahtt.mit.edu/wp-content/uploads/2024/04/AHTTv600.pdf",
+   "checked": "2026-11-24",
+   "assumption": "With the fan off every line cools as a lone strand with air all around it; the lines inside a wide ledge touch, cool slower and sag more"
+  },
+  {
+   "id": "failsim.nakai_okazaki",
+   "topic": "failsim",
+   "key": "nakai_okazaki",
+   "value": "Nu = 1 / (0.8237 - ln(Pe^(1/2)))",
+   "unit": "formula",
+   "note": "Forced convection across a cylinder at Pe = Re Pr <= 0.2, where Churchill-Bernstein stops.",
+   "quote": "For Pe <= 0.2, the Nakai-Okazaki relation should be used",
+   "source": "Lienhard and Lienhard, A Heat Transfer Textbook, version 6.00, MIT, eq. 7.67",
+   "cite": "Lienhard 2024 eq. 7.67",
+   "url": "https://ahtt.mit.edu/wp-content/uploads/2024/04/AHTTv600.pdf",
+   "checked": "2026-11-24"
+  },
+  {
+   "id": "failsim.emissivity",
+   "topic": "failsim",
+   "key": "emissivity",
+   "value": 0.92,
+   "unit": "ratio",
+   "note": "How well a printed plastic radiates; about the same for ABS and PLA, and used for every plastic.",
+   "quote": "The emissivity of common 3D printing materials such as ABS and PLA were measured using a reflectivity meter and have the measured value of approximately 0.92.",
+   "source": "Emissivity Measurements of Additively Manufactured Materials, Los Alamos (OSTI 1341825)",
+   "cite": "OSTI 1341825 emissivity",
+   "url": "https://www.osti.gov/servlets/purl/1341825",
+   "checked": "2026-11-24"
+  },
+  {
+   "id": "failsim.stefan_boltzmann",
+   "topic": "failsim",
+   "key": "stefan_boltzmann",
+   "value": 5.670374e-08,
+   "unit": "W/(m2 K4)",
+   "note": "Radiation constant.",
+   "quote": "5.670374419...e-8 W/(m2 K4)",
+   "source": "Wikipedia, Stefan-Boltzmann law",
+   "cite": "Stefan-Boltzmann constant",
+   "url": "https://en.wikipedia.org/wiki/Stefan%E2%80%93Boltzmann_law",
+   "checked": "2026-11-24"
+  },
+  {
+   "id": "failsim.churchill_bernstein",
+   "topic": "failsim",
+   "key": "churchill_bernstein",
+   "value": "Nu = 0.3 + 0.62 Re^0.5 Pr^(1/3) / (1 + (0.4/Pr)^(2/3))^0.25",
+   "unit": "formula",
+   "note": "Forced convection across a cylinder for Re Pr > 0.2 and Re < 4000, a strand's range: the bead in the part-cooling fan's air. h = Nu k / d. Lienhard's worked example 7.8 (0.1 mm wire, Re 457) gives 10.69.",
+   "quote": "Below Re_D = 4000, the bracketed term [1 + (Re_D/282,000)^5/8]^4/5 is ~ 1",
+   "source": "Lienhard and Lienhard, A Heat Transfer Textbook, version 6.00, MIT, eq. 7.66",
+   "cite": "Lienhard 2024 eq. 7.66",
+   "url": "https://ahtt.mit.edu/wp-content/uploads/2024/04/AHTTv600.pdf",
+   "checked": "2026-11-24"
+  },
+  {
+   "id": "failsim.fan_air_speed",
+   "topic": "failsim",
+   "key": "fan_air_speed",
+   "value": 5,
+   "unit": "m/s",
+   "note": "Air speed over the bead with the part fan at full speed. No maker publishes it.",
+   "source": "stone assumption",
+   "cite": "assumption",
+   "url": "",
+   "checked": "2026-11-24",
+   "range": [
+    2,
+    10
+   ],
+   "assumption": "Part-cooling air speed at the nozzle, 2 to 10 m/s; 5 used. It sets the fan-on h and so how long a bead stays soft."
+  },
+  {
+   "id": "failsim.pla.cross_wlf",
+   "topic": "failsim",
+   "key": "pla.cross_wlf",
+   "value": {
+    "A1": 16.71,
+    "A2_K": 51.6,
+    "D1_Pa_s": 20450000.0,
+    "D3_K_per_Pa": 0,
+    "T_star_K": 373.15,
+    "n": 0.3846,
+    "tau_star_Pa": 129000.0
+   },
+   "unit": "Cross-WLF",
+   "note": "PLA melt viscosity by temperature and shear rate: eta0 = D1 exp(-A1 (T - T*) / (A2 + T - T*)), eta = eta0 / (1 + (eta0 rate / tau*)^(1 - n)). Fitted to NatureWorks Ingeo 3251D, an injection grade: at the melt flow test of a filament PLA it is 7 times too thin, so stone keeps its shape and moves it to the filament's own index (failsim.mfi_rig).",
+   "quote": "Table 2 Data-fitted Cross-WLF parameters of the PLA 3251D. A1 16.71 A2 (K) 51.60 D1 (Pa*s) 2.045 × 10^7 D3 (K/Pa) 0 T* (K) 373.15 n 0.3846 τ* (Pa) 1.29 × 10^5",
+   "source": "Pricci, Physics-Based Predictive Modeling of Gravity-Induced Sagging in Support-Free Pellet Additive Manufacturing, Polymers 2025, 17(21), 2858, Table 2",
+   "cite": "Polymers 2025 17:2858 Cross-WLF of PLA 3251D",
+   "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12608786/",
+   "checked": "2026-11-24",
+   "assumption": "PLA's melt changes with heat and speed as an injection grade's does (NatureWorks 3251D)"
+  },
+  {
+   "id": "failsim.abs.cross_wlf",
+   "topic": "failsim",
+   "key": "abs.cross_wlf",
+   "value": {
+    "A1": 28.3,
+    "A2_K": 51.6,
+    "D1_Pa_s": 2540000000000.0,
+    "T_star_K": 365,
+    "n": 0.341,
+    "tau_star_Pa": 41070
+   },
+   "unit": "Cross-WLF",
+   "note": "ABS melt viscosity, capillary rheometer, Hatchbox black ABS filament. It gives 1.7 times the viscosity of Polymaker's melt flow index, which stone moves it to (failsim.mfi_rig). Another group fits 43,900 Pa s for a different ABS at 240 C from stretching tests (arXiv 2311.05158 Table 2), 22 times this curve and 51 times the moved one: rubber-filled melts stiffen at slow rates, and stone does not model that.",
+   "quote": "n 0.341, tau* 41070 Pa, eta_ref 2.54 x 10^12 Pa-s, T_ref 365 K, A1 28.3, A2 51.6 K",
+   "source": "Colon, Kazmer, Peterson, Seppala, Characterization of Die-Swell in Thermoplastic Material Extrusion, Additive Manufacturing 2023 (NIST), Table 1",
+   "cite": "NIST 936451 Table 1",
+   "url": "https://tsapps.nist.gov/publication/get_pdf.cfm?pub_id=936451",
+   "checked": "2026-11-24",
+   "assumption": "ABS's melt changes with heat and speed as a capillary rheometer measured (Hatchbox black ABS); stretching tests on another ABS read 51 times stiffer at slow rates, which would sag less"
+  },
+  {
+   "id": "failsim.petg.melt",
+   "topic": "failsim",
+   "key": "petg.melt",
+   "value": {
+    "eta0_Pa_s": 600,
+    "at_C": 240
+   },
+   "unit": "Pa s, C",
+   "note": "PETG melt viscosity at its print temperature, weight-averaged over the modes of a Giesekus fit to shear and stretch tests: what stone's PETG, set by its flow index, is compared with.",
+   "quote": "PET-G ... 240 (Table 1); Avg. eta 600 (Table 2)",
+   "source": "Assessing nozzle flow dynamics in Fused Filament Fabrication through the parametric map alpha-lambda, arXiv 2311.05158, Tables 1 and 2",
+   "cite": "arXiv 2311.05158 Table 2",
+   "url": "https://arxiv.org/abs/2311.05158",
+   "checked": "2026-11-24",
+   "assumption": "PETG's melt moves with heat by the universal WLF constants and thins with speed as PLA does; its flow index makes the plain one 1730 Pa s at 240 C and no speed, where a fit to shear and stretch tests of another PETG sums to 600 to 1800, so it may sag up to 2.9 times as much"
+  },
+  {
+   "id": "failsim.mfi_rig",
+   "topic": "failsim",
+   "key": "mfi_rig",
+   "value": {"die_mm": 2.095, "length_mm": 8.0, "barrel_mm": 9.5504, "piston_mm": 9.4742, "seconds": 600},
+   "unit": "mm, s",
+   "note": "The melt flow index test: a weight on a piston pushes melt through a die for ten minutes. The wall's shear stress is the weight over the mean of the barrel's and the piston's area x R / 2L, its shear rate 4Q / (pi R^3), and stress over rate is the melt's viscosity there. The index is grams of melt, read at the plastic's cold density, with the rate of an even melt and all of the weight on the bore: what the melt swells by (about a tenth), its thinning across the bore (about a tenth) and what the die's entry takes (about a sixth) would each make it thinner.",
+   "quote": "a piston 110 having a diameter of 9.4742 mm ... a barrel of diameter 9.5504 mm ... 2.095 mm and a length of 8.000 mm",
+   "source": "US Patent 12055470 B2 (the rig of ASTM D1238); ISO 1133:1997 gives the same die (2,095 mm, 8,000 mm)",
+   "cite": "US 12055470 B2; ISO 1133:1997",
+   "url": "https://patents.google.com/patent/US12055470B2/en",
+   "checked": "2026-11-24",
+   "assumption": "Each melt is as thick as its filament maker's melt flow index says (the middle of a range), read without corrections that would make it up to a third thinner at that test's speed, two fifths at rest (ASA, tested under 10 kg: three fifths)"
+  },
+  {
+   "id": "failsim.mfi_test",
+   "topic": "failsim",
+   "key": "mfi_test",
+   "value": {"PLA": [210, 2.16], "PETG": [240, 2.16], "ABS": [220, 2.16], "ASA": [220, 10], "PC": [260, 2.16], "PA": [260, 1.2], "TPU": [210, 1.2], "PLA-CF": [210, 2.16], "PETG-CF": [230, 2.16]},
+   "unit": "C, kg",
+   "note": "The heat and weight of each plastic's melt flow index in materials.json, from the same datasheet line (each sheet's address is there).",
+   "quote": "Melt index 210\u00b0C, 2.16kg 7-11 g/10min ... Melt index 240\u00b0C, 2.16kg 10.8 g/10min ... Melt index 220\u00b0C, 2.16kg 9-14 g/10min ... Melt index 220\u00b0C, 10kg 25g /10min ... Melt index 260\u00b0C, 2.16kg 8-11 g/10min ... Melt index 260\u00b0C, 1.2 kg 12 g/10min ... Melt index 210\u00b0C, 1.2 kg 3-6 g/10min ... Melt index 210\u00b0C, 2.16 kg 9.2 g/10min ... Melt index 230\u00b0C, 2.16 kg 11.5 g/10min",
+   "source": "Polymaker technical data sheets of each, V5.4 and V1.0",
+   "cite": "Polymaker datasheets",
+   "url": "https://cdn.shopify.com/s/files/1/0548/7299/7945/files/PolyLite_PLA_TDS_EN_V5.4.pdf",
+   "checked": "2026-11-24"
+  },
+  {
+   "id": "failsim.wlf",
+   "topic": "failsim",
+   "key": "wlf",
+   "value": {
+    "C1": 17.44,
+    "C2_K": 51.6
+   },
+   "unit": "log10, K",
+   "note": "Universal WLF constants, measured from the glass transition: how PETG's melt changes with heat.",
+   "quote": "universal constants C1 = 17.44 and C2 = 51.6 K when the reference temperature is Tg",
+   "source": "Wikipedia, Williams-Landel-Ferry equation",
+   "cite": "WLF equation",
+   "url": "https://en.wikipedia.org/wiki/Williams%E2%80%93Landel%E2%80%93Ferry_equation",
+   "checked": "2026-11-24"
+  },
+  {
+   "id": "failsim.trouton",
+   "topic": "failsim",
+   "key": "trouton",
+   "value": 3,
+   "unit": "ratio",
+   "note": "A viscous beam bends like an elastic one with E replaced by 3 eta and deflection by its rate: stone's soft-bead droop.",
+   "quote": "For a Newtonian Fluid, the Trouton ratio equals three.",
+   "source": "Wikipedia, Extensional viscosity",
+   "cite": "Extensional viscosity (Trouton ratio)",
+   "url": "https://en.wikipedia.org/wiki/Extensional_viscosity",
+   "checked": "2026-11-24"
+  },
+  {
+   "id": "failsim.adhesion.pulloff",
+   "topic": "failsim",
+   "key": "adhesion.pulloff",
+   "value": 0.4,
+   "unit": "MPa",
+   "note": "Tensile pull-off strength of PLA printed on aluminum, over their 16 treatments and bed temperatures; stone uses the lowest for the tip check (force over the whole footprint). No paper measured PEI or glass this way; treated aluminum stands in.",
+   "quote": "The highest tensile adhesion strength was obtained with acid etching at 65 °C (1.71 MPa) ... The lowest value was recorded for acid etching at 85 °C (0.40 MPa)",
+   "source": "Campos-Jurado, Rodriguez-Alabanda, Guerrero-Vacas, Manufacturing of Polymer-Metal Composite by Fused Filament Fabrication: Adhesion of PLA and PETG on Aluminum, Polymers 2025, 17(16), 2210",
+   "cite": "Polymers 2025 17:2210 PLA and PETG on aluminum",
+   "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12390356/",
+   "checked": "2026-11-24",
+   "range": [
+    0.4,
+    1.71
+   ]
+  },
+  {
+   "id": "failsim.adhesion.shear",
+   "topic": "failsim",
+   "key": "adhesion.shear",
+   "value": 0.52,
+   "unit": "MPa",
+   "note": "Lap-shear strength of the same PLA on aluminum; the lowest is used for the slide check.",
+   "quote": "For PLA, the highest shear adhesion strength was obtained with acid etching at 65 °C (3.92 MPa) ... dropping to a minimum of 0.52 MPa (fine sanding, 85 °C)",
+   "source": "Campos-Jurado, Rodriguez-Alabanda, Guerrero-Vacas, Manufacturing of Polymer-Metal Composite by Fused Filament Fabrication: Adhesion of PLA and PETG on Aluminum, Polymers 2025, 17(16), 2210",
+   "cite": "Polymers 2025 17:2210 PLA and PETG on aluminum",
+   "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC12390356/",
+   "checked": "2026-11-24",
+   "range": [
+    0.52,
+    3.92
+   ]
+  },
+  {
+   "id": "failsim.peel.pla",
+   "topic": "failsim",
+   "key": "peel.pla",
+   "value": 231,
+   "unit": "N",
+   "note": "Peak 90 degree peel force of a printed PLA strip on borosilicate glass (DIN EN 28510-1 style test). On Pertinax PLA peaked at 160 N. stone turns the peak into an edge stress with Hetenyi's beam on an elastic foundation (failsim.hetenyi).",
+   "quote": "The maximum was measured for PLA with a value of 231 N.",
+   "source": "Laumann, Spiehl, Doersam, Device for measuring part adhesion in FFF process, HardwareX 2022, 11, e00258 (CC BY)",
+   "cite": "HardwareX 2022 11:e00258 FFF adhesion device",
+   "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9058659/",
+   "checked": "2026-11-24",
+   "range": [
+    160,
+    231
+   ]
+  },
+  {
+   "id": "failsim.peel.pp",
+   "topic": "failsim",
+   "key": "peel.pp",
+   "value": [
+    4,
+    7.8
+   ],
+   "unit": "N",
+   "note": "Polypropylene, a low surface energy plastic, on the same glass (about 4 N) and Pertinax (7.8 N maximum). Its ratio to PLA is stone's dirty-plate factor.",
+   "quote": "The adhesion forces for the material pairing PP - borosilicate glass are about 4 N ... The maximum adhesion force was measured for PLA with a value of 160 N while polypropylene (PP) only adheres with a maximum of 7.8 N.",
+   "source": "Laumann, Spiehl, Doersam, Device for measuring part adhesion in FFF process, HardwareX 2022, 11, e00258 (CC BY)",
+   "cite": "HardwareX 2022 11:e00258 FFF adhesion device",
+   "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9058659/",
+   "checked": "2026-11-24"
+  },
+  {
+   "id": "failsim.peel.petg",
+   "topic": "failsim",
+   "key": "peel.petg",
+   "value": 102,
+   "unit": "N",
+   "note": "PETG (Filamentworld) on borosilicate glass, average of the peak forces.",
+   "quote": "PETG has an adhesion force between 94 N and 107 N with an average of 102 N.",
+   "source": "Laumann, Spiehl, Doersam, Device for measuring part adhesion in FFF process, HardwareX 2022, 11, e00258 (CC BY)",
+   "cite": "HardwareX 2022 11:e00258 FFF adhesion device",
+   "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9058659/",
+   "checked": "2026-11-24",
+   "range": [
+    94,
+    107
+   ]
+  },
+  {
+   "id": "failsim.peel.abs",
+   "topic": "failsim",
+   "key": "peel.abs",
+   "value": 60,
+   "unit": "N",
+   "note": "ABS on borosilicate glass, read off Fig. 76 by eye: the bar, of the peak forces, is at 60 N, its error bar 54 to 66.",
+   "quote": "In Fig. 76 the observed maximum forces for each build surface and filament are plotted.",
+   "source": "Laumann, Spiehl, Doersam, Device for measuring part adhesion in FFF process, HardwareX 2022, 11, e00258 (CC BY)",
+   "cite": "HardwareX 2022 11:e00258 FFF adhesion device",
+   "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9058659/",
+   "checked": "2026-11-24",
+   "range": [
+    54,
+    66
+   ]
+  },
+  {
+   "id": "failsim.peel_bed",
+   "topic": "failsim",
+   "key": "peel_bed",
+   "value": {
+    "PLA": 50,
+    "PETG": 96,
+    "ABS": 125
+   },
+   "unit": "C",
+   "note": "Glass plate temperature of the peel tests, Table 5.",
+   "quote": "PLA 230 220 230 60 70 50 ... PETG 250 230 230 100 96 96 ... ABS 270 230 230 130 125 125 (nozzle then build platform temperature, on brass, Pertinax and glass)",
+   "source": "Laumann, Spiehl, Doersam, Device for measuring part adhesion in FFF process, HardwareX 2022, 11, e00258 (CC BY)",
+   "cite": "HardwareX 2022 11:e00258 FFF adhesion device",
+   "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9058659/",
+   "checked": "2026-11-24"
+  },
+  {
+   "id": "failsim.peel_specimen",
+   "topic": "failsim",
+   "key": "peel_specimen",
+   "value": {
+    "width": 25,
+    "thickness": 0.5
+   },
+   "unit": "mm",
+   "note": "Width and thickness of the peeled strip. The paper prints at 0.5 mm layers with a 1 mm nozzle; the strip size is only in its Fig. 52.",
+   "quote": "nozzle diameter 1.0 mm, filament diameter 1.75 mm, layer height and first layer height 0.5 mm",
+   "source": "Laumann, Spiehl, Doersam, Device for measuring part adhesion in FFF process, HardwareX 2022, 11, e00258 (CC BY)",
+   "cite": "HardwareX 2022 11:e00258 FFF adhesion device",
+   "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9058659/",
+   "checked": "2026-11-24",
+   "assumption": "Strip 25 mm wide (the width of an ISO 8510-1 / DIN EN 28510-1 peel specimen) and one 0.5 mm layer thick."
+  },
+  {
+   "id": "failsim.contamination",
+   "topic": "failsim",
+   "key": "contamination",
+   "value": 0.049,
+   "unit": "ratio",
+   "note": "Dirty-plate factor: a plate with skin oil or dust holds the part the way a poorly wetting plastic holds a clean plate. Computed from the peel data: PP / PLA = 4 / 231 = 0.017 on glass, 7.8 / 160 = 0.049 on Pertinax. stone uses the milder 0.049, so a dirty plate that fails at 0.049 fails at 0.017 too.",
+   "source": "Laumann, Spiehl, Doersam, Device for measuring part adhesion in FFF process, HardwareX 2022, 11, e00258 (CC BY)",
+   "cite": "HardwareX 2022 11:e00258 FFF adhesion device",
+   "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9058659/",
+   "checked": "2026-11-24",
+   "range": [
+    0.017,
+    0.049
+   ],
+   "assumption": "A contaminated plate keeps the same fraction of its hold as PP keeps of PLA's on a clean plate."
+  },
+  {
+   "id": "failsim.hetenyi",
+   "topic": "failsim",
+   "key": "hetenyi",
+   "value": "end of a long beam on an elastic foundation: y = 2 P lambda / k under an end force P, y = 2 M0 lambda^2 / k under an end moment M0, lambda = (k / 4EI)^(1/4)",
+   "unit": "formula",
+   "note": "The first layer is the foundation (k = E b / t1 per unit length, E of the part itself); the stack above it is the beam. Edge peel stress = k y / b. For a peel strip of width b and thickness h pulled at its end: sigma = 2 P lambda / b. For the part's stack see failsim.warp_rule. The OCR of the scan is cleaned up in the quote.",
+   "quote": "Concentrated Force at One End ... Deflections at the end points: y = (2Pλ/k) (Sinh λl Cosh λl − sin λl cos λl) / (Sinh² λl − sin² λl) ... Concentrated Moment at One End ... y = (2M0λ²/k) (Sinh² λl + sin² λl) / (Sinh² λl − sin² λl) ... λ = ⁴√(k/4EI)",
+   "source": "M. Hetenyi, Beams on Elastic Foundation (1946), archive.org scan, eqs. 39 and 40 (finite beam, free ends; both reduce to the long-beam values when lambda l is large)",
+   "cite": "Hetenyi 1946 Beams on Elastic Foundation",
+   "url": "https://archive.org/details/in.ernet.dli.2015.73919",
+   "checked": "2026-11-24"
+  },
+  {
+   "id": "failsim.warp_rule",
+   "topic": "failsim",
+   "key": "warp_rule",
+   "value": "sigma_edge = min(2 M lambda^2, 6 M / d^2), M = sum of sigma(T) z t over the layers within d of the plate",
+   "unit": "rule",
+   "note": "Corner lift, worked on the perimeter walls, which the profile prints solid through the whole height (failsim.section_rule). A layer is stress-free while above Tg; below it, at its present temperature T (failsim.column_rule), it carries sigma(T) = alpha x integral of E dT from T up to Tg, read on the measured stiffness curve. At the free edge the plate must hold the layers' pull and its moment about the plate, M per mm of edge. Hetenyi's end moment on the stack, with the first layer at the plate temperature as the foundation, gives 2 M lambda^2 (failsim.hetenyi). That beam must be thin against its bending length 1/lambda; once the stack is deeper, the moment spreads over an edge zone at least one stack depth d long (failsim.saint_venant), and the flexure formula puts the zone's peak at 6 M / d^2 (failsim.flexure). For one stress through the stack that is sigma x min(sqrt(3 n), 3): the old sqrt(3 n) rule for the first layers, held at 3 sigma once the stack is deeper than 3 layers. Only layers within d = min(height, the footprint's narrowest width) of the plate load it. The corner lifts when the edge stress passes the bond from failsim.bond_rule, which already includes the plate factor.",
+   "source": "stone model from failsim.hetenyi, failsim.saint_venant, failsim.flexure and materials data",
+   "cite": "stone warp rule",
+   "url": "",
+   "checked": "2026-11-24",
+   "assumption": "Linear elastic with no stress relaxation, the steady temperature after each layer, and the walls curling on their own footprint without help from the infill inside them: each makes stone call a lift sooner than a real print. The edge zone of a deep stack is taken as one stack depth long."
+  },
+  {
+   "id": "failsim.nozzle_tip",
+   "topic": "failsim",
+   "key": "nozzle_tip",
+   "value": 1.0,
+   "unit": "mm",
+   "note": "Flat face of a 0.4 mm nozzle that drags over the top layer; the drag is the melt's shear stress on it.",
+   "source": "stone assumption",
+   "cite": "assumption",
+   "url": "",
+   "checked": "2026-11-24",
+   "assumption": "A 0.4 mm nozzle's flat tip is about 1.0 mm across."
+  },
+  {
+   "id": "failsim.cylinder_drag",
+   "topic": "failsim",
+   "key": "cylinder_drag",
+   "value": [[0.5, 17.5], [1, 10.5], [2, 6.6], [5, 3.95], [10, 2.75], [20, 2.02], [50, 1.6], [100, 1.42], [200, 1.32], [500, 1.08], [1000, 0.97], [2000, 0.92]],
+   "unit": "Re, -",
+   "note": "Drag coefficient of a long cylinder across an air stream, read off the curve through his points by stone (about 3%): wires of 0.05, 0.1 and 0.3 mm, a strand's size, below Re 600. Below Re 0.5 it follows Lamb's formula, Cd = 8 pi / (Re (2.002 - ln Re)), as his figure does.",
+   "quote": "The drag of small cylinders (up to 8 mm. in diameter) was determined by suspending each one vertically in the air stream as a long wire",
+   "source": "C. Wieselsberger, New Data on the Laws of Fluid Resistance, NACA Technical Note 84, 1922, Fig. 1",
+   "cite": "NACA TN 84 Fig. 1",
+   "url": "https://ntrs.nasa.gov/citations/19930080855",
+   "checked": "2026-11-24"
+  },
+  {
+   "id": "failsim.along_nusselt",
+   "topic": "failsim",
+   "key": "along_nusselt",
+   "value": [0.42, 0.344],
+   "unit": "Nu = 0.42 Re^0.344",
+   "note": "Air blowing along a thin thread, as in fiber spinning: Kase and Matsuo measured it on a heated 0.2 mm wire, 0.5 < Re < 50. A strand straight under the part fan is at Re 100, a little past that. h_strand takes the larger of this and the air across it.",
+   "quote": "Nu=0.42.Re0.344 Kase and Matsuo [1965] Found by simulation of electrically heated 0.2 mm heated wire for 0.5<Re<50",
+   "source": "M. Golzar, Melt Spinning of the Fine PEEK Filaments, TU Dresden, 2004, Table 5.2.2 (p. 83), from S. Kase and T. Matsuo, J. Polym. Sci. A 3, 1965",
+   "cite": "Golzar 2004 Table 5.2.2",
+   "url": "https://tud.qucosa.de/id/qucosa%3A24409",
+   "checked": "2026-11-24"
+  },
+  {
+   "id": "failsim.die_swell",
+   "topic": "failsim",
+   "key": "die_swell",
+   "value": 1.2,
+   "unit": "ratio",
+   "note": "How much wider than the bore a strand comes out. ABS at a 0.4 mm nozzle: 1.17 (0.9 mm3/s) to 1.45 (10 mm3/s) at 200 C, 1.12 to 1.185 at 250 C.",
+   "quote": "The minimum swell ratio is 1.12, for a volumetric flow rate of 0.9 mm3/s and a hot end temperature setpoint of 250 C, and the maximum swell ratio is 1.45, for a volumetric flow rate of 10 mm3/s and a hot-end temperature setpoint of 200 C",
+   "source": "Colon, Kazmer, Peterson, Seppala, Characterization of Die-Swell in Thermoplastic Material Extrusion, Additive Manufacturing 2023 (NIST), section 3",
+   "cite": "NIST 936451 section 3",
+   "url": "https://tsapps.nist.gov/publication/get_pdf.cfm?pub_id=936451",
+   "checked": "2026-11-24",
+   "range": [
+    1.12,
+    1.45
+   ],
+   "assumption": "A strand comes out 1.2 times as wide as the bore, whatever the plastic, flow and heat (measured on ABS: 1.12 to 1.45)"
+  },
+  {
+   "id": "failsim.weld_rule",
+   "topic": "failsim",
+   "key": "weld_rule",
+   "value": 0.5,
+   "unit": "ratio",
+   "note": "Two like bodies brought together meet at the mean of their temperatures. A strand welds to the plastic it lands on when that mean is above where it sets.",
+   "source": "stone model; the mean is Carslaw and Jaeger, Conduction of Heat in Solids, section 2.16",
+   "cite": "assumption",
+   "url": "",
+   "checked": "2026-11-24",
+   "assumption": "A strand stays where it lands on plastic if their mean temperature is above where it sets; the plastic below is taken at the air's, so one just printed holds better than this says"
+  },
+  {
+   "id": "failsim.fan_reach",
+   "topic": "failsim",
+   "key": "fan_reach",
+   "value": 10,
+   "unit": "mm",
+   "note": "How far to the side of the nozzle the part fan's air blows down at failsim.fan_air_speed; past it, and above the nozzle, the air is still. A jet keeps its speed for about six of its own widths, so it is not slowed on its way down here. No maker publishes any of it.",
+   "source": "stone assumption",
+   "cite": "assumption",
+   "url": "",
+   "checked": "2026-11-24",
+   "range": [
+    5,
+    30
+   ],
+   "assumption": "The part fan blows straight down at full speed from the nozzle to what is below it, within 10 mm to the side, and not at all past that"
+  },
+  {
+   "id": "failsim.strand_friction",
+   "topic": "failsim",
+   "key": "strand_friction",
+   "value": 0.5,
+   "unit": "ratio",
+   "note": "Friction of a soft strand on the bed or the part, in the falling-strand model.",
+   "source": "stone assumption",
+   "cite": "assumption",
+   "url": "",
+   "checked": "2026-11-24",
+   "assumption": "Coulomb friction 0.5 on the bed and on the part: how far a fallen strand slides, and what the nozzle drags or draws thin against."
+  },
+  {
+   "id": "failsim.bridge_rule",
+   "topic": "failsim",
+   "key": "bridge_rule",
+   "value": "a = catenary constant with sag(L_usable) = one layer height",
+   "unit": "rule",
+   "note": "A bridge strand hangs as a catenary z = a (cosh(x/a) - 1) with one constant a for the material: the one that sags exactly one layer at the slicer's usable bridge length (failsim.max_bridge_length). Longer spans sag more than a layer: the next layer has nothing to land on.",
+   "source": "stone model from failsim.max_bridge_length",
+   "cite": "stone bridge rule",
+   "url": "",
+   "checked": "2026-11-24",
+   "assumption": "At the usable bridge length a bridge sags one layer height; the catenary constant is the same for every span."
+  },
+  {
+   "id": "failsim.droop_rule",
+   "topic": "failsim",
+   "key": "droop_rule",
+   "value": {
+    "supports": 1.0,
+    "droop": 0.5
+   },
+   "unit": "layers",
+   "note": "A ledge whose tip droops one layer height or more leaves the next layer nothing to print on (kind supports). Half a layer or more shows (kind droop): a line's rounded side already hides about half its height (OrcaSlicer's line is a rectangle with round ends).",
+   "source": "stone model",
+   "cite": "stone droop rule",
+   "url": "",
+   "checked": "2026-11-24",
+   "assumption": "Droop of one layer fails the ledge; half a layer is the smallest droop that shows."
+  },
+  {
+   "id": "failsim.pbd",
+   "topic": "failsim",
+   "key": "pbd",
+   "value": "predict positions under gravity, project segment lengths, collide with the ground, apply friction, set velocity from the position change",
+   "unit": "method",
+   "note": "The falling strand: a chain of short segments solved by position based dynamics.",
+   "source": "Mueller, Heidelberger, Hennix, Ratcliff, Position Based Dynamics, Journal of Visual Communication and Image Representation 18(2) 2007, 109-118",
+   "cite": "Mueller et al. 2007 Position Based Dynamics",
+   "url": "https://doi.org/10.1016/j.jvcir.2007.01.005",
+   "checked": "2026-11-24"
+  },
+  {
+   "id": "failsim.like",
+   "topic": "failsim",
+   "key": "like",
+   "value": {"ASA": "ABS", "PLA-CF": "PLA", "PETG-CF": "PETG"},
+   "unit": "",
+   "note": "The plastic each borrows its melt's shape, its hold on the plate and the nozzle and its heat from, where nothing is known of its own. ASA is ABS with acrylate rubber; a CF's resin is the plain plastic's. Its own: density, stiffness, strength, melt flow index, where it softens.",
+   "source": "stone assumption",
+   "cite": "assumption",
+   "url": "",
+   "checked": "2026-11-24",
+   "assumption": "ASA melts, sticks and holds heat as ABS does, and a carbon-filled plastic as the plain one, but for its own melt flow index, stiffness, strength and softening"
+  },
+  {
+   "id": "failsim.pc.cross_wlf",
+   "topic": "failsim",
+   "key": "pc.cross_wlf",
+   "value": {"A1": 30.0, "A2_K": 51.6, "D1_Pa_s": 600000000000.0, "T_star_K": 413.15, "n": 0, "tau_star_Pa": 1100000.0},
+   "unit": "Cross-WLF",
+   "note": "Polycarbonate melt, Lexan OQ1028, Table 6, the fit weighted by the measurement's uncertainty (A2 is the paper's A3, its D3 pressure term left out; n fitted to 0, which the paper lays to heat in its capillaries); stone moves it to a filament PC's melt flow index (failsim.mfi_rig), 2.9 times thicker.",
+   "quote": "WRSS fit 6.0 × 10^11 ... 1.1 × 10^6 ... 0 ... 30.0 ... the following fixed parameters were selected D2=413.15 K (approximately Tg of PC), and A3 =51.6 K",
+   "source": "Enhancing High-Pressure Capillary Rheometer Viscosity Data Calculation with the Propagation of Uncertainties for Subsequent Cross-WLF Parameter Fitting, Polymers 2023, 15(14), 3147, Table 6",
+   "cite": "Polymers 2023 15:3147 Table 6",
+   "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC10385220/",
+   "checked": "2026-11-24",
+   "assumption": "PC's melt thins with heat and speed as one optical disc grade's does (Lexan OQ1028)"
+  },
+  {
+   "id": "failsim.pc.cp",
+   "topic": "failsim",
+   "key": "pc.cp",
+   "value": 1920,
+   "unit": "J/(kg K)",
+   "note": "Molten polycarbonate, Lexan OQ1028 at 325 C; molded it is 1170 (materials.json pc.cp).",
+   "quote": "Its specific heat capacity and thermal conductivity in the molten state at 325 °C were measured at cp=1920 J/(kg·K)",
+   "source": "Enhancing High-Pressure Capillary Rheometer Viscosity Data Calculation with the Propagation of Uncertainties for Subsequent Cross-WLF Parameter Fitting, Polymers 2023, 15(14), 3147, section 2.1",
+   "cite": "Polymers 2023 15:3147",
+   "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC10385220/",
+   "checked": "2026-11-24",
+   "assumption": "PC's heat capacity is its melt's at 325 C down to where it sets"
+  },
+  {
+   "id": "failsim.pa.flow",
+   "topic": "failsim",
+   "key": "pa.flow",
+   "value": 72500,
+   "unit": "J/mol",
+   "note": "Activation energy of a nylon's melt flow (a terpolymer of PA6, 66 and 610), between 130 and 230 C or so: how its viscosity changes with heat.",
+   "quote": "72.4 kJ mol−1 for PA/O-MAH (30/1). This value was almost the same as that of pure PA, i.e., 72.5 kJ mol−1.",
+   "source": "Polyamide blends with maleated oligomer, time-temperature superposition (PMC11357056)",
+   "cite": "PMC11357056",
+   "url": "https://www.ncbi.nlm.nih.gov/pmc/articles/PMC11357056/",
+   "checked": "2026-11-24",
+   "assumption": "Nylon's melt changes with heat as another nylon's does (72.5 kJ/mol) and thins with speed as PLA's does"
+  },
+  {
+   "id": "failsim.tpu.flow",
+   "topic": "failsim",
+   "key": "tpu.flow",
+   "value": 144000,
+   "unit": "J/mol",
+   "note": "Activation energy of a thermoplastic polyurethane's melt flow, corrected for its breaking down as it is measured; from the abstract, no Shore grade given.",
+   "quote": "True activation energy of flow (Eη) was estimated to be 144 kJ/mol",
+   "source": "Lu, Hernandez-Hernandez, Macosko, Explaining the abnormally high flow activation energy of thermoplastic polyurethanes, Polymer 2003, 44(11), 3309",
+   "cite": "Polymer 2003 44:3309",
+   "url": "https://repositorioslatinoamericanos.uchile.cl/handle/2250/7267152",
+   "checked": "2026-11-24",
+   "assumption": "TPU's melt changes with heat as another TPU's does (144 kJ/mol) and thins with speed as PLA's does"
+  },
+  {
+   "id": "failsim.pa.set",
+   "topic": "failsim",
+   "key": "pa.set",
+   "value": 148,
+   "unit": "C",
+   "note": "Where Polymaker's CoPA crystallizes as it cools at 10 C a minute; a strand cools a thousand times faster and sets lower. Below it stone's nylon is solid.",
+   "quote": "Crystallization temperature DSC, 10°C/min 148 °C",
+   "source": "Polymaker PolyMide CoPA technical data sheet V5.4",
+   "cite": "Polymaker PolyMide CoPA datasheet",
+   "url": "https://cdn.shopify.com/s/files/1/0548/7299/7945/files/PolyMide_CoPA_TDS_V5.4.pdf",
+   "checked": "2026-11-24",
+   "assumption": "Nylon is Polymaker's CoPA: it sets where that crystallizes cooling at 10 C a minute, 148 C (faster cooling sets it lower, PA6 sets hotter; a strand of it welds only where it meets plastic above that), and neither gives off heat nor shrinks doing so"
+  },
+  {
+   "id": "failsim.tpu.set",
+   "topic": "failsim",
+   "key": "tpu.set",
+   "value": 101.6,
+   "unit": "C",
+   "note": "Vicat A of Prusament TPU 95A (materials.json tpu.vicat): no cooling crystallization temperature is published.",
+   "source": "Prusament TPU 95A technical data sheet, by materials.json tpu.vicat",
+   "cite": "materials.json tpu.vicat",
+   "url": "",
+   "checked": "2026-11-24",
+   "assumption": "TPU is a 95A (Prusament's): it sets at its Vicat softening point, 101.6 C, and neither gives off heat nor shrinks doing so"
+  },
+  {
+   "id": "failsim.mat.tpu.tg",
+   "topic": "materials",
+   "material": "TPU",
+   "key": "tg",
+   "value": -25,
+   "unit": "C",
+   "note": "Glass transition of BASF's Ultrafuse TPU 95A: rubber at every print temperature.",
+   "quote": "Glass Transition Temperature | -25 °C",
+   "source": "BASF Forward AM Ultrafuse TPU 95A technical data sheet v1.0",
+   "cite": "Ultrafuse TPU 95A datasheet",
+   "url": "https://cdn.shopify.com/s/files/1/0264/8791/4555/files/Ultrafuse_TPU_95A_TDS_EN_v1.0.pdf",
+   "checked": "2026-11-24"
+  },
+  {
+   "id": "failsim.mat.tpu.modulus_vs_temp",
+   "topic": "materials",
+   "material": "TPU",
+   "key": "modulus_vs_temp",
+   "value": [[20, 1.0], [101.6, 0.196]],
+   "unit": "ratio",
+   "note": "E(T) / E(20 C) of TPU 95A: at its Vicat A point a 1 mm2 flat end sinks 1 mm under 10 N, E = F (1 - nu2) / (d x depth) = 6.6 MPa for a rigid punch 1.13 mm across on a rubber (nu 0.5), of 33.6 at 20 C.",
+   "source": "stone, from the Vicat test's definition (ISO 306) and materials.json tpu.e_xy and tpu.vicat",
+   "cite": "ISO 306, rigid flat punch",
+   "url": "",
+   "checked": "2026-11-24",
+   "assumption": "TPU softens in a straight line from its stiffness at 20 C to what its Vicat test says it has at 101.6 C"
+  },
+  {
+   "id": "failsim.asa.k",
+   "topic": "failsim",
+   "key": "asa.k",
+   "value": 0.1642,
+   "unit": "W/(m K)",
+   "note": "Stratasys ASA at 30 C.",
+   "quote": "Thermal Conductivity ... 0.1642 W/m·K at 30 °C",
+   "source": "Stratasys FDM ASA material data sheet 0824a, Table 4",
+   "cite": "Stratasys ASA datasheet",
+   "url": "https://prod.stratasys.com/contentassets/6da978b5d061469987285d6d62171061/mds_fdm_asa_0824a.pdf",
+   "checked": "2026-11-24"
+  },
+  {
+   "id": "failsim.pa.cp",
+   "topic": "failsim",
+   "key": "pa.cp",
+   "value": {"per_K": 0.1526, "at_0K": 223.95, "g_mol": 113.16},
+   "unit": "J/(mol K)",
+   "note": "Heat capacity of molten nylon 6, by repeat unit: 2621 J/(kg K) at 204 C. Solid, at 25 C, it is 1492.",
+   "quote": "Cp = 0.1526 T + 223.95 J mol-1 K-1",
+   "source": "Gaur, Lau, Wunderlich, Wunderlich, Heat Capacity and Other Thermodynamic Properties of Linear Macromolecules VI, J. Phys. Chem. Ref. Data 1983, 12(1), 91, nylon 6",
+   "cite": "J. Phys. Chem. Ref. Data 1983 12:91",
+   "url": "https://srd.nist.gov/jpcrdreprint/1.555678.pdf",
+   "checked": "2026-11-24",
+   "assumption": "Nylon's heat capacity is molten nylon 6's down to where it sets"
+  },
+  {
+   "id": "failsim.tpu.cp_k",
+   "topic": "failsim",
+   "key": "tpu.cp_k",
+   "value": [2000, 0.22],
+   "unit": "J/(kg K), W/(m K)",
+   "note": "The middle of BASF's Elastollan range, cp 1.7 to 2.3 J/(g K) and k 0.19 to 0.25 (grade 1195A alone: 0.30).",
+   "quote": "thermal conductivity 0.19 to 0.25 W/(m K) ... specific heat 1.7 to 2.3 J/(g K)",
+   "source": "BASF Elastollan Material Properties",
+   "cite": "BASF Elastollan",
+   "url": "https://basf.com/dam/jcr:b36f0d83-b60b-35d8-8dab-35f7f0795b37/basf/www/kr/documents/ko/product/Elastollan_Material%20Properties.pdf",
+   "checked": "2026-11-24",
+   "assumption": "TPU holds and carries heat as the middle of a family does (1.7 to 2.3 J/(g K), 0.19 to 0.25 W/(m K))"
+  },
+  {
+   "id": "failsim.pc.surface_tension",
+   "topic": "failsim",
+   "key": "pc.surface_tension",
+   "value": {"at_20C": 34.2, "per_K": -0.04},
+   "unit": "mN/m",
+   "note": "Polycarbonate, Wu's harmonic mean values.",
+   "quote": "Polycarbonate PC 34.2 ... -0.04",
+   "source": "Accu Dyne / surface-tension.de, solid surface energy data for common polymers",
+   "cite": "surface-tension.de",
+   "url": "https://cgi.surface-tension.de/solid-surface-energy.htm",
+   "checked": "2026-11-24"
+  },
+  {
+   "id": "failsim.pa.surface_tension",
+   "topic": "failsim",
+   "key": "pa.surface_tension",
+   "value": {"at_20C": 46.5, "per_K": -0.065},
+   "unit": "mN/m",
+   "note": "Nylon 66; nylon 6 has no row with a slope.",
+   "quote": "Polyamide-6,6 PA-66 46.5 ... -0.065",
+   "source": "surface-tension.de, solid surface energy data for common polymers",
+   "cite": "surface-tension.de",
+   "url": "https://cgi.surface-tension.de/solid-surface-energy.htm",
+   "checked": "2026-11-24",
+   "assumption": "Nylon's surface tension is nylon 66's"
+  },
+  {
+   "id": "failsim.tpu.surface_tension",
+   "topic": "failsim",
+   "key": "tpu.surface_tension",
+   "value": {"at_20C": 44.0, "per_K": -0.065},
+   "unit": "mN/m",
+   "note": "No value for a polyurethane melt found; PETG's (PET's).",
+   "source": "stone assumption",
+   "cite": "assumption",
+   "url": "",
+   "checked": "2026-11-24",
+   "assumption": "TPU's surface tension is PET's"
+  },
+  {
+   "id": "failsim.no_peel",
+   "topic": "failsim",
+   "key": "no_peel",
+   "value": "",
+   "unit": "",
+   "note": "The plate's hold on a plastic nobody has published a peel test of: stone gives no verdict on warping off the plate.",
+   "source": "stone assumption",
+   "cite": "assumption",
+   "url": "",
+   "checked": "2026-11-24",
+   "assumption": "No one has published how hard this plastic holds a plate, so a corner lifting is not judged; the pull on the edge is given, and sliding and tipping are judged by PLA's hold on aluminum, as every plastic's are"
+  },
+  {
+   "id": "failsim.no_angle",
+   "topic": "failsim",
+   "key": "no_angle",
+   "value": 180,
+   "unit": "degrees",
+   "note": "The contact angle of a melt nobody has measured on metal: it does not spread over the nozzle's tip and hangs from the bore, the smaller hold.",
+   "source": "stone assumption",
+   "cite": "assumption",
+   "url": "",
+   "checked": "2026-11-24",
+   "assumption": "No one has measured the angle this melt rests at on metal: it is taken not to wet the nozzle's tip"
+  },
+  {
+   "id": "failsim.k2_air",
+   "topic": "failsim",
+   "key": "k2_air",
+   "value": 35,
+   "unit": "C",
+   "note": "The chamber of the K2's PLA, PETG and TPU profiles, for a plastic whose profile names none. A 100 C plate warms a closed chamber further, which lowers the pull on the edge.",
+   "source": "stone assumption, from failsim.k2.pla",
+   "cite": "OrcaSlicer K2 PLA profile",
+   "url": "",
+   "checked": "2026-11-24",
+   "assumption": "The slicer's profile names no chamber heat for this plastic: the K2's is used, 35 C where that names none either"
+  },
+  {
+   "id": "failsim.k2.pla",
+   "topic": "failsim",
+   "key": "k2.pla",
+   "value": {
+    "bed": 50,
+    "chamber": 35,
+    "nozzle": 220
+   },
+   "unit": "C",
+   "note": "OrcaSlicer's Creality K2 profile for Creality PLA: plate and chamber temperatures from this file, nozzle from the generic profile it inherits (fdm_filament_pla, except PETG which sets its own).",
+   "quote": "\"hot_plate_temp\": [\"50\"], \"chamber_temperature\": \"35\"",
+   "source": "OrcaSlicer resources/profiles/Creality/filament/CR-PLA @K2-all.json",
+   "cite": "OrcaSlicer K2 PLA profile",
+   "url": "https://github.com/SoftFever/OrcaSlicer/blob/6b79a61ff323a03f67c5778a00019f6744986389/resources/profiles/Creality/filament/CR-PLA%20%40K2-all.json",
+   "checked": "2026-11-24",
+   "material": "PLA"
+  },
+  {
+   "id": "failsim.k2.petg",
+   "topic": "failsim",
+   "key": "k2.petg",
+   "value": {
+    "bed": 70,
+    "chamber": 35,
+    "nozzle": 250
+   },
+   "unit": "C",
+   "note": "OrcaSlicer's Creality K2 profile for Creality PETG: plate and chamber temperatures from this file, nozzle from the generic profile it inherits (fdm_filament_petg, except PETG which sets its own).",
+   "quote": "\"hot_plate_temp\": [\"70\"], \"chamber_temperature\": \"35\"",
+   "source": "OrcaSlicer resources/profiles/Creality/filament/CR-PETG @K2-all.json",
+   "cite": "OrcaSlicer K2 PETG profile",
+   "url": "https://github.com/SoftFever/OrcaSlicer/blob/6b79a61ff323a03f67c5778a00019f6744986389/resources/profiles/Creality/filament/CR-PETG%20%40K2-all.json",
+   "checked": "2026-11-24",
+   "material": "PETG"
+  },
+  {
+   "id": "failsim.k2.abs",
+   "topic": "failsim",
+   "key": "k2.abs",
+   "value": {
+    "bed": 100,
+    "chamber": 60,
+    "nozzle": 260
+   },
+   "unit": "C",
+   "note": "OrcaSlicer's Creality K2 profile for Creality ABS: plate and chamber temperatures from this file, nozzle from the generic profile it inherits (fdm_filament_abs, except PETG which sets its own).",
+   "quote": "\"hot_plate_temp\": [\"100\"], \"chamber_temperature\": \"60\"",
+   "source": "OrcaSlicer resources/profiles/Creality/filament/CR-ABS @K2-all.json",
+   "cite": "OrcaSlicer K2 ABS profile",
+   "url": "https://github.com/SoftFever/OrcaSlicer/blob/6b79a61ff323a03f67c5778a00019f6744986389/resources/profiles/Creality/filament/CR-ABS%20%40K2-all.json",
+   "checked": "2026-11-24",
+   "material": "ABS"
+  },
+  {
+   "id": "failsim.support_threshold_angle",
+   "topic": "supports",
+   "value": 30,
+   "unit": "deg",
+   "note": "Measured from the bed: a face sloping less than 30 deg from horizontal (more than 60 deg from vertical) gets support. The Creality K2 0.20mm Standard profile keeps 30. stone turns it into a reach per layer: layer height x tan(60 deg), 0.35 mm at 0.2 mm layers.",
+   "quote": "Support will be generated for overhangs whose slope angle is below the threshold. The smaller this value is, the steeper the overhang that can be printed without support.",
+   "source": "OrcaSlicer src/libslic3r/PrintConfig.cpp, support_threshold_angle (default 30)",
+   "cite": "OrcaSlicer support threshold angle",
+   "url": "https://github.com/SoftFever/OrcaSlicer/blob/6b79a61ff323a03f67c5778a00019f6744986389/src/libslic3r/PrintConfig.cpp",
+   "checked": "2026-11-24",
+   "key": "support_threshold_angle",
+   "copy_of": "slicer.support_threshold_angle"
+  },
+  {
+   "id": "failsim.max_bridge_length",
+   "topic": "supports",
+   "value": 10,
+   "unit": "mm",
+   "note": "A print profile setting, not a filament one: OrcaSlicer's K2 profiles use 10 mm for PLA and PETG alike. PETG bridges sag more than PLA in practice; stone keeps 10 mm for both and says so (assumption that the slicer's limit holds for PETG).",
+   "quote": "This is the maximum length of bridges that don't need support. Set it to 0 if you want all bridges to be supported, and set it to a very large value if you don't want any bridges to be supported.",
+   "source": "OrcaSlicer src/libslic3r/PrintConfig.cpp, max_bridge_length (default 10); resources/profiles/Creality/process/0.20mm Standard @Creality K2 0.4 nozzle.json (10)",
+   "cite": "OrcaSlicer max bridge length",
+   "url": "https://github.com/SoftFever/OrcaSlicer/blob/6b79a61ff323a03f67c5778a00019f6744986389/src/libslic3r/PrintConfig.cpp",
+   "checked": "2026-11-24",
+   "key": "max_bridge_length",
+   "copy_of": "slicer.max_bridge_length"
+  },
+  {
+   "id": "failsim.k2_widths",
+   "topic": "toolpaths",
+   "value": {
+    "outer_wall": 0.42,
+    "inner_wall": 0.45,
+    "sparse_infill": 0.45,
+    "solid_infill": 0.42,
+    "top_surface": 0.42,
+    "first_layer": 0.5,
+    "support": 0.42
+   },
+   "unit": "mm",
+   "note": "Line widths of the K2 0.20mm Standard profile, 0.4 mm nozzle.",
+   "quote": "\"outer_wall_line_width\": \"0.42\"",
+   "source": "OrcaSlicer resources/profiles/Creality/process/0.20mm Standard @Creality K2 0.4 nozzle.json",
+   "cite": "OrcaSlicer K2 profile, line widths",
+   "url": "https://github.com/SoftFever/OrcaSlicer/blob/6b79a61ff323a03f67c5778a00019f6744986389/resources/profiles/Creality/process/0.20mm%20Standard%20%40Creality%20K2%200.4%20nozzle.json",
+   "checked": "2026-11-24",
+   "key": "k2_widths",
+   "copy_of": "slicer.k2_widths"
+  },
+  {
+   "id": "failsim.k2_speeds",
+   "topic": "toolpaths",
+   "value": {
+    "outer_wall": 200,
+    "inner_wall": 300,
+    "sparse_infill": 270,
+    "solid_infill": 250,
+    "top_surface": 200,
+    "support": 150,
+    "bridge": 25,
+    "first_layer": 60,
+    "first_layer_infill": 105,
+    "travel": 500
+   },
+   "unit": "mm/s",
+   "note": "Print speeds of the K2 0.20mm Standard profile. The fastest of them (inner wall, 300 mm/s) is the max speed OrcaSlicer's auto brim uses.",
+   "quote": "\"outer_wall_speed\": \"200\"",
+   "source": "OrcaSlicer resources/profiles/Creality/process/0.20mm Standard @Creality K2 0.4 nozzle.json",
+   "cite": "OrcaSlicer K2 profile, speeds",
+   "url": "https://github.com/SoftFever/OrcaSlicer/blob/6b79a61ff323a03f67c5778a00019f6744986389/resources/profiles/Creality/process/0.20mm%20Standard%20%40Creality%20K2%200.4%20nozzle.json",
+   "checked": "2026-11-24",
+   "key": "k2_speeds",
+   "copy_of": "slicer.k2_speeds"
+  },
+  {
+   "id": "failsim.support_polygon",
+   "topic": "tipping",
+   "value": "stable while the center of mass is over the support polygon",
+   "unit": "rule",
+   "note": "A part standing on the bed stays up on its own only while its center of mass, seen from above, is inside the convex hull of its first layer. stone checks it for the part as printed so far, at every layer.",
+   "quote": "its support polygon is a horizontal region over which the center of mass must lie to achieve static stability. For example, for an object resting on a horizontal surface (e.g. a table), the support polygon is the convex hull of its \"footprint\" on the table.",
+   "source": "Wikipedia, Support polygon",
+   "cite": "Support polygon (statics)",
+   "url": "https://en.wikipedia.org/wiki/Support_polygon",
+   "checked": "2026-11-24",
+   "key": "support_polygon",
+   "copy_of": "physics.support_polygon"
+  },
+  {
+   "id": "failsim.mat.pla.e_xy",
+   "topic": "materials",
+   "material": "PLA",
+   "key": "e_xy",
+   "value": 2580,
+   "unit": "MPa",
+   "note": "Young's modulus in the layer plane (X-Y), printed specimen. Value used: the sheet with the lowest Z strength, so X-Y and Z come from one test series.",
+   "quote": "Young's Modulus (X-Y) ISO 527, GB/T 1040 2580 ± 220 MPa",
+   "source": "Bambu Lab PLA Basic technical data sheet",
+   "cite": "Bambu PLA Basic datasheet",
+   "url": "https://store.bblcdn.com/s1/default/58b85d0f3db94878854a28fdb8a0006e/Bambu_PLA_Basic_Technical_Data_Sheet.pdf",
+   "checked": "2026-11-24",
+   "range": [
+    2300,
+    3426.9
+   ],
+   "others": [
+    {
+     "value": 3426.9,
+     "cite": "Polymaker PolyLite PLA datasheet",
+     "url": "https://cdn.shopify.com/s/files/1/0548/7299/7945/files/PolyLite_PLA_TDS_EN_V5.4.pdf",
+     "quote": "Young's modulus (X-Y) 3426.9 ± 64.8 MPa"
+    },
+    {
+     "value": 2300,
+     "cite": "Prusament PLA datasheet",
+     "url": "https://storage.googleapis.com/prusa3d-content-prod-14e8-wordpress-prusament-prod/2024/05/7ca620c4-prusament-pla-plablend.zip",
+     "quote": "Tensile Modulus [GPa] 2.3 ± 0.1 (Horizontal)"
+    }
+   ],
+   "copy_of": "pla.e_xy"
+  },
+  {
+   "id": "failsim.mat.pla.tensile_z",
+   "topic": "materials",
+   "material": "PLA",
+   "key": "tensile_z",
+   "value": 31,
+   "unit": "MPa",
+   "note": "tensile strength across layers (Z, between layers), printed specimen. Value used: the sheet with the lowest Z strength, so X-Y and Z come from one test series. The range excludes the separate in-house adhesion test.",
+   "quote": "Tensile Strength (Z) ISO 527, GB/T 1040 31 ± 3 MPa",
+   "source": "Bambu Lab PLA Basic technical data sheet",
+   "cite": "Bambu PLA Basic datasheet",
+   "url": "https://store.bblcdn.com/s1/default/58b85d0f3db94878854a28fdb8a0006e/Bambu_PLA_Basic_Technical_Data_Sheet.pdf",
+   "checked": "2026-11-24",
+   "range": [
+    31,
+    40.5
+   ],
+   "others": [
+    {
+     "value": 40.5,
+     "cite": "Polymaker PolyLite PLA datasheet",
+     "url": "https://cdn.shopify.com/s/files/1/0548/7299/7945/files/PolyLite_PLA_TDS_EN_V5.4.pdf",
+     "quote": "Tensile strength (Z) 40.5 ± 0.5 MPa"
+    },
+    {
+     "value": 17,
+     "cite": "Prusament PLA datasheet",
+     "url": "https://storage.googleapis.com/prusa3d-content-prod-14e8-wordpress-prusament-prod/2024/05/7ca620c4-prusament-pla-plablend.zip",
+     "quote": "Interlayer Adhesion [MPa] 17 ± 3 Prusa Polymers (in-house test, not ISO 527 Z)"
+    }
+   ],
+   "copy_of": "pla.tensile_z"
+  },
+  {
+   "id": "failsim.mat.petg.e_xy",
+   "topic": "materials",
+   "material": "PETG",
+   "key": "e_xy",
+   "value": 1810,
+   "unit": "MPa",
+   "note": "Young's modulus in the layer plane (X-Y), printed specimen. Value used: the sheet with the lowest Z strength, so X-Y and Z come from one test series.",
+   "quote": "Young's Modulus (X-Y) ISO 527, GB/T 1040 1810 ± 190 MPa",
+   "source": "Bambu Lab PETG HF technical data sheet V1.0",
+   "cite": "Bambu PETG HF datasheet",
+   "url": "https://store.bblcdn.com/3a230e260a3a47c2b0db0156e07eef91.pdf",
+   "checked": "2026-11-24",
+   "range": [
+    1500,
+    2116.8
+   ],
+   "others": [
+    {
+     "value": 2116.8,
+     "cite": "Polymaker PolyLite PETG datasheet",
+     "url": "https://cdn.shopify.com/s/files/1/0548/7299/7945/files/PolyLite_PETG_TDS_EN_V5.4.pdf",
+     "quote": "Young's modulus (X-Y) 2116.8 ± 68.1 MPa"
+    },
+    {
+     "value": 1500,
+     "cite": "Prusament PETG datasheet",
+     "url": "https://storage.googleapis.com/prusa3d-content-prod-14e8-wordpress-prusament-prod/2023/10/9f8d2165-tds_prusament-petg_n_en.pdf",
+     "quote": "Tensile Modulus [GPa] 1.5 ± 0.1 (Horizontal)"
+    }
+   ],
+   "copy_of": "petg.e_xy"
+  },
+  {
+   "id": "failsim.mat.petg.tensile_z",
+   "topic": "materials",
+   "material": "PETG",
+   "key": "tensile_z",
+   "value": 23,
+   "unit": "MPa",
+   "note": "tensile strength across layers (Z, between layers), printed specimen. Value used: the sheet with the lowest Z strength, so X-Y and Z come from one test series. The range excludes the separate in-house adhesion test.",
+   "quote": "Tensile Strength (Z) ISO 527, GB/T 1040 23 ± 4 MPa",
+   "source": "Bambu Lab PETG HF technical data sheet V1.0",
+   "cite": "Bambu PETG HF datasheet",
+   "url": "https://store.bblcdn.com/3a230e260a3a47c2b0db0156e07eef91.pdf",
+   "checked": "2026-11-24",
+   "range": [
+    23,
+    42.8
+   ],
+   "others": [
+    {
+     "value": 42.8,
+     "cite": "Polymaker PolyLite PETG datasheet",
+     "url": "https://cdn.shopify.com/s/files/1/0548/7299/7945/files/PolyLite_PETG_TDS_EN_V5.4.pdf",
+     "quote": "Tensile strength (Z) 42.8 ± 2.8 MPa"
+    },
+    {
+     "value": 18,
+     "cite": "Prusament PETG datasheet",
+     "url": "https://storage.googleapis.com/prusa3d-content-prod-14e8-wordpress-prusament-prod/2023/10/9f8d2165-tds_prusament-petg_n_en.pdf",
+     "quote": "Interlayer Adhesion [MPa] 18 ± 4 Prusa Polymers (in-house test, not ISO 527 Z)"
+    }
+   ],
+   "copy_of": "petg.tensile_z"
+  },
+  {
+   "id": "failsim.mat.abs.e_xy",
+   "topic": "materials",
+   "material": "ABS",
+   "key": "e_xy",
+   "value": 2200,
+   "unit": "MPa",
+   "note": "Young's modulus in the layer plane (X-Y), printed specimen. Value used: the sheet with the lowest Z strength, so X-Y and Z come from one test series.",
+   "quote": "Young's Modulus (X-Y) ISO 527, GB/T 1040 2200 ± 190 MPa",
+   "source": "Bambu Lab ABS technical data sheet V3",
+   "cite": "Bambu ABS datasheet",
+   "url": "https://store.bblcdn.com/s7/default/23b4cf2b83d5470bb96d19970b5f3ae8/Bambu_ABS_Technical_Data_Sheet_V3.pdf",
+   "checked": "2026-11-24",
+   "range": [
+    2200,
+    2246.6
+   ],
+   "others": [
+    {
+     "value": 2246.6,
+     "cite": "Polymaker PolyLite ABS datasheet",
+     "url": "https://cdn.shopify.com/s/files/1/0548/7299/7945/files/PolyLite_ABS_TDS_EN_V5.4.pdf",
+     "quote": "Young's modulus (X-Y) 2246.6 ± 58.2 MPa"
+    }
+   ],
+   "copy_of": "abs.e_xy"
+  },
+  {
+   "id": "failsim.mat.abs.tensile_z",
+   "topic": "materials",
+   "material": "ABS",
+   "key": "tensile_z",
+   "value": 28,
+   "unit": "MPa",
+   "note": "tensile strength across layers (Z, between layers), printed specimen. Value used: the sheet with the lowest Z strength, so X-Y and Z come from one test series.",
+   "quote": "Tensile Strength (Z) ISO 527, GB/T 1040 28 ± 2 MPa",
+   "source": "Bambu Lab ABS technical data sheet V3",
+   "cite": "Bambu ABS datasheet",
+   "url": "https://store.bblcdn.com/s7/default/23b4cf2b83d5470bb96d19970b5f3ae8/Bambu_ABS_Technical_Data_Sheet_V3.pdf",
+   "checked": "2026-11-24",
+   "range": [
+    28,
+    29.7
+   ],
+   "others": [
+    {
+     "value": 29.7,
+     "cite": "Polymaker PolyLite ABS datasheet",
+     "url": "https://cdn.shopify.com/s/files/1/0548/7299/7945/files/PolyLite_ABS_TDS_EN_V5.4.pdf",
+     "quote": "Tensile strength (Z) 29.7 ± 0.3 MPa"
+    }
+   ],
+   "copy_of": "abs.tensile_z"
+  },
+  {
+   "id": "failsim.mat.pla.density",
+   "topic": "materials",
+   "material": "PLA",
+   "key": "density",
+   "value": 1.24,
+   "unit": "g/cm3",
+   "note": "Same sheet as the strength numbers.",
+   "quote": "Density ISO 1183 1.24 g/cm³",
+   "source": "Bambu Lab PLA Basic technical data sheet",
+   "cite": "Bambu PLA Basic datasheet",
+   "url": "https://store.bblcdn.com/s1/default/58b85d0f3db94878854a28fdb8a0006e/Bambu_PLA_Basic_Technical_Data_Sheet.pdf",
+   "checked": "2026-11-24",
+   "others": [
+    {
+     "value": 1.17,
+     "cite": "Polymaker PolyLite PLA datasheet",
+     "url": "https://cdn.shopify.com/s/files/1/0548/7299/7945/files/PolyLite_PLA_TDS_EN_V5.4.pdf",
+     "quote": "Density 1.17 g/cm3 at 23°C"
+    }
+   ],
+   "copy_of": "pla.density"
+  },
+  {
+   "id": "failsim.mat.petg.density",
+   "topic": "materials",
+   "material": "PETG",
+   "key": "density",
+   "value": 1.28,
+   "unit": "g/cm3",
+   "note": "Same sheet as the strength numbers.",
+   "quote": "Density ISO 1183 1.28 g/cm³",
+   "source": "Bambu Lab PETG HF technical data sheet V1.0",
+   "cite": "Bambu PETG HF datasheet",
+   "url": "https://store.bblcdn.com/3a230e260a3a47c2b0db0156e07eef91.pdf",
+   "checked": "2026-11-24",
+   "others": [
+    {
+     "value": 1.25,
+     "cite": "Polymaker PolyLite PETG datasheet",
+     "url": "https://cdn.shopify.com/s/files/1/0548/7299/7945/files/PolyLite_PETG_TDS_EN_V5.4.pdf",
+     "quote": "Density 1.25 g/cm3 at 23°C"
+    }
+   ],
+   "copy_of": "petg.density"
+  },
+  {
+   "id": "failsim.mat.abs.density",
+   "topic": "materials",
+   "material": "ABS",
+   "key": "density",
+   "value": 1.05,
+   "unit": "g/cm3",
+   "note": "Same sheet as the strength numbers.",
+   "quote": "Density ISO 1183 1.05 g/cm³",
+   "source": "Bambu Lab ABS technical data sheet V3",
+   "cite": "Bambu ABS datasheet",
+   "url": "https://store.bblcdn.com/s7/default/23b4cf2b83d5470bb96d19970b5f3ae8/Bambu_ABS_Technical_Data_Sheet_V3.pdf",
+   "checked": "2026-11-24",
+   "others": [
+    {
+     "value": 1.04,
+     "cite": "Polymaker PolyLite ABS datasheet",
+     "url": "https://cdn.shopify.com/s/files/1/0548/7299/7945/files/PolyLite_ABS_TDS_EN_V5.4.pdf",
+     "quote": "Density 1.04 g/cm3 at 23 °C"
+    }
+   ],
+   "copy_of": "abs.density"
+  },
+  {
+   "id": "failsim.mat.pla.tg",
+   "topic": "materials",
+   "material": "PLA",
+   "key": "tg",
+   "value": 60,
+   "unit": "C",
+   "note": "Glass transition by DSC. Value used: the lowest maker value.",
+   "quote": "Glass Transition Temperature DSC, 10 °C/min 60 °C",
+   "source": "Bambu Lab PLA Basic technical data sheet",
+   "cite": "Bambu PLA Basic datasheet",
+   "url": "https://store.bblcdn.com/s1/default/58b85d0f3db94878854a28fdb8a0006e/Bambu_PLA_Basic_Technical_Data_Sheet.pdf",
+   "checked": "2026-11-24",
+   "others": [
+    {
+     "value": 61,
+     "cite": "Polymaker PolyLite PLA datasheet",
+     "url": "https://cdn.shopify.com/s/files/1/0548/7299/7945/files/PolyLite_PLA_TDS_EN_V5.4.pdf",
+     "quote": "Glass transition temperature DSC, 10°C/min 61 °C"
+    }
+   ],
+   "copy_of": "pla.tg"
+  },
+  {
+   "id": "failsim.mat.petg.tg",
+   "topic": "materials",
+   "material": "PETG",
+   "key": "tg",
+   "value": 66,
+   "unit": "C",
+   "note": "Glass transition by DSC. Value used: the lowest maker value.",
+   "quote": "Glass Transition Temperature DSC, 10 °C/min 66 °C",
+   "source": "Bambu Lab PETG HF technical data sheet V1.0",
+   "cite": "Bambu PETG HF datasheet",
+   "url": "https://store.bblcdn.com/3a230e260a3a47c2b0db0156e07eef91.pdf",
+   "checked": "2026-11-24",
+   "others": [
+    {
+     "value": 81,
+     "cite": "Polymaker PolyLite PETG datasheet",
+     "url": "https://cdn.shopify.com/s/files/1/0548/7299/7945/files/PolyLite_PETG_TDS_EN_V5.4.pdf",
+     "quote": "Glass transition temperature DSC, 10°C/min 81 °C"
+    }
+   ],
+   "copy_of": "petg.tg"
+  },
+  {
+   "id": "failsim.mat.abs.tg",
+   "topic": "materials",
+   "material": "ABS",
+   "key": "tg",
+   "value": 101,
+   "unit": "C",
+   "note": "Glass transition by DSC. Value used: the lowest maker value.",
+   "quote": "Glass transition temperature DSC, 10°C/min 101 °C",
+   "source": "Polymaker PolyLite ABS technical data sheet V5.4",
+   "cite": "Polymaker PolyLite ABS datasheet",
+   "url": "https://cdn.shopify.com/s/files/1/0548/7299/7945/files/PolyLite_ABS_TDS_EN_V5.4.pdf",
+   "checked": "2026-11-24",
+   "others": [],
+   "copy_of": "abs.tg"
+  },
+  {
+   "id": "failsim.mat.pla.modulus_vs_temp",
+   "topic": "materials",
+   "material": "PLA",
+   "key": "modulus_vs_temp",
+   "value": [
+    [
+     20,
+     1.0
+    ],
+    [
+     30,
+     1.0
+    ],
+    [
+     40,
+     0.92
+    ],
+    [
+     45,
+     0.84
+    ],
+    [
+     50,
+     0.73
+    ],
+    [
+     55,
+     0.62
+    ],
+    [
+     60,
+     0.19
+    ],
+    [
+     65,
+     0.023
+    ],
+    [
+     70,
+     0.01
+    ],
+    [
+     80,
+     0.003
+    ]
+   ],
+   "unit": "ratio",
+   "note": "Storage modulus E'(T) / E'(20 C) of a 100 % infill printed bar (Prusament PLA (Prusa Research)), read from Figure 16 by tracing the curve against the log axis ticks; about +/- 5 %. Stone never credits a rise on heating (a curve bump): it keeps the lowest ratio reached so far.",
+   "quote": "Figure 16. Storage and loss modulus of PLA-100-030-DMA samples.",
+   "source": "Mikula et al., Wear and Dynamic Mechanical Analysis (DMA) of Samples Produced via Fused Deposition Modelling (FDM) 3D Printing Method, Polymers 2024, 16(21), 3018",
+   "cite": "Polymers 2024 16:3018 DMA of printed samples",
+   "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC11548368/",
+   "checked": "2026-11-24",
+   "copy_of": "pla.modulus_vs_temp"
+  },
+  {
+   "id": "failsim.mat.petg.modulus_vs_temp",
+   "topic": "materials",
+   "material": "PETG",
+   "key": "modulus_vs_temp",
+   "value": [
+    [
+     20,
+     1.0
+    ],
+    [
+     30,
+     0.96
+    ],
+    [
+     40,
+     0.79
+    ],
+    [
+     50,
+     0.64
+    ],
+    [
+     60,
+     0.5
+    ],
+    [
+     65,
+     0.47
+    ],
+    [
+     70,
+     0.53
+    ],
+    [
+     75,
+     0.54
+    ],
+    [
+     80,
+     0.28
+    ],
+    [
+     85,
+     0.05
+    ],
+    [
+     90,
+     0.016
+    ],
+    [
+     100,
+     0.005
+    ]
+   ],
+   "unit": "ratio",
+   "note": "Storage modulus E'(T) / E'(20 C) of a 100 % infill printed bar (PETG by Filament PM), read from Figure 17 by tracing the curve against the log axis ticks; about +/- 5 %. Stone never credits a rise on heating (a curve bump): it keeps the lowest ratio reached so far.",
+   "quote": "Figure 17. Storage and loss modulus of PETG-100-030-DMA samples.",
+   "source": "Mikula et al., Wear and Dynamic Mechanical Analysis (DMA) of Samples Produced via Fused Deposition Modelling (FDM) 3D Printing Method, Polymers 2024, 16(21), 3018",
+   "cite": "Polymers 2024 16:3018 DMA of printed samples",
+   "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC11548368/",
+   "checked": "2026-11-24",
+   "copy_of": "petg.modulus_vs_temp"
+  },
+  {
+   "id": "failsim.mat.abs.modulus_vs_temp",
+   "topic": "materials",
+   "material": "ABS",
+   "key": "modulus_vs_temp",
+   "value": [
+    [
+     20,
+     1.0
+    ],
+    [
+     30,
+     1.0
+    ],
+    [
+     40,
+     0.85
+    ],
+    [
+     50,
+     0.59
+    ],
+    [
+     60,
+     0.42
+    ],
+    [
+     70,
+     0.29
+    ],
+    [
+     80,
+     0.23
+    ],
+    [
+     90,
+     0.26
+    ],
+    [
+     100,
+     0.36
+    ],
+    [
+     110,
+     0.2
+    ]
+   ],
+   "unit": "ratio",
+   "note": "Storage modulus E'(T) / E'(20 C) of a 100 % infill printed bar (Prusament ABS (Prusa Research)), read from Figure 20 by tracing the curve against the log axis ticks; about +/- 5 %. Stone never credits a rise on heating (a curve bump): it keeps the lowest ratio reached so far.",
+   "quote": "Figure 20. Storage and loss modulus of ABS-100-030-DMA samples.",
+   "source": "Mikula et al., Wear and Dynamic Mechanical Analysis (DMA) of Samples Produced via Fused Deposition Modelling (FDM) 3D Printing Method, Polymers 2024, 16(21), 3018",
+   "cite": "Polymers 2024 16:3018 DMA of printed samples",
+   "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC11548368/",
+   "checked": "2026-11-24",
+   "copy_of": "abs.modulus_vs_temp"
+  },
+  {
+   "id": "failsim.mat.pla.cte",
+   "topic": "materials",
+   "material": "PLA",
+   "key": "cte",
+   "value": 96,
+   "unit": "1e-6/K",
+   "note": "Printed PLA, rasters along the bar (0 deg) and across (90 deg), 25 to 50 C.",
+   "quote": "PLA 0° 25-50 96 ± 5 (CTE, 10−6/°C); 90° 25-30 99 ± 5",
+   "source": "Characterization of Thermal Expansion Coefficient of 3D Printing Polymeric Materials Using Fiber Bragg Grating Sensors, Materials 2024, 17(18), 4668, Table 3",
+   "cite": "Materials 2024 17:4668 CTE of printed polymers",
+   "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC11433601/",
+   "checked": "2026-11-24",
+   "range": [
+    96,
+    99
+   ],
+   "copy_of": "pla.cte"
+  },
+  {
+   "id": "failsim.mat.abs.cte",
+   "topic": "materials",
+   "material": "ABS",
+   "key": "cte",
+   "value": 86,
+   "unit": "1e-6/K",
+   "note": "Printed ABS, 25 to 50 C.",
+   "quote": "ABS 0° 25-50 86 ± 3 (CTE, 10−6/°C); 90° 25-50 89 ± 3",
+   "source": "Characterization of Thermal Expansion Coefficient of 3D Printing Polymeric Materials Using Fiber Bragg Grating Sensors, Materials 2024, 17(18), 4668, Table 3",
+   "cite": "Materials 2024 17:4668 CTE of printed polymers",
+   "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC11433601/",
+   "checked": "2026-11-24",
+   "range": [
+    86,
+    89
+   ],
+   "copy_of": "abs.cte"
+  },
+  {
+   "id": "failsim.mat.petg.cte",
+   "topic": "materials",
+   "material": "PETG",
+   "key": "cte",
+   "value": 59.4,
+   "unit": "1e-6/K",
+   "note": "No sourced CTE for PETG found.",
+   "quote": "Polyethylene terephthalate (PET) 59.4",
+   "source": "The Engineering ToolBox: Linear Thermal Expansion Coefficients of Materials",
+   "cite": "Engineering ToolBox thermal expansion table",
+   "url": "https://www.engineeringtoolbox.com/linear-expansion-coefficients-d_95.html",
+   "checked": "2026-11-24",
+   "assumption": "PETG is PET with glycol added; stone uses the PET value.",
+   "copy_of": "petg.cte"
+  },
+  {
+   "id": "failsim.saint_venant",
+   "topic": "failsim",
+   "key": "saint_venant",
+   "value": "a self-balanced load fades within about one section width of where it acts",
+   "unit": "rule",
+   "note": "Why the plate does not feel every layer of a tall part: a layer's shrink pull is balanced by the layers just under it, so its effect fades with distance from the layer.",
+   "quote": "the difference between the effects of two different but statically equivalent loads becomes very small at sufficiently large distances from load.",
+   "source": "Wikipedia, Saint-Venant's principle",
+   "cite": "Saint-Venant's principle",
+   "url": "https://en.wikipedia.org/wiki/Saint-Venant%27s_principle",
+   "checked": "2026-11-24",
+   "assumption": "A sufficiently large distance is the footprint's narrowest width: layers higher than that above the plate do not load it. An edge moment on a stack deeper than Hetenyi's bending length spreads over at least one stack depth."
+  },
+  {
+   "id": "failsim.flexure",
+   "topic": "failsim",
+   "key": "flexure",
+   "value": "sigma_max = M c / I = 6 M / d^2 for a strip d long under a moment M per unit width",
+   "unit": "formula",
+   "note": "The edge zone of a deep stack (d long, per mm of edge) pressed and lifted by the moment M: the peak is M / S with S = I / c, and for a d long rectangle c = d / 2, I = d^3 / 12, so S = d^2 / 6.",
+   "quote": "For the case where a beam is doubly symmetric, c1=c2 and we have one section modulus S=I/c.",
+   "source": "Wikipedia, Euler-Bernoulli beam theory",
+   "cite": "Euler-Bernoulli beam theory",
+   "url": "https://en.wikipedia.org/wiki/Euler%E2%80%93Bernoulli_beam_theory",
+   "checked": "2026-11-24"
+  },
+  {
+   "id": "failsim.column_rule",
+   "topic": "failsim",
+   "key": "column_rule",
+   "value": "steady conduction up the printed column: k x printed area / t between layers, h x exposed area to the air, the first layer's base at the plate temperature",
+   "unit": "rule",
+   "note": "The part is a fin standing on the plate. Each layer passes heat to the next through the share of it the profile prints (failsim.section_rule) and loses heat to the air through its exposed side and top faces. The temperatures after each layer are the steady solution of that chain.",
+   "quote": "the tip can be exposed to convective heat transfer, insulated, held at a constant temperature, or so far away from the base as to reach the ambient temperature.",
+   "source": "Wikipedia, Fin (extended surface)",
+   "cite": "Fin (extended surface)",
+   "url": "https://en.wikipedia.org/wiki/Fin_(extended_surface)",
+   "checked": "2026-11-24",
+   "assumption": "Steady temperatures after each layer, with no reheat from the new bead; the plate holds the first layer at its set temperature; air at the chamber temperature, or failsim.room_air on an open printer."
+  },
+  {
+   "id": "failsim.h_part",
+   "topic": "failsim",
+   "key": "h_part",
+   "value": 100,
+   "unit": "W/(m2 K)",
+   "note": "Heat loss from the faces of a printing part to the air, with the part fan on (failsim.h_still with it off). The same paper's FE model of PLA and ABS parts uses it on every exposed face.",
+   "quote": "A convective heat transfer coefficient of 100 W·m−2·K−1 was assumed for this study.",
+   "source": "Bhandari and Lopez-Anido, Discrete-Event Simulation Thermal Model for Extrusion-Based Additive Manufacturing of PLA and ABS, Materials 2020, 13(21), 4985",
+   "cite": "Materials 2020 13:4985 PLA and ABS thermal model",
+   "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7664205/",
+   "checked": "2026-11-24",
+   "assumption": "The part fan gives every exposed face of the part this h. Between 40 and 459 W/(m2 K) (the bead's fan h at full speed, failsim.churchill_bernstein) on every face, each of stone's warp test cases keeps its verdict but one: ABS 150 x 150 x 10 mm on an open printer comes loose from 100 up and holds at 40 (margin 1.11). PLA there keeps a margin of 1.53 to 1.83."
+  },
+  {
+   "id": "failsim.room_air",
+   "topic": "failsim",
+   "key": "room_air",
+   "value": 25,
+   "unit": "C",
+   "note": "Air around a part on an open printer (no enclosure).",
+   "quote": "A temperature of 25 °C was used as the environmental temperature.",
+   "source": "Bhandari and Lopez-Anido, Discrete-Event Simulation Thermal Model for Extrusion-Based Additive Manufacturing of PLA and ABS, Materials 2020, 13(21), 4985",
+   "cite": "Materials 2020 13:4985 PLA and ABS thermal model",
+   "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC7664205/",
+   "checked": "2026-11-24",
+   "assumption": "An open printer's air is at room temperature, 25 C, with no draft beyond the part fan."
+  },
+  {
+   "id": "failsim.section_rule",
+   "topic": "failsim",
+   "key": "section_rule",
+   "value": "solid within the wall loops' width of a layer's edge and within the top and bottom shell layers; sparse infill counts at its density",
+   "unit": "rule",
+   "note": "The printed section: walls two loops wide (0.42 + 0.45 mm), 3 bottom and 5 top solid layers over any uncovered face, and 15% grid infill elsewhere (failsim.k2_shells, failsim.k2_widths). It sets how much of each layer conducts heat up the column. The corner sits on the walls, which are solid through the whole height, so the lift is worked on a solid section.",
+   "source": "stone model from failsim.k2_shells and failsim.k2_widths",
+   "cite": "stone section rule",
+   "url": "",
+   "checked": "2026-11-24",
+   "assumption": "Sparse infill conducts in proportion to its density. The first layers of a part count as bottom shell."
+  },
+  {
+   "id": "failsim.hold_curve",
+   "topic": "failsim",
+   "key": "hold_curve",
+   "value": [
+    [
+     -30,
+     59.5
+    ],
+    [
+     -20,
+     48.5
+    ],
+    [
+     -10,
+     60
+    ],
+    [
+     0,
+     93.5
+    ],
+    [
+     10,
+     80
+    ],
+    [
+     20,
+     45
+    ],
+    [
+     30,
+     22
+    ],
+    [
+     40,
+     16.5
+    ]
+   ],
+   "unit": "C past Tg, N",
+   "note": "Peak force to knock a PLA cylinder off a polyimide film at each plate temperature (Tr), the mean of the parts printed at 60 and at 70 C, read off Fig. 3 (a) and (b); their PLA softens at about 60 C. On bare glass the same parts let go below 40 C.",
+   "quote": "bed adhesion is maximized between 60 and 70 °C ... transition temperature of PLA is ∼60 °C ... for PI, heating after printing may be more effective than cooling at lowering Fr. In particular, Fr only decreased ∼50% when testing on PI-coated glass when Tr < Tp. However, for Tr > Tp, decreases in Fr of 80 to 90% were observed.",
+   "source": "Snapp, Gongora, Brown, Increasing Throughput in Fused Deposition Modeling by Modulating Bed Temperature, Journal of Manufacturing Science and Engineering 2021, 143(9), 094502, Fig. 3",
+   "cite": "JMSE 2021 143:094502 Fig. 3",
+   "url": "https://doi.org/10.1115/1.4050177",
+   "checked": "2026-11-24"
+  },
+  {
+   "id": "failsim.bond_rule",
+   "topic": "failsim",
+   "key": "bond_rule",
+   "value": "bond = min(peel stress, tensile_z) x min(1, hold(max(T_plate, T_peel) - Tg) / hold(T_peel - Tg)) x plate factor",
+   "unit": "rule",
+   "note": "PLA was peeled at 50 C, 10 C below its glass transition. At 80 C the hold curve gives 45 / 60 = 0.75 of that bond. At 60 C the ratio exceeds one, so the bond is capped at the measured value. The curve is of parts that cooled after printing, so it says nothing of a colder plate. PETG and ABS were peeled 30 and 24 C past their Tg, the weakest part of the curve, so their measured force stands at every colder plate. A plate is never credited with more than was measured.",
+   "source": "stone rule from failsim.peel.* and failsim.hold_curve",
+   "cite": "assumption",
+   "url": "",
+   "checked": "2026-11-24",
+   "assumption": "The plate holds what the peel test on glass measured, less on a plate so warm that PLA on polyimide held less (PETG and ABS by the same curve, past their own Tg), never more than the plastic's strength between layers as tested at room temperature. PETG and ABS were peeled on plates 30 and 24 C past their Tg, where they hold least, so on a colder plate 'comes loose' can be a false alarm. How much less a first layer laid on a cold plate sticks is not modeled"
+  },
+  {
+   "id": "failsim.k2_shells",
+   "topic": "toolpaths",
+   "value": {
+    "wall_loops": 2,
+    "bottom_shell_layers": 3,
+    "top_shell_layers": 5,
+    "sparse_infill_density": 15,
+    "sparse_infill_pattern": "grid",
+    "infill_direction": 45
+   },
+   "unit": "count",
+   "note": "Walls, solid layers and infill of the K2 0.20mm Standard profile. OrcaSlicer's own defaults are 2 walls, 3 bottom, 4 top and 20% infill; the K2 profile raises the top to 5 and lowers infill to 15%.",
+   "quote": "This is the number of solid layers of top shell, including the top surface layer.",
+   "source": "OrcaSlicer resources/profiles/Creality/process/0.20mm Standard @Creality K2 0.4 nozzle.json",
+   "cite": "OrcaSlicer K2 profile, shells",
+   "url": "https://github.com/SoftFever/OrcaSlicer/blob/6b79a61ff323a03f67c5778a00019f6744986389/resources/profiles/Creality/process/0.20mm%20Standard%20%40Creality%20K2%200.4%20nozzle.json",
+   "checked": "2026-11-24",
+   "key": "k2_shells",
+   "copy_of": "slicer.k2_shells"
+  },
+  {
+   "id": "failsim.petg.surface_tension",
+   "topic": "failsim",
+   "key": "petg.surface_tension",
+   "value": {
+    "at_20C": 44.0,
+    "per_K": -0.065
+   },
+   "unit": "mN/m, mN/(m K)",
+   "note": "PET's, which PETG is built on.",
+   "quote": "Polyethylene terephthalate (PET) 25038-59-9 39.0 44.0 -0.065 (c)",
+   "source": "Accu Dyne Test, Critical Surface Tension and Contact Angle with Water for Various Polymers, citing S. Wu, Polymer Handbook 3rd ed. 1989, VI:414",
+   "cite": "Wu 1989, PET",
+   "url": "https://www.accudynetest.com/polytable_01.html",
+   "checked": "2026-11-24",
+   "assumption": "PETG's surface tension is PET's"
+  },
+  {
+   "id": "failsim.abs.surface_tension",
+   "topic": "failsim",
+   "key": "abs.surface_tension",
+   "value": {
+    "at_20C": 42.0,
+    "per_K": -0.072
+   },
+   "unit": "mN/m, mN/(m K)",
+   "note": "ABS at 20 C; the fall with temperature is polystyrene's, its main part.",
+   "quote": "Acrylonitrile butadiene styrene (ABS) 9003-56-9 38.5 42.0 -; Polystyrene (PS) 9003-53-6 34.0 38.3 -0.072 (b)",
+   "source": "Accu Dyne Test, Critical Surface Tension and Contact Angle with Water for Various Polymers, citing S. Wu, Polymer Handbook 3rd ed. 1989, VI:414",
+   "cite": "Wu 1989, ABS and PS",
+   "url": "https://www.accudynetest.com/polytable_01.html",
+   "checked": "2026-11-24",
+   "assumption": "ABS's surface tension falls with temperature as polystyrene's does"
+  },
+  {
+   "id": "failsim.pla.surface_tension",
+   "topic": "failsim",
+   "key": "pla.surface_tension",
+   "value": {
+    "at_20C": 43.9,
+    "per_K": -0.065
+   },
+   "unit": "mN/m, mN/(m K)",
+   "note": "PLA at room temperature (43.9 +- 0.7, read in the paper's public abstract and search text; the page itself could not be opened); the fall with temperature is PET's, the closest polyester with a measured one.",
+   "quote": "room-temperature PLA value of 43.9 +- 0.7 mN/m",
+   "source": "Estimation of the surface tension and dispersive and polar components of polymers as a function of temperature, Polymer Testing 2026",
+   "cite": "Polymer Testing 2026 S0142941826000292",
+   "url": "https://www.sciencedirect.com/science/article/pii/S0142941826000292",
+   "checked": "2026-11-24",
+   "assumption": "PLA's surface tension falls with temperature as PET's does"
+  },
+  {
+   "id": "failsim.pla.contact_angle",
+   "topic": "failsim",
+   "key": "pla.contact_angle",
+   "value": [[160, 88], [180, 67], [200, 46]],
+   "unit": "C, degrees",
+   "note": "Angle a PLA melt rests at on grit-blasted aluminum, after minutes; under 90 it wets.",
+   "quote": "200 | - | 16 +- 1 | 46 +- 8 (C | ABS | PETG | PLA)",
+   "source": "Bechtel, Schweitzer, Frey, Busch, Herrmann, Material Extrusion of Structural Polymer-Aluminum Joints, Materials 2022, 15(9), 3120, contact angle table",
+   "cite": "Materials 2022 15:3120",
+   "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9105442/",
+   "checked": "2026-11-24",
+   "assumption": "No paper measured these melts on a brass nozzle; their angle on grit-blasted aluminum, at rest, stands in"
+  },
+  {
+   "id": "failsim.petg.contact_angle",
+   "topic": "failsim",
+   "key": "petg.contact_angle",
+   "value": [[120, 139], [140, 113], [160, 87], [180, 34], [200, 16], [220, 14]],
+   "unit": "C, degrees",
+   "note": "Same test, PETG.",
+   "quote": "220 | 101 +- 1 | 14 +- 2 | -",
+   "source": "Bechtel, Schweitzer, Frey, Busch, Herrmann, Material Extrusion of Structural Polymer-Aluminum Joints, Materials 2022, 15(9), 3120, contact angle table",
+   "cite": "Materials 2022 15:3120",
+   "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9105442/",
+   "checked": "2026-11-24",
+   "assumption": "No paper measured these melts on a brass nozzle; their angle on grit-blasted aluminum, at rest, stands in"
+  },
+  {
+   "id": "failsim.abs.contact_angle",
+   "topic": "failsim",
+   "key": "abs.contact_angle",
+   "value": [[220, 101], [240, 95]],
+   "unit": "C, degrees",
+   "note": "Same test, ABS: it does not wet.",
+   "quote": "240 | 95 +- 4 | - | -",
+   "source": "Bechtel, Schweitzer, Frey, Busch, Herrmann, Material Extrusion of Structural Polymer-Aluminum Joints, Materials 2022, 15(9), 3120, contact angle table",
+   "cite": "Materials 2022 15:3120",
+   "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC9105442/",
+   "checked": "2026-11-24",
+   "assumption": "No paper measured these melts on a brass nozzle; their angle on grit-blasted aluminum, at rest, stands in; past 240 C, the hottest measured, it is taken to be the angle there, 95 +- 4 degrees, close enough to 90 that ABS may wet a hotter tip"
+  },
+  {
+   "id": "failsim.thread_limit",
+   "topic": "failsim",
+   "key": "thread_limit",
+   "value": 0.05,
+   "unit": "mm",
+   "note": "A neck drawn thinner than this between the nozzle and what it left is gone (the hair of a print that strings): the hotend no longer holds the strand.",
+   "source": "stone assumption",
+   "cite": "assumption",
+   "url": "",
+   "checked": "2026-11-24",
+   "range": [0.02, 0.1],
+   "assumption": "A thread thinner than 0.05 mm breaks; the hotend lets the strand go"
+  },
+  {
+   "id": "failsim.melt_exit",
+   "topic": "failsim",
+   "key": "melt_exit",
+   "value": {
+    "PLA": {"1": -5.98, "T": 0.9187, "Q": 2.361, "QQ": -0.06197, "TQ": -0.01159, "set_c": [185, 235]},
+    "PETG": {"1": 10.0, "T": 0.8414, "Q": -0.433, "QQ": -0.0801, "TQ": 0, "set_c": [215, 265]},
+    "flow": [3, 13]
+   },
+   "unit": "C, by set C and mm3/s",
+   "note": "How hot the plastic leaves the nozzle, by what the hotend is set to (T) and the flow (Q): infrared measurements on a stock hotend with a 0.6 mm brass nozzle, 3 mm3/s to 13, about the most it was rated for. PLA set to 210 C leaves at 186 C at 3 mm3/s and 175 C at 13. A hotend built to melt evenly lost 3 C at 225 C and 10 mm3/s (Colon, Kazmer, Peterson, Seppala, Rapid Prototyping Journal, Table 2, https://par.nsf.gov/servlets/purl/10552492). A printer's flow counts as its share of the most PLA its slicer profile lets its hotend melt, out of the 13; slower than measured is the slowest measured. Heat outside the measured range keeps the same share of the way down to a 25 C room.",
+   "quote": "T_out PLA = -5.98 + 0.9187 x T_L + 2.361 x Q - 0.06197 x Q^2 - 0.01159 x T_L x Q; T_out PETG = 10.00 + 0.8414 x T_L - 0.433 x Q - 0.0801 x Q^2",
+   "source": "Badarinath, Prabhu, Real-Time Sensing of Output Polymer Flow Temperature and Volumetric Flowrate in Fused Filament Fabrication Process, Materials 2022, 15(2), 618, equations 1 and 2, table 1",
+   "cite": "Materials 2022 15:618 eq 1, 2",
+   "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC8812280/",
+   "checked": "2026-11-24",
+   "assumption": "The melt leaves the nozzle as much cooler than it is set to as one stock hotend's did (24 to 34 C for PLA; a hotend built for it lost 3 C), the more the nearer the flow is to the most PLA the slicer's profile lets this hotend melt; plastics other than PLA as PETG did"
+  }
+ ]
+}

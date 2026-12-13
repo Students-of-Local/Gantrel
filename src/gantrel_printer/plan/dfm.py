@@ -51,14 +51,6 @@ OVERLAP = "bodies overlap or are wound inside out, so inside and outside are unk
 NO_WALL = "no wall samples to measure against"
 
 
-def _flipped_edges(m: Mesh) -> int:
-    """Edges walked the same way by both their faces: where some faces point inward and their neighbours out."""
-    f = m.faces
-    d = np.stack([f.ravel(), np.roll(f, -1, axis=1).ravel()], axis=1)
-    _, counts = np.unique(d, axis=0, return_counts=True)
-    return int((counts > 1).sum())
-
-
 def _winding(m: Mesh, pts: np.ndarray) -> np.ndarray:
     """How many bodies hold each point: of the faces a ray up from it crosses, those facing up minus those facing
     down. 0 in air, 1 inside one body, 2 inside two that overlap, -1 inside one wound inside out."""
@@ -82,7 +74,7 @@ def _shells(m: Mesh) -> tuple[int, int]:
 
 def closed(m: Mesh) -> dict:
     wt = m.watertight()
-    flipped = _flipped_edges(m)
+    flipped = m.flipped_edges
     shut = wt["watertight"] and flipped == 0 and m.volume > 0
     # Over MAX_TRIANGLES the shells are not tested, as undercut and the wall rules skip there too; the counts
     # are then None and shells_reason says why.

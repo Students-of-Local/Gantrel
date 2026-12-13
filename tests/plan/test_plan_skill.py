@@ -46,3 +46,9 @@ def test_plugin_command_points_at_the_skill():
     m = tomllib.loads((ROOT / "plugin.toml").read_text())
     cmds = {c["name"]: c for c in m["commands"]}
     assert cmds["plan"]["skill"] == "print-plan"
+
+
+def test_skill_distinguishes_mesh_warnings_from_settings_status():
+    text = SKILL.read_text()
+    assert "part warning:" in text and "inconsistent winding" in text
+    assert "gantrel-printer risk" in text and "before slicing" in text

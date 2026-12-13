@@ -44,18 +44,28 @@ print(f"ok   plugin.toml: id gantrel, skills {sorted(names)}, commands {sorted('
       f"capabilities {m['capabilities']}, mcp {mcp['command']}")
 PY
 
-if [ -n "$(git status --porcelain -- skills/plugin README.md 2>/dev/null)" ]; then
-  echo "FAIL skills/plugin or README.md has uncommitted changes; commit or stash them first (this check resyncs over them)"
-  exit 1
-fi
-sha="$(sed -n 2p skills/plugin/smoothstone/UPSTREAM)"
-digest() { find skills/plugin README.md -type f -print0 | sort -z | xargs -0 sha256sum; }
-before="$(digest)"
-scripts/sync-smoothstone.sh "$sha" >/dev/null
-after="$(digest)"
-if [ "$before" != "$after" ]; then
-  diff <(echo "$before") <(echo "$after") || true
-  echo "FAIL sync at $sha changed files"
-  exit 1
-fi
-echo "ok   sync-smoothstone.sh $sha changes nothing"
+scripts/sync-smoothstone.sh --check
+test -s stone/recipes/lib/refs/standards.json
+test -s stone/src/smoothstone/cli.py
+echo "ok   bundled stone skill matches its source"
+
+python3 - <<'PY'
+from pathlib import Path
+import re
+
+site = "https://dbaney.com/gantrel/"
+landing = Path("docs/index.html").read_text()
+assert f'rel="canonical" href="{site}"' in landing
+assert f'http-equiv="refresh" content="0; url={site}"' in landing
+assert f'<a href="{site}">' in landing and site in Path("README.md").read_text()
+index = Path("llms.txt").read_text()
+assert index == Path("docs/llms.txt").read_text()
+links = re.findall(r"https://github.com/Students-of-Local/Gantrel/blob/main/([^)]+)", index)
+assert "docs/agents.md" in links and "docs/setup/install.md" in links
+for path in links:
+    assert Path(path).is_file(), path
+for card in (Path("skills/plugin/smoothstone/SKILL.md"), Path("skills/plugin/smoothstone/tiers/S.md")):
+    guide = re.search(r"\]\(([^)]+/RECHECK.md)\)", card.read_text())
+    assert guide and (card.parent / guide[1]).is_file(), card
+print("ok   the old site points to Gantrel and setup links have repository targets")
+PY
