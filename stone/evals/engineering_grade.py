@@ -1475,25 +1475,24 @@ def check_sources(eng: dict, spec: dict) -> list[str]:
 
 
 def _inside_job(job: Path, path: Path) -> bool:
-    """True when path is inside job with no symlinks on path or any parent below job."""
+    """True when path is an existing non-symlink inside job with no symlinks below job."""
     try:
-        job_dir = Path(job)
-        job_root = job_dir.resolve()
+        job_root = Path(job).resolve(strict=True)
         cand = Path(path)
-        if not cand.is_absolute():
-            cand = job_dir / cand
-        if cand.is_symlink():
-            return False
-        resolved = cand.resolve()
+        abs_cand = cand if cand.is_absolute() else (Path.cwd() / cand)
+        resolved = abs_cand.resolve(strict=True)
         if not resolved.is_relative_to(job_root):
             return False
-        rel = resolved.relative_to(job_root)
-        cur = job_root
-        for part in rel.parts:
-            cur = cur / part
+        cur = abs_cand
+        while True:
             if cur.is_symlink():
                 return False
-        return True
+            if cur == job_root or cur.resolve(strict=True) == job_root:
+                return True
+            parent = cur.parent
+            if parent == cur:
+                return False
+            cur = parent
     except OSError:
         return False
 

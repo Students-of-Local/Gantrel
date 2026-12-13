@@ -40,7 +40,7 @@ def test_size_is_measured_on_delivered_rigid_parts(tmp_path, fault):
     assert result["pass"] is (fault == "none"), result
 
 
-def test_engineering_grade_fails_closed_on_missing_bad_or_external_inputs(tmp_path):
+def test_engineering_grade_fails_closed_on_missing_bad_or_external_inputs(tmp_path, monkeypatch):
     import engineering_grade as eg
 
     repo = Path(__file__).resolve().parents[1]
@@ -73,6 +73,22 @@ def test_engineering_grade_fails_closed_on_missing_bad_or_external_inputs(tmp_pa
     assert eg.grade(job, spec, outside_stl)["why"]
     assert eg.grade(job, spec, link_stl)["why"]
 
+    # Relative paths (relative to CWD) must also enforce symlink and containment checks.
+    monkeypatch.chdir(tmp_path)
+    assert not eg._inside_job(Path("job"), Path("job/link.stl"))
+    assert not eg._inside_job(job, Path("outside.stl"))
+    assert eg._inside_job(Path("job"), Path("job/bad.stl"))
+    assert eg.grade(Path("job"), spec, Path("job/link.stl"))["why"]
+    assert eg.grade(job, spec, Path("outside.stl"))["why"]
+
+    outside_eng = tmp_path / "outside.json"
+    outside_eng.write_text(json.dumps(gold_eng))
+    (job / "build/engineering.json").unlink()
+    (job / "build/engineering.json").symlink_to(outside_eng)
+    assert not eg._inside_job(Path("job"), Path("job/build/engineering.json"))
+    assert eg.grade(Path("job"), spec, Path("job/bad.stl"))["why"]
+
+    (job / "build/engineering.json").unlink()
     (job / "build/engineering.json").write_text("[]")
     assert eg.grade(job, spec, bad_stl)["why"]
 
