@@ -165,7 +165,7 @@ def printer_enclosed(job) -> tuple[bool | None, str]:
     """`enclosed` from the printer profile stone.toml names (stone printer), for the job or the machine."""
     try:
         from .printers import current
-    except ModuleNotFoundError as exc:
+    except ImportError as exc:
         if exc.name != f"{__package__}.printers":
             raise
         return None, ""
