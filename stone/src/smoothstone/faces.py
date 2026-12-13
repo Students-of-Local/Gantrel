@@ -155,6 +155,14 @@ class Checker:
 
     def look(self, raw: bytes) -> Look:
         import numpy as np
+        import io
+        from PIL import Image
+        try:
+            with Image.open(io.BytesIO(raw)) as photo:
+                if photo.width * photo.height > 25_000_000:
+                    return Look(why="no face")
+        except (OSError, Image.DecompressionBombError):
+            return Look(why="no face")
         cv2 = self.cv2
         im = cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR)
         if im is None:

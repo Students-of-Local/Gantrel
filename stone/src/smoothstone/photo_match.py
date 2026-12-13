@@ -86,7 +86,7 @@ def group(file: str) -> str:
     return re.sub(r"-\d+$", "", file.rsplit(".", 1)[0])
 
 
-def gallery():
+def gallery(width=None):
     """The gallery's labels and embeddings, cached on disk."""
     import numpy as np
 
@@ -103,7 +103,8 @@ def gallery():
     def valid(matrix):
         return (isinstance(matrix, np.ndarray) and matrix.ndim == 2 and matrix.shape[0] == len(rows)
                 and matrix.shape[1] > 0 and matrix.dtype.kind == "f" and np.isfinite(matrix).all()
-                and (np.linalg.norm(matrix, axis=1) > 0).all())
+                and (width is None or matrix.shape[1] == width)
+                and np.allclose(np.linalg.norm(matrix, axis=1), 1, atol=.002))
 
     try:
         cached = np.load(cache, allow_pickle=False)
@@ -128,8 +129,9 @@ def gallery():
 def neighbors(photo: Path, n: int = 40, skip: set[str] = frozenset()) -> list[tuple[str, str, float]]:
     """The n most similar gallery photos as (file, failure, cosine), leaving out the files in skip and
     every frame of their prints."""
-    rows, emb = gallery()
-    sims = emb @ embed([photo])[0]
+    query = embed([photo])[0]
+    rows, emb = gallery(len(query))
+    sims = emb @ query
     groups = {group(f) for f in skip}
     order = sorted(range(len(rows)), key=lambda i: -sims[i])
     return [(rows[i]["file"], rows[i]["failure"], round(float(sims[i]), 4)) for i in order

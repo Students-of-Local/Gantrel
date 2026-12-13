@@ -9,6 +9,7 @@ slicer does.
 from __future__ import annotations
 
 import heapq
+import tempfile
 import re
 import uuid
 import zipfile
@@ -469,7 +470,8 @@ def regions(mesh, labels: np.ndarray, base=None, min_share: float = MIN_SHARE, l
         nb[x][y] = nb[x].get(y, 0.0) + L
         nb[y][x] = nb[y].get(x, 0.0) + L
     parent = np.arange(nc)
-    thresh = min_share * area.sum()
+    total = area.sum()
+    thresh = min_share * total
     heap = [(area[i], i) for i in range(nc) if not is_base[i] and area[i] < thresh]
     heapq.heapify(heap)
     alive = np.ones(nc, bool)
@@ -485,11 +487,11 @@ def regions(mesh, labels: np.ndarray, base=None, min_share: float = MIN_SHARE, l
         j = max(pick, key=pick.get)
         if is_base[j]:
             continue  # only the plinth touches it: leave it, the base never grows
-        if (lab is not None and area[i] >= SPECK * area.sum() and comp_label[i] < len(lab)
+        if (lab is not None and area[i] >= SPECK * total and comp_label[i] < len(lab)
                 and comp_label[j] < len(lab)
                 and np.linalg.norm(lab[comp_label[i]] - lab[comp_label[j]]) > CONTRAST):
             continue  # small but plainly a different color from what it touches: keep it
-        if keep is not None and comp_label[i] == keep and comp_label[j] != keep and area[i] >= SPECK * area.sum():
+        if keep is not None and comp_label[i] == keep and comp_label[j] != keep and area[i] >= SPECK * total:
             continue  # a beard of the hair's color: brown on light skin is under CONTRAST
         # i joins j
         alive[i] = False
@@ -771,22 +773,25 @@ def write_3mf(path: Path, vertices, faces, filament: np.ndarray, name: str, bed=
     layers = ('<?xml version="1.0" encoding="utf-8"?>\n<custom_gcodes_per_layer>\n<plate>\n<plate_info id="1"/>\n'
               '<mode value="MultiExtruder"/>\n</plate>\n</custom_gcodes_per_layer>\n')
     path = Path(path)
-    tmp = path.with_name(path.name + ".tmp")
-    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("[Content_Types].xml", CONTENT_TYPES)
-        z.writestr("_rels/.rels", _rels("/3D/3dmodel.model"))
-        z.writestr("3D/3dmodel.model", root)
-        z.writestr("3D/_rels/3dmodel.model.rels", _rels("/3D/Objects/object_1.model"))
-        z.writestr("3D/Objects/object_1.model", obj)
-        z.writestr("Metadata/model_settings.config", settings)
-        z.writestr("Metadata/custom_gcode_per_layer.xml", layers)
-    tmp.replace(path)
+    with tempfile.TemporaryDirectory(dir=path.parent) as work:
+        tmp = Path(work) / path.name
+        with tmp.open("xb") as stream, zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("[Content_Types].xml", CONTENT_TYPES)
+            z.writestr("_rels/.rels", _rels("/3D/3dmodel.model"))
+            z.writestr("3D/3dmodel.model", root)
+            z.writestr("3D/_rels/3dmodel.model.rels", _rels("/3D/Objects/object_1.model"))
+            z.writestr("3D/Objects/object_1.model", obj)
+            z.writestr("Metadata/model_settings.config", settings)
+            z.writestr("Metadata/custom_gcode_per_layer.xml", layers)
+        tmp.replace(path)
     return main
 
 
 def read_3mf(path: Path) -> tuple[np.ndarray, np.ndarray, list[str], int]:
     """(vertices, faces, paint code per face or "", object filament) from a 3MF write_3mf made."""
     with zipfile.ZipFile(path) as z:
+        for member in ("[Content_Types].xml", "_rels/.rels", "3D/_rels/3dmodel.model.rels", "3D/3dmodel.model"):
+            ET.fromstring(z.read(member))
         root = ET.fromstring(z.read("3D/Objects/object_1.model"))
         settings = ET.fromstring(z.read("Metadata/model_settings.config"))
     ns = {"m": NS_CORE}

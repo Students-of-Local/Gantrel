@@ -253,6 +253,8 @@ def suggest_full(r: rc.Recipe, request: str) -> tuple[dict, list[str]]:
             v = float(raw) * UNITS.get((u or last).lower(), 1.0)
             if _fits(p, v):
                 out[p.name] = int(v) if p.type == "int" or v.is_integer() else round(v, 2)
+            else:
+                asks.append(f"{p.name} ({v:g} mm outside {p.range_text()})")
         taken.update(i for i, n in enumerate(nums) if n[2] < m.end() and n[3] > m.start())
     for i, (v, kind, s, e) in enumerate(nums):
         if i in taken:

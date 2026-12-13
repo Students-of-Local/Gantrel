@@ -149,3 +149,57 @@ def test_only_current_references_reach_a_job(tmp_path, offline):
     (dest / "photo_1.jpg").write_bytes(b"private")
     selected = find.fetch("subject", dest)
     assert job.photos() == [Path(row["file"]) for row in selected]
+
+
+@pytest.mark.parametrize("extensions", [("jpg", "png"), ("png", "jpg")])
+def test_source_replacement(tmp_path, extensions, monkeypatch):
+    from PIL import Image, ImageDraw
+    from smoothstone import image, job
+
+    current = job.Job(tmp_path)
+    for ext in extensions:
+        src = tmp_path / f"sample.{ext}"
+        im = Image.new("RGB", (100, 100), "white")
+        ImageDraw.Draw(im).rectangle((30, 20, 70, 80), fill="black")
+        im.save(src)
+        info = image.process(src, current.image_dir)
+        assert current.photos() == [Path(info["source"])]
+    before = {p: p.read_bytes() for p in current.image_dir.iterdir() if p.is_file()}
+    replace = Path.replace
+
+    def fail_info(path, target):
+        if target == current.image_dir / "info.json" and not path.parent.name.startswith(".previous-"):
+            raise OSError("metadata interrupted")
+        return replace(path, target)
+
+    monkeypatch.setattr(Path, "replace", fail_info)
+    with pytest.raises(OSError, match="metadata interrupted"):
+        image.process(src, current.image_dir)
+    assert all(p.read_bytes() == data for p, data in before.items())
+    Image.new("RGB", (100, 100), "white").save(src)
+    with pytest.raises(image.ImageProblem):
+        image.process(src, current.image_dir)
+    assert all(p.read_bytes() == data for p, data in before.items())
+
+
+def test_interrupted_and_concurrent_search(tmp_path, offline):
+    from concurrent.futures import ThreadPoolExecutor
+    from smoothstone.job import Job
+
+    job = Job(tmp_path)
+    dest = job.image_dir / "found"
+    dest.mkdir(parents=True)
+    (dest / "photo_private.jpg").write_bytes(b"mine")
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(lambda q: find.fetch(q, dest), ["a", "b"]))
+    record = json.loads((dest / "found.json").read_text())
+    assert all(find._digest(dest / k) == v for k, v in record["generated"].items())
+    (dest / ".previous-test").mkdir()
+    (dest / "found.json").unlink()
+    assert not job.found_photos()
+
+
+def test_owned_subject_before_figure():
+    assert find.subject_from_request("my dog Max figurine") is None
+    assert find.subject_from_request("my dog figurine") is None
+    assert find.subject_from_request("my favorite astronaut Neil Armstrong figurine") == "Neil Armstrong"

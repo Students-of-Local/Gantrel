@@ -245,17 +245,19 @@ def screen(photos: list[Path], who: str, folder: Path, say=print) -> tuple[list[
 
     Only the first photo sets the likeness, so a photo of a car or a protein that came back for a
     name must not lead. The answers are kept in folder, so a rebuild asks nothing."""
+    if who == "person":
+        photos = [p for p in photos if p.name.startswith("source.")] or photos
     if who not in ("person", "animal"):
         return photos, None
     memo = folder / f"screen-{_digest(*photos, who)}.json"
-    if memo.exists():
-        seen = json.loads(memo.read_text())
-    else:
+    from .job import read_json, write_json
+    seen = read_json(memo)
+    if not isinstance(seen, list) or len(seen) != len(photos) or not all(isinstance(t, dict) for t in seen):
         seen = traits(photos, who, folder / "screen.log")
         if seen is None:
             return photos, None
         folder.mkdir(parents=True, exist_ok=True)
-        memo.write_text(json.dumps(seen))
+        write_json(memo, seen)
     # a photo the owner gave is theirs to trust: a small or side-on face can read as none
     keep = [(p, t) for p, t in zip(photos, seen) if t.get("face") or p.name.startswith("source.")]
     if not keep:
@@ -274,7 +276,7 @@ def style_checked(photos: list[Path], out: Path, style_name: str, who: str, seed
     a beard or a hat, or drifted SKIN_DRIFT from the photos' skin (skin_ita), is styled again with
     the next seed, and the closest of STYLE_TRIES is kept."""
     best, plain, named = None, False, None
-    check = bool(want) and any(k in want for k in KEEP)  # nothing to hold a render to otherwise
+    check = bool(want) and (want.get("face") or any(k in want for k in KEEP))  # nothing to hold a render to otherwise
     for i in range(STYLE_TRIES if check else 1):
         s = seed + i
         o = out.with_name(f"style-{s}.png") if check else out
@@ -285,6 +287,8 @@ def style_checked(photos: list[Path], out: Path, style_name: str, who: str, seed
             return o
         got = (traits([o], who, out.with_name("check.log")) or [None])[0]
         if got is None:  # the check could not run: prefer an already verified face
+            if want.get("face"):
+                continue
             best = best or (o, [])
             break
         if want.get("face") and not got.get("face"):

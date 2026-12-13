@@ -70,3 +70,20 @@ def test_registration_charges_each_non_diagonal_step(reverse):
     penalty = .01 * np.count_nonzero(np.diff(path, axis=0) == 0)
     # The last row costs .015. A detour to skip the middle mismatch costs .02.
     assert abs(a[i] - b[j]).sum() + penalty == pytest.approx(.03)
+
+
+def test_small_merges_do_not_raise_threshold():
+    from types import SimpleNamespace
+
+    mesh = SimpleNamespace(faces=range(3), face_adjacency=np.array([[0, 1], [0, 2]]),
+                           area_faces=[99.4995, .2, .3005], face_adjacency_edges=np.array([[0, 1], [0, 1]]),
+                           vertices=np.array([[0, 0, 0], [1, 0, 0]]))
+    a, b, c = colors.regions(mesh, np.arange(3), keep=2)
+    assert a == b and c != a
+
+
+def test_unrelated_temp_file(tmp_path):
+    other = tmp_path / "box.3mf.tmp"
+    other.write_bytes(b"mine")
+    _project(tmp_path / "box.3mf", "box")
+    assert other.read_bytes() == b"mine"

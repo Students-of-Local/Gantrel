@@ -118,3 +118,23 @@ def test_face_required(tmp_path, monkeypatch, recover):
         with pytest.raises(figure.FigureProblem, match="face"):
             figure.style_checked(*args)
         assert not out.exists()
+
+
+def test_portrait_priority_and_cache_recovery(tmp_path, monkeypatch):
+    supplied, found = tmp_path / "source.jpg", tmp_path / "photo_1.jpg"
+    supplied.write_bytes(b"portrait")
+    found.write_bytes(b"other")
+    monkeypatch.setattr(figure, "traits", lambda photos, *_: [dict(face=True, hat=p == supplied) for p in photos])
+    for _ in range(2):
+        photos, want = figure.screen([found, supplied], "person", tmp_path)
+        assert photos == [supplied] and want["hat"]
+        next(tmp_path.glob("screen-*.json")).write_text("{")
+
+
+def test_no_unchecked_fallback(tmp_path, monkeypatch):
+    replies = iter([[{"face": False}], None, None])
+    monkeypatch.setattr(figure, "traits", lambda *a: next(replies))
+    monkeypatch.setattr(figure, "style", lambda photos, out, *a, **k: out.write_text("image"))
+    with pytest.raises(figure.FigureProblem):
+        figure.style_checked([], tmp_path / "style.png", "chibi", "person", 7, "", {"face": True})
+    assert not (tmp_path / "style.png").exists()

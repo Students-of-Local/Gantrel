@@ -18,6 +18,7 @@ import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from .job import _lock
 from . import faces
 
 API = "https://commons.wikimedia.org/w/api.php"
@@ -58,7 +59,10 @@ class WhichOne(FindProblem):
 def _get(url: str, timeout: float = 30) -> bytes:
     req = urllib.request.Request(url, headers={"User-Agent": AGENT})
     with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.read()
+        data = r.read(16 * 1024**2 + 1)
+        if len(data) > 16 * 1024**2:
+            raise FindProblem("Wikimedia response exceeds 16 MiB")
+        return data
 
 
 def _clean(html: str) -> str:
@@ -517,7 +521,7 @@ def fetch(query: str, dest: Path, n: int = 3) -> list[dict]:
     if not picked:
         raise FindProblem(f"could not download photos of {query}")
     dest.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(dir=dest) as work:
+    with _lock(dest), tempfile.TemporaryDirectory(dir=dest) as work:
         return _stage(dest, Path(work), picked, n, found, left, query, ent, kind, check)
 
 
@@ -553,8 +557,8 @@ def _owned(dest):
     raise FindProblem("Move existing credits.txt and found.json aside before replacing them.")
 
 
-def _publish(dest, stage, owned):
-    files = [p for p in stage.iterdir() if p.name != "found.json"] + [stage / "found.json"]
+def _publish(dest, stage, owned, marker="found.json"):
+    files = [p for p in stage.iterdir() if p.name != marker] + [stage / marker]
     # Keep backups outside the auto-cleaned staging directory if restoration itself fails.
     previous = Path(tempfile.mkdtemp(dir=dest, prefix=".previous-"))
     installed = []
@@ -602,6 +606,8 @@ def _stage(dest, stage, picked, n, found, left, query, ent, kind, check):
               "faces": check, "left_out": dropped, "photos": got,
               "generated": {p.name: _digest(p) for p in stage.iterdir()}}
     (stage / "found.json").write_text(_manifest(record))
+    if owned != _owned(dest) or any((dest / p.name).exists() and dest / p.name not in owned for p in stage.iterdir()):
+        raise FindProblem("Photo files changed during selection. Retry the search.")
     _publish(dest, stage, owned)
     return got
 
@@ -687,6 +693,9 @@ def subject_from_request(request: str) -> str | None:
         return _phrase(m.group(1))
     clauses = [re.split(r"[.?!;,:\"\u201c]", request[:m.start()])[-1] for m in FIGURE_AT.finditer(request)]
     for clause in clauses:  # a name just before the figure word, in its clause: "Michelangelo's David as a statue"
+        words = re.findall(r"[a-z][a-z'-]*", clause.lower())
+        if any(w in OWN and KIN.intersection(words[i + 1:]) for i, w in enumerate(words)):
+            return None
         name = _capitals(clause, last=True)
         if name:
             return name
