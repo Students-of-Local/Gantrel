@@ -720,7 +720,7 @@ def found_checks(path: str, bed, bodies: int = 1) -> dict:
     rep = slicer.slice_mesh(mesh, bed=tuple(bed))
     done: Future = Future()
     done.set_result(rep)
-    recipe = SimpleNamespace(max_bodies=bodies, max_overhang=1.0, skip={"bed_edge": "a found model's part"},
+    recipe = SimpleNamespace(name="found_model", max_bodies=bodies, max_overhang=1.0, skip={"bed_edge": "a found model's part"},
                              min_wall=0.0, supports=True, dims=None)
     res = check._check_rest(mesh, out, done, recipe, None, tuple(bed), None, bodies, 1.0)
     man = to_manifold(mesh)

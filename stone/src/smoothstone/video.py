@@ -30,6 +30,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .job import Job
+
 W, H, FPS = 1080, 1920, 30
 SAFE_TOP, SAFE_BOTTOM = 200, 1620  # X draws its own controls over the top 200 and bottom 300 px
 FADE = 6  # frames of cross-fade at each card change
@@ -212,16 +214,18 @@ def make_plan(job_root: Path, log: dict) -> Plan:
         date = ""
     subs = [subcommand(c) for c, _ in cmds]
     i_find = max((i for i, (sub, _) in enumerate(subs) if sub == "find"), default=None)
-    i_build = max((i for i, (c, r) in enumerate(cmds) if subs[i][0] == "build" and any(ln.startswith("Size:") for ln in r)),
-                  default=None)
-    i_colors = max((i for i, (c, r) in enumerate(cmds) if subs[i][0] == "colors"
-                    and any(ln.startswith("NEXT: none") for ln in r)), default=None)
-    if i_build is None or i_colors is None:
+    i_build = max((i for i, (sub, _) in enumerate(subs) if sub == "build"), default=None)
+    i_colors = max((i for i, (sub, _) in enumerate(subs) if sub == "colors"), default=None)
+    if (i_build is None or i_colors is None or i_colors <= i_build
+            or any(sub in {"find", "image", "new", "set"} for sub, _ in subs[i_build + 1:])
+            or not any(ln.startswith("Size:") for ln in cmds[i_build][1])
+            or not any(ln.startswith("NEXT: none") for ln in cmds[i_colors][1])
+            or any(ln.startswith(("FIX:", "FAIL ")) for i in (i_build, i_colors) for ln in cmds[i][1])):
         raise VideoProblem("the run log has no passing build and colors: the clip shows a finished part")
     cut = i_find + 1 if i_find is not None and i_find < i_build else i_build
     ws1 = [(redact(c), excerpt(r)) for c, r in cmds[:cut]]
     find = None
-    photos = sorted((job_root / "image" / "found").glob("photo_*.jpg"))
+    photos = Job(job_root).found_photos()
     if i_find is not None and photos:
         c, r = cmds[i_find]
         drawn = tuple(f"{p.name}:" for p in photos[:3])  # the credits of the photos on screen, no others
