@@ -14,6 +14,10 @@ on:
   pull_request:
     paths: ["stone/**", ".github/workflows/stone.yml", ".github/ISSUE_TEMPLATE/print-fix.yml"]
 
+concurrency:
+  group: stone-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   test:
     runs-on: ubuntu-latest

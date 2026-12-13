@@ -270,9 +270,14 @@ def test_the_video_says_what_it_does_not_simulate(jobenv, tmp_path, monkeypatch)
         [Image.new("RGB", (64, 48)).save(f) for f in files]
         return files
 
+    def fake_video(files, out_mp4, *a):
+        Path(out_mp4).parent.mkdir(parents=True, exist_ok=True)
+        Path(out_mp4).write_bytes(b"mp4")
+        return 1.0
+
     monkeypatch.setattr(timelapse, "missing", lambda: None)
     monkeypatch.setattr(timelapse, "render", render)
-    monkeypatch.setattr(timelapse, "video", lambda *a: 1.0)
+    monkeypatch.setattr(timelapse, "video", fake_video)
     monkeypatch.setattr(failvideo, "AFTER", 1)
     stl = tmp_path / "p.stl"
     _box((30, 20, 0.6), (0, 0, 0)).export(stl)

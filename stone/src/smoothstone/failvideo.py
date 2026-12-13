@@ -560,7 +560,7 @@ class Story:
         if not np.isfinite(span).all():
             raise ValueError("playback needs a finite bed and toolpath extent")
         shape = tuple(math.ceil(d) + 1 for d in span[::-1])
-        failsim._budget(shape, len(self.inp.masks))
+        failsim._budget(shape, 1)
         self.origin, self.field = tuple(lo), np.zeros(shape)
         on = self.prints & (tp.layer <= self.L)
         self.lay(np.flatnonzero(on & self.ext), T)

@@ -19,6 +19,8 @@ def _load_fetch():
 
 def test_heavy_does_not_eval_heavy_threads(tmp_path):
     env = dict(os.environ)
+    env.pop("OPENBLAS_NUM_THREADS", None)
+    env.pop("MKL_NUM_THREADS", None)
     env["HEAVY_THREADS"] = '4}"; echo INJECTED_OK; #'
     env["OMP_NUM_THREADS"] = "1"
     env["HEAVY_TMP"] = str(tmp_path)
