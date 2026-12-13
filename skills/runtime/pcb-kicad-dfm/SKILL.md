@@ -62,8 +62,10 @@ After a context reset, run `gantrel-check /absolute/review` with the saved job p
   - Place `100 nF` ceramic decoupling capacitors **`adjacent_to_ic_power_pins`** (shortest loop to VCC/GND).
   - Place ESD TVS diodes **`at_external_connector`** (first component on entering I/O lines).
 - **Switching regulators:** keep the hot switching current loop (input cap, switch node, inductor) minimal (`hot_loop_rule = "minimize_loop_area"`) and keep switching inductors clear of sensitive analog traces (`keep_analog_clear = true`).
-- **KiCad pre-fab gates:**
-  - BOTH ERC (schematic) and DRC (PCB) must pass with zero unresolved errors (`require_zero_erc_drc = true`), and power input nets require `PWR_FLAG` or explicit power drivers (`require_power_driver = true`).
+- **KiCad & Backplane checkpoint release gates:**
+  - Follow the gated hardware loop in [BACKPLANE.md](../../../docs/BACKPLANE.md): `Schematic -> ERC 0 -> tight placement minimizing ratsnest -> copper zones & ground pour -> clean trace routing -> DRC 0 + Open Links 0 -> 3D STEP / SolidCraft enclosure clearance check`.
+  - BOTH ERC (schematic) and DRC (PCB) must pass with zero unresolved errors (`require_zero_erc_drc = true`), zero unrouted open links (`open_links == 0`), filled copper zones (`copper_zones_filled = true`), and power input nets require `PWR_FLAG` or explicit power drivers (`require_power_driver = true`).
+  - Run `gantrel-backplane gate checkpoint.json` to verify ERC, DRC, open links, copper zone fill, optional `.fab.json` shop minimums, and 3D enclosure clearance mechanically before generating Gerbers.
   - Cross-check pinouts and absolute max ratings against official datasheets (`verify_datasheets = true`) and verify BOM MPN matches exact PCB footprint (`verify_bom_footprint = true`).
 
 ## Sources
