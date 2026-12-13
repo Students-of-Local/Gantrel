@@ -47,6 +47,7 @@ anything else.
 | `backplane_doctor` | none | Checks whether `backplane-hub`, `backplane`, and `kicad-cli` are installed. Installs nothing. Read-only. |
 | `backplane_inspect` | `path` | Inspects a Backplane/KiCad/RTL/firmware hardware project folder: PCB `Edge.Cuts`, mounting holes, fab DFM, `.fab.json` checks, Tiny Tapeout/RTL static checks, and firmware manifests. Read-only. |
 | `backplane_fab_check` | `path` | Validates Backplane `.fab.json` manufacturing specs against option rules and live `.kicad_pcb` geometry. Read-only; never orders or spends money. |
+| `backplane_gate` | `checkpoint` | Verifies a Backplane/KiCad hardware checkpoint JSON report (`ERC=0`, `DRC=0`, `open_links=0`, refilled zones, fab minimums, 3D enclosure clearance). Read-only. |
 | `backplane_enclosure` | `path`, `out`, `clearance`, `wall`, `height`, `boss_height` | Generates a SolidCraft enclosure `design.json` sized to a `.kicad_pcb`'s outline and mounting holes. Writes only inside the working folder; contacts no printer and places no order. |
 
 File arguments (`path`, `model_path`, `design`) must name an existing regular file whose real location, after

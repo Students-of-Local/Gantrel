@@ -6,9 +6,9 @@ new release. Each SHA256 is verified against SHA256SUMS in test_pinned_hashes_ma
 
 from __future__ import annotations
 
-VERSION = "0.16.4"
+VERSION = "0.17.1"
 TAG = f"v{VERSION}"
-TAG_COMMIT = "f3b6ca53f421eeb62ebac09c7f35b61348380a7d"
+TAG_COMMIT = "35db4b711ffd21be10ebaa133d2ba2290cfb3cd6"
 RELEASE = f"https://github.com/BackplaneWorks/Backplane/releases/download/{TAG}"
 SUMS = "SHA256SUMS"
 
@@ -16,18 +16,18 @@ SUMS = "SHA256SUMS"
 FILES: dict[tuple[str, str], tuple[str, str]] = {
     ("linux", "x86_64"): (
         f"backplane-{TAG}-linux-x64-native.tar.gz",
-        "d3a00e3bdb8a2ed81d9501a72d5979b147889de64e5516aef79f67c4ede12f5f",
+        "c4b1d59f1517f10c11d73461e91a0cc6885942f3d701d9c592f8165a1607a8f9",
     ),
     ("linux", "aarch64"): (
         f"backplane-{TAG}-linux-arm64-native.tar.gz",
-        "69baf64044ce643d348a7205719fd49897b158675172c48d82b1c9393c515a0d",
+        "43c84182c847508b843a81b692785cb7e1371f6f4eecc3ad2606f0eff9600611",
     ),
     ("darwin", "aarch64"): (
         f"backplane-{TAG}-darwin-arm64-native.tar.gz",
-        "a8c8226515aed2f8e87eb463379514da21bfc1e2168422eff6b0a9c48a8aebbb",
+        "e140dd9d67c8b6176c6c63dc1f1e7c920480fde337b5a59891b58959cca5a3a6",
     ),
     ("windows", "x86_64"): (
         f"backplane-{TAG}-windows-x64-native.zip",
-        "fdcc08d94dc79d06ed53faf5045d719d11c9f882a13938ac47c0e36b7ba14ea2",
+        "f3d71185ed628c153c6f3e05d07323a9f643637d7428aba053a8f3f3a211e29b",
     ),
 }

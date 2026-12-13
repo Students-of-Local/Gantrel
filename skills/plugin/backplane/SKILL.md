@@ -28,16 +28,27 @@ without the person's explicit confirmation.
      `prj.conf`, `Makefile`) and host tools (`probe-rs`, `arm-none-eabi-gcc`, `openocd`).
 2. **Research before changing hardware.** For any IC, sensor, connector, PDK, or mechanical fit:
    verify the exact datasheet pinout, absolute maximum ratings, footprint land pattern, and
-   mechanical drawing from primary sources, and cite each source in your notes or design `sources`.
-3. **Verify fab readiness.** Run `gantrel-backplane fab-check <project_dir>` (or
-   `backplane_fab_check`). Report every failed rule plainly. Never place an order automatically.
-4. **Co-design the matching enclosure (when requested).** Run:
+   mechanical drawing from primary sources (or Backplane's built-in `pcbparts` MCP and vendor docs),
+   and cite each source in your notes or design `sources`.
+3. **Edit schematics and boards transactionally in Backplane (v0.17+).**
+   - Prefer Backplane's single-call `kicad_edit {path, ops, message, save}` over multi-turn
+     `kicad_ipc` edits: it auto-locks, runs all board or schematic ops in one commit, refills
+     copper zones, saves, and returns the exact ERC/DRC delta.
+   - Follow strict gated stages: schematic + decoupling/ESD -> `ERC = 0` -> tight placement ->
+     unbroken GND copper zones -> routing + zone refill -> `DRC = 0` and `open_links = 0`.
+   - Use Backplane's live `fab-profiles` (base vs extra-cost rules) and `BackplaneWorks/kistack`
+     checklists (`schematic`, `layout-placement`, `gerbers`, `bom`) before release.
+4. **Verify fab readiness and checkpoint gates.** Run `gantrel-backplane fab-check <project_dir>`
+   (`backplane_fab_check`) and `gantrel-backplane gate <checkpoint.json>` (`backplane_gate`). Report
+   every failed rule plainly. Never place an order automatically.
+5. **Co-design the matching enclosure (when requested).** Run:
    `gantrel-backplane enclosure <project_dir> --clearance 0.5 --wall 2.4 --height 14 --out solid-job/design.json`
-   (or MCP tool `backplane_enclosure`). Then build and check the enclosure with `/solid`
+   (or MCP tool `backplane_enclosure`). Build and inspect with Backplane's native SolidCraft MCP
+   (`solidcraft_batch`, `solidcraft_look`, `solidcraft_summary`, `solidcraft_checkpoint`) or `/solid`
    (`gantrel-solid build --job ./solid-job` and `gantrel-solid measure solid-job/build/part.step`),
    open it in `/studio` (`gantrel-studio --job ./solid-job --detach`), and hand off to `/plan` and
    `/print` when the person wants to print it.
-5. **If Backplane binaries are needed.** Run `gantrel-backplane doctor` (or `backplane_doctor`). If
+6. **If Backplane binaries are needed.** Run `gantrel-backplane doctor` (or `backplane_doctor`). If
    missing, share the pinned install steps (`gantrel-backplane fetch --yes`) and wait for the
    person's confirmation before fetching.
 

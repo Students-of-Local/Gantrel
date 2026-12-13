@@ -27,7 +27,7 @@ def test_backplane_mcp_tools_inspect_fab_and_enclosure(tmp_path, monkeypatch):
     # Use in-process MCP server build + tool calls directly via FastMCP's tool registry
     mcp = server.build()
     tools = {t.name: t for t in mcp._tool_manager.list_tools()}
-    assert {"backplane_doctor", "backplane_inspect", "backplane_fab_check", "backplane_enclosure"} <= set(tools)
+    assert {"backplane_doctor", "backplane_inspect", "backplane_fab_check", "backplane_gate", "backplane_enclosure"} <= set(tools)
 
     ins = json.loads(tools["backplane_inspect"].fn(path=str(proj)))
     assert ins["ok"] is True and ins["boards"][0]["width_mm"] == 42.0
@@ -35,6 +35,23 @@ def test_backplane_mcp_tools_inspect_fab_and_enclosure(tmp_path, monkeypatch):
 
     fab = json.loads(tools["backplane_fab_check"].fn(path=str(proj / "emg_band.fab.json")))
     assert fab["ok"] is True
+
+    ckpt = proj / "checkpoint.json"
+    ckpt.write_text(json.dumps({
+        "erc_errors": 0,
+        "drc_errors": 0,
+        "open_links": 0,
+        "copper_zones_filled": True,
+        "enclosure_clearance_mm": 0.6,
+        "fab": {"trace_mm": 0.15, "space_mm": 0.15, "via_drill_mm": 0.30, "copper_to_edge_mm": 0.35},
+    }))
+    gate_ok = json.loads(tools["backplane_gate"].fn(checkpoint=str(ckpt)))
+    assert gate_ok["ok"] is True and gate_ok["verdict"] == "PASS"
+
+    bad_ckpt = proj / "bad_checkpoint.json"
+    bad_ckpt.write_text(json.dumps({"erc_errors": 0, "drc_errors": 2, "open_links": 1, "copper_zones_filled": True}))
+    gate_fail = json.loads(tools["backplane_gate"].fn(checkpoint=str(bad_ckpt)))
+    assert gate_fail["ok"] is False and gate_fail["verdict"] == "FAIL"
 
     enc = json.loads(tools["backplane_enclosure"].fn(path=str(proj), out="solid-job/design.json"))
     assert enc["ok"] is True and enc["outer_mm"] == [47.8, 31.8, 14.0]
