@@ -212,8 +212,24 @@ class Job:
                 out["figure"] = fig
         return out
 
+    def found_photos(self) -> list[Path]:
+        """Read only the references selected by the last successful search."""
+        folder = self.image_dir / "found"
+        if any(folder.glob(".previous-*")):
+            return []
+        manifest = read_json(folder / "found.json", strict=True)
+        if manifest is None or "photos" not in manifest:  # legacy jobs
+            return sorted(folder.glob("photo_*"))
+        paths = [folder / Path(row["file"]).name for row in manifest["photos"]]
+        return [p for p in paths if p.name.startswith("photo_") and p.is_file() and not p.is_symlink()]
+
     def photos(self) -> list[Path]:
-        """Photos for a figure: found ones first, then the picture given with stone image."""
-        found = sorted((self.image_dir / "found").glob("photo_*"))
-        given = sorted(self.image_dir.glob("source.*"))
+        """Photos for a figure: the supplied image first, then selected references."""
+        found = self.found_photos()
+        source = (read_json(self.image_dir / "info.json", strict=True) or {}).get("source")
+        if source:
+            path = self.image_dir / Path(source).name
+            given = [path] if path.is_file() and path.name.startswith("source.") else []
+        else:
+            given = sorted(self.image_dir.glob("source.*"))
         return given + found if given else found
