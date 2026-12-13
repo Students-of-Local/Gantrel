@@ -35,7 +35,7 @@ Each model that passes gets a folder in `models/<model>/` (copy `models/_templat
 
 | Model | Host | Date | Spacer 30 x 20 x 12, 5 mm hole | Open box 50 x 30 x 20, 2 mm walls, r3 corners | Washer 20 x 2, 8.4 mm hole | Pass rate |
 |---|---|---|---|---|---|---|
-| LFM3-1.7B (`hf.co/LiquidAI/LFM3-1.7B-GGUF:Q4_K_M`) | abbey1, GTX 1650 SUPER 4 GB, Ollama 0.40.15 | 2026-11-27 | pass, 14 bash calls, 925 s | fail: no reply in 600 s, nothing written | pass, 7 bash calls, 848 s | 2/3 |
+| LFM3-1.7B (`hf.co/LiquidAI/LFM3-1.7B-GGUF:Q4_K_M`) | linux-gtx1650, GTX 1650 SUPER 4 GB, Ollama 0.40.15 | 2026-11-27 | pass, 14 bash calls, 925 s | fail: no reply in 600 s, nothing written | pass, 7 bash calls, 848 s | 2/3 |
 
 Each result, its bash calls and a hash of its transcript are in `benchmarks/results/solidcraft/`. One run per ask, so these are not pass rates over repeats. The 2026-11-27 run was scored before the feature gate; its two passing designs, taken from the recorded bash calls, pass all five gates in `tests/solid/test_benchmark_score.py`.
 

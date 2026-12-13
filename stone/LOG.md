@@ -147,7 +147,7 @@ A new recipe makes a figure of a person, animal or object from photos, on a drum
 - lift: Hunyuan3D-2mini on MPS, octree 256 and chunks 4000, 9.04 GB peak, 234 s. The defaults (octree 380) peaked at 12.35 GB.
 - repair: trimesh keeps the main body, closes it and decimates to 250k faces.
 
-Driver: LFM3-1.7B Q4_K_M on Parish1's CPU through llama-server, 1.2 GB RSS, request evals/figure/f1_jensen.json, S card.
+Driver: LFM3-1.7B Q4_K_M on Linux-Workstation's CPU through llama-server, 1.2 GB RSS, request evals/figure/f1_jensen.json, S card.
 
 - Run 1 (runs3): PASS, but the lead photo was serious and three quarter, so the figure lost the jacket and the smile, and find downloaded the same file twice.
 - Changes after run 1: the describe step (the style model kept the likeness far better with that sentence in its prompt), clothing in the person prompt with no expression, a friendly smile in the chibi look, and find dedupes by title (test_lead_is_not_downloaded_twice).
@@ -951,7 +951,7 @@ What changed (11d596b), as the lead decided after models 1:
 
 6 of 6, up from 2 of 6. Unchanged: `--driver next` on evals/engineering e01 to e10, 10 of 10.
 
-Also found this round: two sessions on Parish1 were killed by systemd-oomd while the suite ran with
+Also found this round: two sessions on Linux-Workstation were killed by systemd-oomd while the suite ran with
 `-n auto` beside these evals, and /tmp there is RAM. Heavy jobs now go through `scripts/heavy` (#81),
 and video frames are packed (#98).
 

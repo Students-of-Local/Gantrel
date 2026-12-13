@@ -1,4 +1,4 @@
-File: /home/baney75/.local/state/flagship/studies/gantrel/baseline/p01_fan_guard/part.stl
+File: <work>/.local/state/flagship/studies/gantrel/baseline/p01_fan_guard/part.stl
 Size: 120.0 x 120.0 x 2.5 mm
 PASS loads: 4776 faces
 PASS watertight: closed surface

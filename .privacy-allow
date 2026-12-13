@@ -1,0 +1,5 @@
+# Synthetic test strings used by unit tests verifying path-redaction and RFC 6598 network checks.
+stone/tests/test_community.py:/Users/jo/|C:\\Users\\jo\\
+stone/tests/test_public_captions.py:/home/private/|C:\\Users\\private\\
+stone/tests/test_video.py:/home/(?:someone|private)/|C:\\Users\\private\\
+tests/printers/test_watch.py:100\.64\.0\.1

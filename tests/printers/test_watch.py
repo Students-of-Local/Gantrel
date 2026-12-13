@@ -334,7 +334,7 @@ def test_vision_url_must_be_on_the_local_network(capsys):
     with pytest.raises(ConfigError, match="not on this machine or the local network"):
         vguard.VisionGuard("http://8.8.8.8/v1", "x").check()
     vguard.check_local("http://127.0.0.1:7341/v1")
-    vguard.check_local("http://100.104.23.40:18091/v1")  # Tailscale address
+    vguard.check_local("http://100.64.0.1:18091/v1")  # synthetic RFC 6598 Tailscale address
     assert cli.main(["watch-config", "--vision-url", "http://8.8.8.8/v1"]) == cli.EXIT_ERROR
     assert not config.watch_settings_path().exists()
 

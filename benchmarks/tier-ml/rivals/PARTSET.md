@@ -8,7 +8,7 @@ Status: prepared. The checks below are written; `baseline/measure.py` implements
 
 - **Tolerance.** A stated dimension passes within 0.3 mm or 1% of the request, whichever is larger (EVAL-PLAN.md), unless a check states its own range. Fit checks (a rod, a shaft, a phone, a mating gear) use the ranges given, because "close" is not "fits".
 - **Geometry.** `stone check part.stl` must print all PASS: watertight, one body, a real first layer, walls of at least 0.8 mm, at most 5% of the surface past 45 degrees, flat base. Size is checked here, not by stone.
-- **Slicer.** The EVAL-PLAN.md slicer check (pinned PrusaSlicer or OrcaSlicer CLI, 0.4 mm nozzle PLA, supports off, exit 0, no empty layer, non-manifold or floating-part warnings). Not run in this study: no slicer is installed on chapel1 (see STUDY.md, "Slicer check needs").
+- **Slicer.** The EVAL-PLAN.md slicer check (pinned PrusaSlicer or OrcaSlicer CLI, 0.4 mm nozzle PLA, supports off, exit 0, no empty layer, non-manifold or floating-part warnings). Not run in this study: no slicer is installed on linux-cpu-host (see STUDY.md, "Slicer check needs").
 - **One shot.** One request, one answer. A contender that asks a question gets "Use your best judgment." once.
 - **Inputs.** Part 12 uses `parts-inputs/lithophane_photo.png` (300 x 375 px, 8-bit grayscale, SHA-256 `a15337eb8895ff098f53b4cd8694e6244d4a62f07feb9e2c85641f6391861219`), made from NASA photo S99-00858 (official portrait of Eileen M. Collins, public domain as a NASA work), resized with `magick S99-00858.jpg -colorspace Gray -resize 300x -strip`.
 

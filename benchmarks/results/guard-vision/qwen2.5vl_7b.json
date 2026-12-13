@@ -1,7 +1,7 @@
 {
  "summary": {
   "model": "qwen2.5vl:7b",
-  "host": "abbey1 (GTX 1650 SUPER 4 GB, Ollama 0.12.6)",
+  "host": "linux-gtx1650 (GTX 1650 SUPER 4 GB, Ollama 0.12.6)",
   "date": "2026-11-17",
   "frames": {
    "good": 13,

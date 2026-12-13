@@ -1,4 +1,4 @@
-File: /home/baney75/.local/state/flagship/studies/gantrel/baseline/p11_keychain/part.stl
+File: <work>/.local/state/flagship/studies/gantrel/baseline/p11_keychain/part.stl
 Size: 48.7 x 13.9 x 4.2 mm
 PASS loads: 1424 faces
 PASS watertight: closed surface

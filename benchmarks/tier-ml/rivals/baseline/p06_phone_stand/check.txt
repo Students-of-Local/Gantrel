@@ -1,4 +1,4 @@
-File: /home/baney75/.local/state/flagship/studies/gantrel/baseline/p06_phone_stand/part.stl
+File: <work>/.local/state/flagship/studies/gantrel/baseline/p06_phone_stand/part.stl
 Size: 69.6 x 100.0 x 80.0 mm
 PASS loads: 68 faces
 PASS watertight: closed surface

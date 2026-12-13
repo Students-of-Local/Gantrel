@@ -576,7 +576,7 @@ def _font():
 
 
 def test_a_series_clip_composes_in_under_1_5_gb(tmp_path):
-    """Measured 2026-11-24 on Parish1: the GPU claim test peaked at 5.9 GB, since every frame was
+    """Measured 2026-11-24 on Linux-Workstation: the GPU claim test peaked at 5.9 GB, since every frame was
     kept as a raw 6.2 MB image, and parallel video tests filled a 14 GB cap. The composition runs
     in its own process here, two clips alive at once as in that test, so its peak RSS is its own."""
     if not _font():

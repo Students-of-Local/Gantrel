@@ -166,10 +166,10 @@ the printer status in each frame's label (`benchmarks/guard_vision.py`; every an
 <!-- guard-table: uv run python benchmarks/guard_vision.py --table -->
 | Model | Accuracy | Failed frames caught | Good frames judged failed | Malformed | Median / max latency | Passes the gate | Host | Date |
 |---|---|---|---|---|---|---|---|---|
-| `qwen2.5vl:3b` | 79% | 12/15 (detached 5/6, empty_bed 0/2, spaghetti 7/7) | 3 of 13 | 0 | 33.3 s / 181.5 s | no | abbey1 (GTX 1650 SUPER 4 GB, Ollama 0.12.6) | 2026-11-17 |
-| `qwen2.5vl:7b` | 75% | 13/15 (detached 4/6, empty_bed 2/2, spaghetti 7/7) | 5 of 13 | 0 | 52.2 s / 71.5 s | no | abbey1 (GTX 1650 SUPER 4 GB, Ollama 0.12.6) | 2026-11-17 |
-| `gemma3:4b` | 71% | 7/15 (detached 0/6, empty_bed 0/2, spaghetti 7/7) | 0 of 13 | 0 | 127.9 s / 486.9 s | no | abbey1 (GTX 1650 SUPER 4 GB, Ollama 0.40.15) | 2026-11-17 |
-| `hf.co/LiquidAI/LFM2-VL-1.6B-GGUF:Q8_0` | 46% | 0/15 (detached 0/6, empty_bed 0/2, spaghetti 0/7) | 0 of 13 | 26 | 2.4 s / 49.6 s | no | abbey1 (GTX 1650 SUPER 4 GB, Ollama 0.40.15) | 2026-11-17 |
+| `qwen2.5vl:3b` | 79% | 12/15 (detached 5/6, empty_bed 0/2, spaghetti 7/7) | 3 of 13 | 0 | 33.3 s / 181.5 s | no | linux-gtx1650 (GTX 1650 SUPER 4 GB, Ollama 0.12.6) | 2026-11-17 |
+| `qwen2.5vl:7b` | 75% | 13/15 (detached 4/6, empty_bed 2/2, spaghetti 7/7) | 5 of 13 | 0 | 52.2 s / 71.5 s | no | linux-gtx1650 (GTX 1650 SUPER 4 GB, Ollama 0.12.6) | 2026-11-17 |
+| `gemma3:4b` | 71% | 7/15 (detached 0/6, empty_bed 0/2, spaghetti 7/7) | 0 of 13 | 0 | 127.9 s / 486.9 s | no | linux-gtx1650 (GTX 1650 SUPER 4 GB, Ollama 0.40.15) | 2026-11-17 |
+| `hf.co/LiquidAI/LFM2-VL-1.6B-GGUF:Q8_0` | 46% | 0/15 (detached 0/6, empty_bed 0/2, spaghetti 0/7) | 0 of 13 | 26 | 2.4 s / 49.6 s | no | linux-gtx1650 (GTX 1650 SUPER 4 GB, Ollama 0.40.15) | 2026-11-17 |
 <!-- /guard-table -->
 
 - The default model is `gemma3:4b` because it never judged a good frame failed, so in these tests a
@@ -184,7 +184,7 @@ the printer status in each frame's label (`benchmarks/guard_vision.py`; every an
   above ran at 200, and none of those answers was cut off). Two probe
   frames at the new limit came back right (spaghetti `failed` in 118 s, a good print `ok` in 499 s),
   but it has no full-set row yet: on the shared GPU a full run takes hours.
-- Times are from abbey1, whose 4 GB GPU was shared with another model during the runs, so they are
+- Times are from linux-gtx1650, whose 4 GB GPU was shared with another model during the runs, so they are
   slower than on a free GPU. The watch waits for each answer and then takes the next frame, so a slow
   model stretches the time between frames; it never piles up requests.
 - The renders are cleaner than a real chamber camera. A model that passes here is a candidate, not

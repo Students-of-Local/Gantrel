@@ -99,7 +99,7 @@ What Gantrel must beat at each tier, using only the evidence above. Numbers from
 - The two off-catalog parts (Pi 5 lid, L bracket) passed as plain OpenSCAD in one shot. Gantrel can only tie there on checks. It wins them only on looks (rounded edges, chamfers, a finished feel) or by its new-recipe path passing `tools/sheet.py`.
 - Looks: EVAL-PLAN.md asks for 8 of 12 blind wins against the best rival. On the eight prismatic parts the baseline is plain but correct, so the looks judge decides those; this is the hardest part of the L bar (judgment).
 
-**Tier M (4B to 30B local models).** No rival product runs a local model at this size for parts. The rivals are open-weights research models writing CadQuery or sketch sequences: CADmium Qwen2.5-Coder 14B is 83.80% watertight on CADPrompt [R6], Text-to-CadQuery Qwen2.5-3B is 69.30% judged correct [R5], and CAD-Coder 13B reaches 100% valid syntax from images [R3]. None checks dimensions against a request or slices. Bar: EVAL-PLAN.md's 45 of 50 runs, plus 8 of 10 picture-to-part specs. Not measured head to head here (these models need a GPU; chapel1 has none).
+**Tier M (4B to 30B local models).** No rival product runs a local model at this size for parts. The rivals are open-weights research models writing CadQuery or sketch sequences: CADmium Qwen2.5-Coder 14B is 83.80% watertight on CADPrompt [R6], Text-to-CadQuery Qwen2.5-3B is 69.30% judged correct [R5], and CAD-Coder 13B reaches 100% valid syntax from images [R3]. None checks dimensions against a request or slices. Bar: EVAL-PLAN.md's 45 of 50 runs, plus 8 of 10 picture-to-part specs. Not measured head to head here (these models need a GPU; linux-cpu-host has none).
 
 **Tier S (about 3B and under).** No rival exists at this size for printable parts. LFM3-1.7B writing OpenSCAD itself went 0 for 15, and with smoothstone 39 of 40 [L2][L3]. The bar is smoothstone's own sealed-set numbers; holding them through Gantrel's plugin wrapper is the test.
 
@@ -117,8 +117,8 @@ Decided 2026-11-22: OrcaSlicer 2.5.0, the Linux AppImage extracted in the user's
 ## Not done
 
 - No rival ran hands-on except the direct-OpenSCAD baseline: Zoo, Adam (hosted), Meshy, Tripo, Bambu and Creality need accounts.
-- CadQuery baseline: not run. CadQuery and build123d are not installed on chapel1 and installing a package stack was out of scope.
-- Open-source local models (CAD-Recode, Text-to-CadQuery, CADmium, TripoSR): not run; chapel1 has no GPU and the job did not ask for it.
+- CadQuery baseline: not run. CadQuery and build123d are not installed on linux-cpu-host and installing a package stack was out of scope.
+- Open-source local models (CAD-Recode, Text-to-CadQuery, CADmium, TripoSR): not run; linux-cpu-host has no GPU and the job did not ask for it.
 - Vendor galleries were not collected as files; their pages are cited where read.
 - Blind looks judging: renders for the baseline are made (`baseline/p*/view_*.png`); the pairwise judge runs only once Gantrel's parts exist.
 
