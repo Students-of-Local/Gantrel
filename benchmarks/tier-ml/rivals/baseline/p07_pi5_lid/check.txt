@@ -1,4 +1,4 @@
-File: /home/baney75/.local/state/flagship/studies/gantrel/baseline/p07_pi5_lid/part.stl
+File: <work>/.local/state/flagship/studies/gantrel/baseline/p07_pi5_lid/part.stl
 Size: 91.0 x 62.0 x 16.0 mm
 PASS loads: 1984 faces
 PASS watertight: closed surface

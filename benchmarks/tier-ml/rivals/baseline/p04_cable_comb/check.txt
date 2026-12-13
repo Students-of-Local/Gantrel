@@ -1,4 +1,4 @@
-File: /home/baney75/.local/state/flagship/studies/gantrel/baseline/p04_cable_comb/part.stl
+File: <work>/.local/state/flagship/studies/gantrel/baseline/p04_cable_comb/part.stl
 Size: 62.0 x 16.0 x 8.0 mm
 PASS loads: 1444 faces
 PASS watertight: closed surface

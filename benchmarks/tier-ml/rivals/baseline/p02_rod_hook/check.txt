@@ -1,4 +1,4 @@
-File: /home/baney75/.local/state/flagship/studies/gantrel/baseline/p02_rod_hook/part.stl
+File: <work>/.local/state/flagship/studies/gantrel/baseline/p02_rod_hook/part.stl
 Size: 38.4 x 90.0 x 30.0 mm
 PASS loads: 668 faces
 PASS watertight: closed surface

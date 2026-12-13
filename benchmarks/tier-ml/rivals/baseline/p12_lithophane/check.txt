@@ -1,4 +1,4 @@
-File: /home/baney75/.local/state/flagship/studies/gantrel/baseline/p12_lithophane/part.stl
+File: <work>/.local/state/flagship/studies/gantrel/baseline/p12_lithophane/part.stl
 Size: 108.0 x 25.0 x 137.0 mm
 PASS loads: 329706 faces
 PASS watertight: closed surface
@@ -9,4 +9,4 @@ FIX: resting lowest point z = -8.00 mm; move the part so its lowest point is at 
 PASS first_layer: 2700.0 mm2 on the bed (need 200.0 mm2)
 FIX: min_wall thinnest wall 0.47 mm (need 0.8 mm); a wall is too thin; make it thicker
 PASS overhang: 1.1% of the surface hangs past 45 deg (max 5%)
-NEXT: stone check /home/baney75/.local/state/flagship/studies/gantrel/baseline/p12_lithophane/part.stl
+NEXT: stone check <work>/.local/state/flagship/studies/gantrel/baseline/p12_lithophane/part.stl

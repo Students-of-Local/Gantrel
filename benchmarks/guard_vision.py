@@ -1,7 +1,7 @@
 """Measure vision models for the print failure guard on the labeled frames in tests/printers/frames.
 
     uv run python benchmarks/guard_vision.py --url http://127.0.0.1:11434/v1 --model qwen2.5vl:7b \
-        --host "abbey1 (GTX 1650 SUPER 4 GB)"
+        --host "linux-gtx1650 (GTX 1650 SUPER 4 GB)"
     uv run python benchmarks/guard_vision.py --table    # the Markdown table for docs/PRINTERS.md
 
 Sends every frame through the same VisionGuard.classify() the watch uses, with the printer status in

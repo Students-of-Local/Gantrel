@@ -1,7 +1,7 @@
 {
  "skill": "solidcraft",
  "model": "hf.co/LiquidAI/LFM3-1.7B-GGUF:Q4_K_M",
- "host": "abbey1 (GTX 1650 SUPER 4 GB, Ollama 0.40.15)",
+ "host": "linux-gtx1650 (GTX 1650 SUPER 4 GB, Ollama 0.40.15)",
  "date": "2026-11-27",
  "asks": 3,
  "pass_rate": 0.6666666666666666,
