@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import tempfile
 import urllib.request
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -75,15 +76,22 @@ def cosine(a, b) -> float:
 def agree(embeddings: list[list[float]], same: float = SAME) -> list[int]:
     """The indexes of the largest group of faces that are one person, with no anchor to go by.
 
-    Each face gathers every face within `same` of it; the biggest gathering wins, and a tie goes to
-    the one that holds the earliest (best ranked) face. With nobody agreeing that is the first face
-    alone: a photo nothing else confirms is not mixed with others."""
-    best: list[int] = []
-    for i, e in enumerate(embeddings):
-        group = [j for j, f in enumerate(embeddings) if j == i or cosine(e, f) >= same]
-        if len(group) > len(best) or (len(group) == len(best) and group and min(group) < min(best)):
+    Search mutually compatible groups in rank order. Equal sizes keep the earliest ranks."""
+    matches = [{j for j in range(i + 1, len(embeddings)) if cosine(e, embeddings[j]) >= same}
+               for i, e in enumerate(embeddings)]
+    best = []
+
+    def visit(group, remaining):
+        nonlocal best
+        if len(group) > len(best):
             best = group
-    return sorted(best)
+        for k, i in enumerate(remaining):
+            if len(group) + len(remaining) - k <= len(best):
+                return
+            visit(group + [i], [j for j in remaining[k + 1:] if j in matches[i]])
+
+    visit([], list(range(len(embeddings))))
+    return best
 
 
 def cache_dir() -> Path:
@@ -106,21 +114,21 @@ def model(kind: str, timeout: float = 60) -> Path:
     if path.exists() and _sha(path) == digest:
         return path
     path.parent.mkdir(parents=True, exist_ok=True)
-    part = path.with_name(name + ".part")
-    last = "no mirror answered"
-    for url in MIRRORS:
-        try:
-            req = urllib.request.Request(url.format(repo=repo, name=name), headers={"User-Agent": AGENT})
-            with urllib.request.urlopen(req, timeout=timeout) as r, part.open("wb") as f:
-                while chunk := r.read(1 << 20):
-                    f.write(chunk)
-            if _sha(part) == digest:
-                part.replace(path)
-                return path
-            last = "a download did not match its SHA-256"
-        except Exception as e:  # offline, a timeout, an http error: try the next mirror
-            last = f"cannot download it ({type(e).__name__})"
-    part.unlink(missing_ok=True)
+    with tempfile.TemporaryDirectory(dir=path.parent) as work:
+        part = Path(work) / (name + ".part")
+        last = "no mirror answered"
+        for url in MIRRORS:
+            try:
+                req = urllib.request.Request(url.format(repo=repo, name=name), headers={"User-Agent": AGENT})
+                with urllib.request.urlopen(req, timeout=timeout) as r, part.open("wb") as f:
+                    while chunk := r.read(1 << 20):
+                        f.write(chunk)
+                if _sha(part) == digest:
+                    part.replace(path)
+                    return path
+                last = "a download did not match its SHA-256"
+            except Exception as e:  # offline, a timeout, an http error: try the next mirror
+                last = f"cannot download it ({type(e).__name__})"
     raise Unavailable(f"the face model {name}: {last}")
 
 

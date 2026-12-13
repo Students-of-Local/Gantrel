@@ -7,8 +7,12 @@ render or a post can name the source.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
+import shutil
+import tempfile
+import unicodedata
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -152,7 +156,7 @@ def _pack(ent: dict, character_classes: set[str] = frozenset()) -> dict:
 
 
 def _bare(s: str) -> str:
-    return re.sub(r"[^a-z0-9]", "", s.lower())
+    return "".join(c for c in unicodedata.normalize("NFKD", s.casefold()) if c.isalnum())
 
 
 def _names(ent: dict) -> set[str]:
@@ -216,7 +220,8 @@ def _resolve(query: str, hint: str) -> dict | None:
         found = _wd(action="query", list="search", srsearch=f"{query} haswbstatement:P31={HUMAN}",
                     srlimit="5").get("query", {}).get("search") or []
         people = _entities([h["title"] for h in found])
-        cands = [ents[i] for i in hits if i in ents]
+        cands = [ents[i] for i in hits if i in ents
+                 and (HUMAN not in _p31(ents[i]) or _bare(query) in _names(ents[i]))]
         have = {e.get("id") for e in cands}
         cands += [people[h["title"]] for h in found if h["title"] in people and h["title"] not in have
                   and _bare(query) in _names(people[h["title"]])]
@@ -426,6 +431,11 @@ def _by_face(tried: list[tuple[int, dict]], chk, n: int) -> tuple[list[tuple[int
     if anchor is not None:
         same, why = [k for k in ok if faces.cosine(emb[anchor], emb[k]) >= faces.SAME], "other"
     else:
+        roots = {}
+        for k in ok:
+            if roots.setdefault(_root(tried[k][1]["title"]), k) != k:
+                left[tried[k][0]] = "copy"
+        ok = list(roots.values())
         same, why = [ok[j] for j in faces.agree([emb[k] for k in ok])], "unlike"
     left.update({tried[k][0]: why for k in ok if k not in same})
     kept, copies = varied([tried[k][1] for k in same], n)
@@ -466,9 +476,6 @@ def fetch(query: str, dest: Path, n: int = 3) -> list[dict]:
     (their Wikidata image is a painting, or Commons has no photo of them); for a person, every photo must show
     one clear face and that face theirs (faces.py). found.json says what was left out and why, and
     whether the faces could be checked at all."""
-    # an earlier find's photos may be someone else: none outlive a new find, found or not
-    for old in [*dest.glob("photo_*"), dest / "credits.txt", dest / "found.json"]:
-        old.unlink(missing_ok=True)
     ent = resolve(query)
     if ent and ent.get("ambiguous"):
         raise WhichOne(split_hint(query)[0], [ent] + ent.get("namesakes", []))
@@ -510,23 +517,92 @@ def fetch(query: str, dest: Path, n: int = 3) -> list[dict]:
     if not picked:
         raise FindProblem(f"could not download photos of {query}")
     dest.mkdir(parents=True, exist_ok=True)
-    got = []
+    with tempfile.TemporaryDirectory(dir=dest) as work:
+        return _stage(dest, Path(work), picked, n, found, left, query, ent, kind, check)
+
+
+def _digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def _manifest(record):
+    checksum = hashlib.sha256(json.dumps(record, indent=1).encode()).hexdigest()
+    return json.dumps({**record, "checksum": checksum}, indent=1)
+
+
+def _owned(dest):
+    manifest = dest / "found.json"
+    credits = dest / "credits.txt"
+    if not any(p.exists() or p.is_symlink() for p in (manifest, credits)):
+        return set()
+    if manifest.is_file() and not manifest.is_symlink():
+        try:
+            text = manifest.read_text()
+            record = json.loads(text)
+            del record["checksum"]
+            if _manifest(record) != text:
+                raise FindProblem("Move the edited found.json aside before replacing it.")
+            generated = record["generated"]
+            owned = {p for name, digest in generated.items()
+                     if re.fullmatch(r"photo_[0-9]+\.(?:jpg|png)|credits\.txt", name)
+                     and (p := dest / name).is_file() and not p.is_symlink() and _digest(p) == digest}
+            if credits in owned or not (credits.exists() or credits.is_symlink()):
+                return owned | {manifest}
+        except (ValueError, AttributeError, KeyError, TypeError):
+            pass
+    raise FindProblem("Move existing credits.txt and found.json aside before replacing them.")
+
+
+def _publish(dest, stage, owned):
+    files = [p for p in stage.iterdir() if p.name != "found.json"] + [stage / "found.json"]
+    # Keep backups outside the auto-cleaned staging directory if restoration itself fails.
+    previous = Path(tempfile.mkdtemp(dir=dest, prefix=".previous-"))
+    installed = []
+    try:
+        for path in owned:
+            path.replace(previous / path.name)
+        for path in files:
+            target = dest / path.name
+            path.replace(target)
+            installed.append(target)
+    except OSError:
+        try:
+            for path in installed:
+                path.unlink()
+            for path in previous.iterdir():
+                path.replace(dest / path.name)
+            previous.rmdir()
+        except OSError as exc:
+            raise FindProblem(f"Could not restore all earlier files. Recover them from {previous}.") from exc
+        raise
+    shutil.rmtree(previous)
+
+
+def _stage(dest, stage, picked, n, found, left, query, ent, kind, check):
+    owned = _owned(dest)
+    got, number = [], 0
     for _, c, raw in picked:
         ext = ".png" if c["url"].lower().split("?")[0].endswith(".png") else ".jpg"
-        f = dest / f"photo_{len(got) + 1}{ext}"
-        f.write_bytes(raw)
+        while True:
+            number += 1
+            f = dest / f"photo_{number}{ext}"
+            if f in owned or not (f.exists() or f.is_symlink()):
+                break
+        (stage / f.name).write_bytes(raw)
         got.append({**c, "file": str(f)})
     # what would have been a photo but for a rule: ranked above the last one kept, or any when short
     last = picked[-1][0] if len(picked) >= n else len(found)
     dropped = [{"title": found[i]["title"], "why": w} for i, w in sorted(left.items()) if i < last]
     lines = [f"{Path(g['file']).name}: {g['title'][5:]} by {g['author'] or 'unknown'}, "
              f"{g['license']}, {g['page']}" for g in got]
-    (dest / "credits.txt").write_text("\n".join(lines) + "\n")
-    (dest / "found.json").write_text(json.dumps({"query": query, "subject": (ent or {}).get("label") or query,
-                    "kind": kind, "wikidata": (ent or {}).get("id"),
-                    "description": (ent or {}).get("description") or "",
-                    "faces": check, "left_out": dropped,
-                    "photos": got}, indent=1))
+    (stage / "credits.txt").write_text("\n".join(lines) + "\n")
+    record = {"query": query, "subject": (ent or {}).get("label") or query,
+              "kind": kind, "wikidata": (ent or {}).get("id"),
+              "description": (ent or {}).get("description") or "",
+              "faces": check, "left_out": dropped, "photos": got,
+              "generated": {p.name: _digest(p) for p in stage.iterdir()}}
+    (stage / "found.json").write_text(_manifest(record))
+    _publish(dest, stage, owned)
     return got
 
 

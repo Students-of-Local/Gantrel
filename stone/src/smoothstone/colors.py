@@ -752,18 +752,22 @@ def write_3mf(path: Path, vertices, faces, filament: np.ndarray, name: str, bed=
             '</components></object>\n</resources>\n'
             f'<build p:UUID="{uuid.uuid4()}"><item objectid="2" p:UUID="{uuid.uuid4()}" transform="{tf}" printable="1"/></build>\n'
             '</model>\n')
-    settings = ('<?xml version="1.0" encoding="UTF-8"?>\n<config>\n  <object id="2">\n'
-                f'    <metadata key="name" value="{name}"/>\n    <metadata key="extruder" value="{main}"/>\n'
-                f'    <part id="1" subtype="normal_part">\n      <metadata key="name" value="{name}"/>\n'
-                '      <metadata key="matrix" value="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"/>\n'
-                f'      <metadata key="extruder" value="{main}"/>\n'
-                '    </part>\n  </object>\n  <plate>\n    <metadata key="plater_id" value="1"/>\n'
-                '    <metadata key="plater_name" value=""/>\n    <metadata key="locked" value="false"/>\n'
-                '    <model_instance>\n      <metadata key="object_id" value="2"/>\n'
-                '      <metadata key="instance_id" value="0"/>\n      <metadata key="identify_id" value="101"/>\n'
-                '    </model_instance>\n  </plate>\n  <assemble>\n'
-                f'   <assemble_item object_id="2" instance_id="0" transform="{tf}" offset="0 0 0" />\n'
-                '  </assemble>\n</config>\n')
+    def metadata(parent, **values):
+        for key, value in values.items():
+            ET.SubElement(parent, "metadata", key=key, value=str(value))
+
+    config = ET.Element("config")
+    obj_settings = ET.SubElement(config, "object", id="2")
+    metadata(obj_settings, name=name, extruder=main)
+    part = ET.SubElement(obj_settings, "part", id="1", subtype="normal_part")
+    metadata(part, name=name, matrix="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1", extruder=main)
+    plate = ET.SubElement(config, "plate")
+    metadata(plate, plater_id=1, plater_name="", locked="false")
+    metadata(ET.SubElement(plate, "model_instance"), object_id=2, instance_id=0, identify_id=101)
+    ET.SubElement(ET.SubElement(config, "assemble"), "assemble_item", object_id="2", instance_id="0",
+                  transform=tf, offset="0 0 0")
+    settings = ET.tostring(config, encoding="utf-8", xml_declaration=True)
+    ET.fromstring(settings)  # Reject forbidden XML characters before replacing an existing project.
     layers = ('<?xml version="1.0" encoding="utf-8"?>\n<custom_gcodes_per_layer>\n<plate>\n<plate_info id="1"/>\n'
               '<mode value="MultiExtruder"/>\n</plate>\n</custom_gcodes_per_layer>\n')
     path = Path(path)
@@ -784,15 +788,18 @@ def read_3mf(path: Path) -> tuple[np.ndarray, np.ndarray, list[str], int]:
     """(vertices, faces, paint code per face or "", object filament) from a 3MF write_3mf made."""
     with zipfile.ZipFile(path) as z:
         root = ET.fromstring(z.read("3D/Objects/object_1.model"))
-        settings = z.read("Metadata/model_settings.config").decode()
+        settings = ET.fromstring(z.read("Metadata/model_settings.config"))
     ns = {"m": NS_CORE}
     vs = root.findall(".//m:vertices/m:vertex", ns)
     ts = root.findall(".//m:triangles/m:triangle", ns)
     v = np.array([[float(e.get("x")), float(e.get("y")), float(e.get("z"))] for e in vs], dtype=np.float64)
     f = np.array([[int(e.get("v1")), int(e.get("v2")), int(e.get("v3"))] for e in ts], dtype=np.int64)
     codes = [e.get("paint_color") or "" for e in ts]
-    m = re.search(r'key="extruder" value="(\d+)"', settings)
-    return v.reshape(-1, 3), f.reshape(-1, 3), codes, int(m.group(1)) if m else 1
+    obj = settings.findall("./object[@id='2']/metadata[@key='extruder']")
+    part = settings.findall("./object[@id='2']/part[@id='1']/metadata[@key='extruder']")
+    if len(obj) != 1 or len(part) != 1 or obj[0].attrib["value"] != part[0].attrib["value"]:
+        raise ValueError("missing or inconsistent object and part filaments")
+    return v.reshape(-1, 3), f.reshape(-1, 3), codes, int(obj[0].attrib["value"])
 
 
 def check_3mf(path: Path, faces: int, filaments: int, volume: float | None = None) -> list[str]:
