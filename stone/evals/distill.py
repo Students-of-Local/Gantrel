@@ -99,8 +99,10 @@ def walk(log: dict) -> dict:
         if st.get("phase", 0) != phase:  # the person spoke: the model may start anywhere
             phase, nxt = st.get("phase", 0), None
         calls = st.get("tool_calls") or []
-        if not calls and st.get("stop_type") == "limit":
+        if not calls and (st.get("stop_type") == "limit" or st.get("finish_reason") == "length"):
             continue  # a cut turn goes on in the next step
+        if not calls and "reasoning" in st and not (st.get("text") or "").strip():
+            continue  # reasoning-only step emitted before the tool call
         if not calls and "compacted" not in st:
             if runnable(nxt):
                 return {"kind": "stopped", "step": st["step"], "what": f"stopped while NEXT was {nxt!r}"}

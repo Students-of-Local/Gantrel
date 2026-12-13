@@ -8,10 +8,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "evals"))
-spec = importlib.util.spec_from_file_location("judge_likeness", ROOT / "evals" / "judge_likeness.py")
-jl = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(jl)
-sys.modules["judge_likeness"] = jl
+import judge_likeness as jl  # noqa: E402
 spec = importlib.util.spec_from_file_location("run_evals", ROOT / "evals" / "run.py")
 run = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(run)

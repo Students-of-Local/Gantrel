@@ -133,3 +133,58 @@ def test_blind_card_comparison(tmp_path, monkeypatch):
     with pytest.raises(jl.JudgeProblem, match="pending"):
         run_case(1)
     assert len(set(exchange.iterdir()) - readers) == 3
+
+
+def test_missing_required_faults_in_exhibit_fails_closed(tmp_path, monkeypatch):
+    import run
+
+    (tmp_path / "build").mkdir()
+    (tmp_path / "build/views.png").write_bytes(b"views")
+    # boundaries.png is absent while faults_in requires boundaries: must fail closed without invoking judge.
+    grade = run.judge_run(tmp_path, tmp_path, "jacket", {"faults_in": ["boundaries"]}, {"pass": True, "why": ["all checks pass"]})
+    assert grade["pass"] is False and grade["judge"] is None
+    assert "boundaries.png" in grade["why"][0]
+
+
+def test_distill_walk_skips_codex_reasoning_and_length_cut_turns():
+    import distill
+
+    codex_log = {
+        "pass": True,
+        "why": ["all checks pass"],
+        "steps": [
+            {"step": 1, "phase": 0, "tool_calls": [], "reasoning": "check status first"},
+            {"step": 2, "phase": 0, "tool_calls": [{"name": "stone", "args": {"command": "status"}, "result": "NEXT: stone done"}]},
+            {"step": 3, "phase": 0, "tool_calls": [], "reasoning": ""},
+            {"step": 4, "phase": 0, "tool_calls": [{"name": "stone", "args": {"command": "done"}, "result": "NEXT: done"}]},
+        ],
+    }
+    assert distill.walk(codex_log)["kind"] == "pass"
+
+    cut_log = {
+        "pass": True,
+        "why": ["all checks pass"],
+        "steps": [
+            {"step": 1, "phase": 0, "finish_reason": "length", "tool_calls": []},
+            {"step": 2, "phase": 0, "tool_calls": [{"name": "stone", "args": {"command": "status"}, "result": "NEXT: done"}]},
+        ],
+    }
+    assert distill.walk(cut_log)["kind"] == "pass"
+
+
+def test_sweep_sh_does_not_execute_shell_injection(tmp_path):
+    import subprocess
+
+    repo = Path(__file__).resolve().parents[1]
+    specs = tmp_path / "specs"
+    specs.mkdir()
+    (specs / "a.json").write_text("{}")
+    pwn = tmp_path / "pwned"
+    out_arg = f"{tmp_path / 'out'}; touch {pwn}"
+    subprocess.run(
+        ["sh", str(repo / "evals/sweep.sh"), str(specs), out_arg, "1"],
+        cwd=repo,
+        capture_output=True,
+        timeout=30,
+    )
+    assert not pwn.exists()

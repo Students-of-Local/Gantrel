@@ -108,19 +108,23 @@ def parse(text: str) -> dict:
 
 
 def judge(build: Path, request: str, model: str = "local") -> dict:
+    if build.is_symlink() or not build.is_dir():
+        raise judge_likeness.JudgeProblem(f"invalid {build}")
+    build_root = build.resolve()
     with tempfile.TemporaryDirectory(prefix="judge-") as tmp:
         t = Path(tmp)
         painted = (build / "boundaries.png").exists()  # a one-color part has no color edges to judge
         for name in ("views.png", "boundaries.png") if painted else ("views.png",):
             src = build / name
-            if not src.is_file() or src.is_symlink():
+            if not src.is_file() or src.is_symlink() or not src.resolve().is_relative_to(build_root):
                 raise judge_likeness.JudgeProblem(f"missing {src}")
             shutil.copyfile(src, t / name)
         close = ""
         if not painted and (build / "closeup.png").exists():  # a figure's face and name, big and lit from the side
-            if (build / "closeup.png").is_symlink():
+            csrc = build / "closeup.png"
+            if csrc.is_symlink() or not csrc.is_file() or not csrc.resolve().is_relative_to(build_root):
                 raise judge_likeness.JudgeProblem("invalid closeup")
-            shutil.copyfile(build / "closeup.png", t / "closeup.png")
+            shutil.copyfile(csrc, t / "closeup.png")
             close = ("\n  closeup.png: the face from the front and both sides, and the name on the "
                      "plinth, close up and lit from the side. Judge the face and the name here.")
         prompt = (RUBRIC.format(request=request, views="views.png", boundaries="boundaries.png") if painted

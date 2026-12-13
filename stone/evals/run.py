@@ -528,8 +528,17 @@ def judge_run(rdir: Path, job: Path, request: str, want: dict, grade: dict) -> d
     import judge_views
     import judge_likeness
 
+    build = job / "build"
+    job_root = job.resolve()
+    if build.is_symlink() or not build.is_dir() or not build.resolve().is_relative_to(job_root):
+        return {**grade, "pass": False, "why": ["visual review unavailable: invalid build folder"], "judge": None}
+    for pic in want.get("faults_in", []):
+        name = pic if str(pic).endswith(".png") else f"{pic}.png"
+        exhibit = build / name
+        if not exhibit.is_file() or exhibit.is_symlink() or not exhibit.resolve().is_relative_to(job_root):
+            return {**grade, "pass": False, "why": [f"visual review unavailable: missing {name}"], "judge": None}
     try:
-        res = judge_views.judge(job / "build", request)
+        res = judge_views.judge(build, request)
     except (ValueError, OSError, judge_likeness.JudgeProblem) as exc:
         return {**grade, "pass": False, "why": [f"visual review unavailable: {exc}"], "judge": None}
     (rdir / "judge.json").write_text(json.dumps(res, indent=1))
