@@ -1,4 +1,6 @@
-# smoothstone design
+# Stone design history
+
+This document records the original Smoothstone experiment. See the Gantrel repository for current build and test instructions.
 
 Small local models make print-ready 3D parts that look like a strong designer made them, from a
 text request or a reference image, and keep working after their context is compacted.

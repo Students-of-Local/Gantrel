@@ -3,6 +3,7 @@
 You can drive stone like tier M, and you can also write new recipes when no recipe fits.
 
 ## Rules
+- For a supplied STL, run stone check on the file. Report failed checks. A passing check does not prove a physical print succeeded.
 - Use an existing recipe when one can make the part the request asks for, even if a new recipe
   could do more; it is tested and prints. Search stone recipes by the part's kind (box, hook,
   plate, case), not by what goes in it.
