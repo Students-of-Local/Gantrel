@@ -327,8 +327,9 @@ def west_details(man: Manifold, face, middle: float, width: float, height: float
     import manifold3d as m3
 
     from .landmark import _section
-    from .landmark_style import _arch, _place, _relief_cut
+    from .landmark_style import _arch, _place, _relief_cut, validate_counts
 
+    validate_counts(facts)
     cuts, additions = [], []
     omitted = False
     for low, rise, count, span in facts.get("west_gallery_bands", {}).get("value", []):

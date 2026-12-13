@@ -26,16 +26,19 @@ def refs(tmp_path, monkeypatch):
             "sources": {}, "source": "https://example.org/hall", "id": "Q1"}
 
 
-def test_plain_outline_requires_opt_in(tmp_path, monkeypatch, refs):
+@pytest.mark.parametrize("key,value", [("height", 20), ("building:height", 12), ("building:levels", 3)])
+def test_plain_outline_requires_opt_in(tmp_path, monkeypatch, refs, key, value):
     monkeypatch.setattr(maps, "resolve", lambda *args: refs.copy())
-    monkeypatch.setattr(maps, "_request", lambda *args: {"elements": [building(20)]})
+    way = dict(building(20), tags={"building": "yes", key: str(value)})
+    monkeypatch.setattr(maps, "_request", lambda *args: {"elements": [way]})
     args = ("Test Hall", tmp_path, [200]*3, 100, "low")
     with pytest.raises(maps.PlainShape):
         landmark.generate(*args, plain=False)
     result = landmark.generate(*args, plain=True)
     mesh = trimesh.load(result["stl"])
     assert mesh.is_volume and mesh.body_count == 1
-    assert mesh.extents[2] == pytest.approx(2 + 20 * result["scale"], abs=.01)
+    height = 4 * value if key == "building:levels" else value
+    assert mesh.extents[2] == pytest.approx(2 + height * result["scale"], abs=.01)
     assert json.loads(Path(result["refs"]).read_text())["height_source_coverage"] == pytest.approx(1)
 
 
@@ -83,3 +86,31 @@ def test_multi_outer_keeps_courtyards(refs):
         assert sorted(landmark._frame(shape, {})[2]) == pytest.approx([10, 60])
         results.append(parsed)
     assert results[0] == results[1]
+
+
+def test_courtyard_part(refs):
+    rings = [{"role": "outer", "geometry": rectangle(-10, -10, 20, 20)},
+             {"role": "inner", "geometry": rectangle(-5, -5, 10, 10)}]
+    hall = {"id": 8, "type": "relation", "tags": {"building": "yes"}, "members": rings}
+    part = dict(hall, id=9, tags={"building:part": "yes", "height": "10"})
+    parsed = maps.parse_osm({"elements": [hall, part]}, dict(refs, osm_relation=8))
+    assert [p["id"] for p in parsed["parts"]] == [9]
+
+
+def test_disjoint_castle_reach(tmp_path, monkeypatch, refs):
+    members, buildings, calls = [], [], []
+    for x in (0, 300):
+        members += [{"role": "outer", "geometry": rectangle(x, 0, 20, 10)},
+                    {"role": "inner", "geometry": rectangle(x+2, 2, 4, 4)}]
+        for dx in (3, 10):
+            buildings.append(dict(building(10), id=len(buildings)+1, geometry=rectangle(x+dx, 3, 2, 2)))
+    castle = {"id": 8, "type": "relation", "tags": {"historic": "castle"}, "members": members}
+    data = {"elements": [castle, *buildings]}
+    refs["osm_relation"] = 8
+    monkeypatch.setattr(maps, "_request", lambda *args: calls.append(args) or data.copy())
+    parsed = maps.fetch(refs, tmp_path)
+    assert len(calls) == 2
+    assert [p["id"] for p in parsed["parts"]] == [2, 4]
+    assert landmark._section(parsed["site"]).area() == pytest.approx(368)
+    members.reverse()
+    assert maps.parse_osm(data, refs) == parsed

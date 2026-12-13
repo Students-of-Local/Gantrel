@@ -165,3 +165,37 @@ def test_inferred_walls_leave_replacement_wing_open(tmp_path, monkeypatch):
     assert (man.slice(9) ^ probe).is_empty()
     assert not (man.slice(6) ^ probe).is_empty()
     assert (man.slice(4) ^ probe).is_empty()
+
+
+def test_small_fit_includes_shaft_overlap(tmp_path, monkeypatch):
+    import trimesh
+
+    square = rectangle(0, .5, .5)
+    mapped(monkeypatch, square, [{"id": 1, "footprint": square, "tags": {"height": ".2"}}])
+    result = lm.generate("Example Hall", tmp_path, [100]*3, {"mode": "fit"}, plain=True)
+    assert 97 < max(trimesh.load(result["stl"]).extents) <= 100
+
+
+def test_replacing_last_measured_wing_does_not_erase_other_parts(tmp_path, monkeypatch):
+    import json
+
+    parts = [{"id": 1, "footprint": rectangle(0, 60), "tags": {"height": "20"}},
+             {"id": 2, "footprint": rectangle(60, 40), "tags": {}}]
+    mapped(monkeypatch, rectangle(0, 100), parts)
+    pack = tmp_path / "wing.json"
+    wing = {"kind": "prism", "id": "wing", "rect": [60, 20], "at": [30, 10], "from": 0, "to": 10}
+    pack.write_text(json.dumps({"parts": {"value": [wing], "replace": [1], "origin": [0, 0],
+                                         "source": "https://example.org/wing"}}))
+    with pytest.raises(lm.LandmarkProblem, match="remaining mapped"):
+        lm.generate("Example Hall", tmp_path, [200]*3, 100, ref_pack=pack)
+
+
+def test_dome_notes_only_describe_features_present():
+    from smoothstone import landmark_architecture
+
+    part = {"footprint": rectangle(0, 20), "tags": {"height": "20", "roof:shape": "dome", "roof:height": "8"}}
+    records, sections = lm.resolve_parts([part], {})
+    notes = []
+    landmark_architecture._mughal(list(zip(records, sections)), {"source": "survey", "sources": {}}, {}, notes)
+    assert "dome" in " ".join(notes)
+    assert not any("canop" in n or "finial" in n for n in notes)

@@ -429,9 +429,9 @@ def _ground(parts, every=False):
 
 def _body(selected, parts, boundary):
     """The outline, where its own height is the walls around a mapped dome or tower."""
-    from .landmark import length
-    walls = length(selected['tags'].get('height'))
-    tops = [length(p['tags'].get('height')) or 0 for p in parts]
+    from .landmark import _elevations, length
+    walls = _elevations(selected['tags'])[0]
+    tops = [_elevations(p['tags'])[0] or 0 for p in parts]
     if not parts:
         return [selected] if walls else []  # generate() owns the plain-shape opt-in
     # Parts well under the top of the walls are the building itself, though they hang in the air as the Atomium's do.
@@ -440,19 +440,23 @@ def _body(selected, parts, boundary):
     return [selected] if walls and max(tops, default=0) > walls and _share(low, boundary) < .5 else []
 
 
-def _site(site, candidates, pieces, data):
-    """Every part on a site, and each building there that is not mapped in parts."""
-    def on(item, boundary):
-        point = _centroid(item['footprint'][0])
-        return _inside(point, boundary[0]) and not any(_inside(point, h) for h in boundary[1:])
+def _on(item, boundary):
+    from .landmark import _section
+    shape = _section(item['footprint'])
+    return (shape ^ _section(boundary)).area() > .5 * shape.area()
 
-    boundary = site['footprint']
-    buildings = [c for c in candidates if on(c, boundary)]
+
+def _site(sites, candidates, pieces, data):
+    """Every part on a site, and each building there that is not mapped in parts."""
+    site = max(sites, key=lambda c: _area(c['footprint'][0]))
+    polygons = sorted(c['footprint'] for c in sites if c['source'] == site['source'])
+    boundary = [ring for poly in polygons for ring in poly]
+    buildings = [c for c in candidates if _on(c, boundary)]
     areas = [boundary, *(b['footprint'] for b in buildings)]
-    parts = [p for p in pieces if any(on(p, a) for a in areas)]
+    parts = [p for p in pieces if any(_on(p, a) for a in areas)]
     mapped = list(parts)
     for b in buildings:
-        own = [p for p in mapped if on(p, b['footprint'])]
+        own = [p for p in mapped if _on(p, b['footprint'])]
         parts += _body(b, own, b['footprint']) if own else [b]
     return {'outline': [], 'site': boundary, 'parts': parts, 'source': site['source'], 'tags': site['tags'],
             'linked_towers': [], 'response_url': data.get('_smoothstone_response_url', OVERPASS)}
@@ -513,7 +517,7 @@ def parse_osm(data: dict, refs: dict) -> dict:
             selected = min(containing, key=lambda c: _area(c['footprint'][0]))
         # A castle is all of its buildings, not the tower that happens to stand at its coordinates.
         if sites and not (selected and _named(selected['tags'], refs)):
-            return _site(max(sites, key=lambda c: _area(c['footprint'][0])), candidates, pieces, data)
+            return _site(sites, candidates, pieces, data)
     if selected is None:
         raise LandmarkProblem('OpenStreetMap has no building outline containing the coordinates.')
     # An OSM multipolygon has one identity but may contain disjoint buildings.
@@ -524,8 +528,7 @@ def parse_osm(data: dict, refs: dict) -> dict:
     parts = []
     for building in buildings:
         rings = building['footprint']
-        own = [p for p in pieces if _inside(_centroid(p['footprint'][0]), rings[0]) and
-               not any(_inside(_centroid(p['footprint'][0]), hole) for hole in rings[1:])]
+        own = [p for p in pieces if _on(p, rings)]
         parts.extend(own)
         parts.extend(_body(building, own, rings))
     components = set(_item_ids(refs.get('wikidata_raw', {}), 'P527'))
@@ -689,7 +692,7 @@ def fetch(refs: dict, job_root: Path, reach: float = 0) -> dict:
                 _write_atomic(cache, json.dumps(data, ensure_ascii=False))
         _write_atomic(job_cache, json.dumps(data, ensure_ascii=False))
         parsed = parse_osm(data, refs)
-        far = max((math.hypot(*point) for point in parsed.get('site', [[]])[0]), default=0)
+        far = max((math.hypot(*point) for ring in parsed.get('site', []) for point in ring), default=0)
         around = max([far, *(math.hypot(*point) for ring in parsed['outline'] for point in ring)])
         if far > 1000:
             raise LandmarkProblem('The landmark reaches more than 1 km from its coordinates.')

@@ -18,6 +18,21 @@ def validate_counts(facts):
             if type(value) is not int or not 1 <= value <= MAX_PARTS:
                 raise LandmarkProblem(f"{name} must be an integer from 1 to {MAX_PARTS}")
 
+    budget = 2 * MAX_PARTS
+    for key, length in (("west_gallery_bands", 4), ("west_tower_windows", 5)):
+        rows = facts.get(key, {}).get("value", [])
+        if not isinstance(rows, list) or len(rows) > MAX_PARTS:
+            raise LandmarkProblem(f"invalid rows in {key}")
+        for row in rows:
+            if (not isinstance(row, list) or len(row) != length
+                    or not all(type(x) in (int, float) and abs(x) <= 1e6 for x in row)
+                    or row[0] < 0 or row[1] <= 0 or type(row[2]) is not int or not 1 <= row[2] <= MAX_PARTS
+                    or not 0 < row[-1] <= 1 or (length == 5 and not 0 <= row[3] <= (1 - row[-1]) / 2)):
+                raise LandmarkProblem(f"invalid dimensions or count in {key}")
+            budget -= row[2] * (2 if length == 5 else 1)
+            if budget < 0:
+                raise LandmarkProblem(f"too many facade details in {key}")
+
 
 def style_keys(styles):
     if isinstance(styles, str):

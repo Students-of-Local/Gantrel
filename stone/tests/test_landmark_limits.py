@@ -64,3 +64,24 @@ def test_reference_pack_checks_counts(tmp_path, key):
         else:
             with pytest.raises(LandmarkProblem, match=key):
                 load_pack("fixture", pack)
+
+
+def test_landing_rejects_extreme_elevation_before_sampling(monkeypatch):
+    from smoothstone import landmark
+
+    block = m3.Manifold.cube((20, 20, 10))
+    scene = block + block.translate([0, 0, 1e9])
+    monkeypatch.setattr(np, "arange", lambda *a: pytest.fail("unbounded elevation search"))
+    with pytest.raises(LandmarkProblem, match="elevation"):
+        landmark._anchor(scene, [])
+
+
+@pytest.mark.parametrize("key", ["west_gallery_bands", "west_tower_windows"])
+def test_nested_window_budget(key):
+    def check(count, span=.2, times=1):
+        row = [1, 5, count] + ([.3] if key == "west_tower_windows" else []) + [span]
+        style.validate_counts({key: {"value": [row] * times}})
+    check(400)
+    for args in [(0,), (1.5,), (401,), (10**9, 10**9), (1, np.nan), (400, .2, 3)]:
+        with pytest.raises(LandmarkProblem, match=key):
+            check(*args)

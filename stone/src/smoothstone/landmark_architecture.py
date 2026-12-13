@@ -275,7 +275,11 @@ def _mughal(parts, refs, facts, notes):
     height_fact = facts.get("minaret_rise_m")
     if height_fact:
         out = _minaret_levels(out, height_fact, notes)
-    notes.append("Modeled the main onion dome above the measured drum, a tip at the sourced finial height, and four raised dome canopies on the mapped corner pavilions.")
+    notes.append("Identified the main dome from the mapped roof shapes.")
+    for feature, label in (("chhatri", "raised dome canopies"), ("finial", "finials")):
+        count = sum(p.get("feature") == feature for p, _ in out)
+        if count:
+            notes.append(f"Modeled {label}: {count}.")
     return out
 
 

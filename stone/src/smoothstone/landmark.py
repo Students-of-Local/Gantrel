@@ -131,6 +131,18 @@ LEAST_SHARE, SPLIT_SHARE = .4, .6  # of its plan that a map must draw, and that 
 THIN = .025  # half the width, against the side of a square as large as the plan, of a strip that joins nothing
 
 
+def _elevations(tags):
+    h = length(tags.get("height") or tags.get("building:height"))
+    levels = _levels(tags.get("building:levels"))
+    lo = length(tags.get("min_height"))
+    if lo is None:
+        ml = _levels(tags.get("building:min_level"))
+        lo = ml * 4 if ml else 0
+    if h is None and levels:
+        h = max(lo + 4, levels * 4)
+    return h, lo
+
+
 def resolve_parts(parts, refs):
     """Resolve dimensions conservatively and return public records plus sections."""
     prepared = []
@@ -139,14 +151,7 @@ def resolve_parts(parts, refs):
         if cs.is_empty() or cs.area() < .001:
             continue
         tags = part.get("tags", {})
-        h = length(tags.get("height") or tags.get("building:height"))
-        levels = _levels(tags.get("building:levels"))
-        lo = length(tags.get("min_height"))
-        if lo is None:
-            ml = _levels(tags.get("building:min_level"))
-            lo = ml * 4 if ml else 0
-        if h is None and levels:
-            h = max(lo + 4, levels * 4)
+        h, lo = _elevations(tags)
         prepared.append((part, cs, h, lo))
     known = [h for _, _, h, lo in prepared if h is not None and h > lo]
     if not known:
@@ -461,7 +466,7 @@ def _scale(sections, records, target, reach=0.):
         # 0.98 matches the shared fitting allowance, including the plinth.
         # The STL retains the map axes. Its oriented bounding rectangle may not fit that way.
         available = np.array(target["bed"][:2]) * .98 - .04 - reach
-        scale = min(*(available / np.ptp(points, axis=0)), (target["bed"][2] * .98 - 2) / high)
+        scale = min(*(available / (np.ptp(points, axis=0) + .02)), (target["bed"][2] * .98 - 2) / high)
     else:
         mm = target["mm"]
         vertical, horizontal = (mm - 2) / high, (mm - .04 - reach) / max(ext)
@@ -562,11 +567,14 @@ def _anchor(man, notes):
         raise LandmarkProblem("mapped geometry contains no printable solids; review refs/landmark.json.")
     pieces.sort(key=lambda c: c.bounding_box()[2])
     base = pieces[0]
+    slices_left = 100_000
     for piece in pieces[1:]:
         box = piece.bounding_box()
         bottom, height = box[2], box[5] - box[2]
         if not all(math.isfinite(v) for v in box) or height <= 0:
             raise LandmarkProblem("a mapped part has invalid bounds; review refs/landmark.json.")
+        if bottom > 10_000:
+            raise LandmarkProblem("mapped elevation exceeds the print support search range")
         if bottom <= 2.02:
             base = _union([base, piece])
             continue
@@ -579,7 +587,11 @@ def _anchor(man, notes):
         if foot is None:
             raise LandmarkProblem("an elevated mapped part has no usable bottom section; review refs/landmark.json.")
         landing, room = None, None
-        for z in np.arange(bottom - .04, .5, -.5):
+        for step in range(math.ceil((bottom - .54) * 2)):
+            slices_left -= 1
+            if slices_left < 0:
+                raise LandmarkProblem("mapped elevation search exceeds the slice budget")
+            z = bottom - .04 - step * .5
             overlap = foot ^ base.slice(float(z))
             if not overlap.is_empty() and overlap.area() > .2:
                 landing, room = float(z), overlap
@@ -686,6 +698,8 @@ def generate(name: str, job_root: Path, bed, size=None, detail=None, *, ref_pack
         width, length_ = sorted(spans)
         refs["reference_dimensions_m"] = {"length": float(length_), "width": float(width), "source": data["source"]}
     records, sections = resolve_parts(data.get("parts", []), refs)
+    if protected and data["parts"] and not records:
+        raise LandmarkProblem("no usable heights for the remaining mapped parts after replacement")
     refs["parts"] = records
     refs["parts_schema"] = {"id": "OSM or generated identifier", "type": "way, relation or reference", "height": "{metres, source, guessed, reason?}",
                             "min_height": "{metres, source, guessed, reason?}", "roof_height": "{metres, source, guessed, reason?}",
