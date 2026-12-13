@@ -99,7 +99,7 @@ def section_score(cs) -> float:
 # size
 
 
-def footprint_turn(mesh, log: list[str]):
+def footprint_turn(mesh, log: list[str], *, target=None):
     """Turn the model about the vertical so its footprint's box is smallest, long side along x."""
     import trimesh
 
@@ -117,7 +117,16 @@ def footprint_turn(mesh, log: list[str]):
     m = mesh.copy()
     m.apply_transform(R)
     e1 = m.extents
-    if abs(ang) < 2.0 or e1[0] * e1[1] > e0[0] * e0[1] * 0.97:
+    # Generated landmarks keep their scale. Even a tiny turn can avoid an oversize print.
+    def fits(extent):
+        if target and target["mode"] in ("max", "long"):
+            return max(extent[:2]) <= target["mm"] + 1e-3
+        if target and target["mode"] == "fit":
+            return all(a <= b + 1e-3 for a, b in zip(sorted(extent[:2]), sorted(target["bed"][:2])))
+        return True
+
+    small_gain = abs(ang) < 2.0 or e1[0] * e1[1] > e0[0] * e0[1] * 0.97
+    if small_gain and (fits(e0) or not fits(e1)):
         m = mesh.copy()  # already square to its box: the file's turn stays
         if m.extents[1] > m.extents[0]:
             m.apply_transform(trimesh.transformations.rotation_matrix(math.pi / 2, [0, 0, 1]))
@@ -952,7 +961,7 @@ def _fit(root, stage, request, bed_default, progress):
     lines = [models.asked_size_line(t)]
     mesh = trimesh.load(info["stl"], force="mesh", process=False)
     log: list[str] = []
-    mesh = footprint_turn(mesh, log)
+    mesh = footprint_turn(mesh, log, target=t if generated else None)
     if generated:
         s = 1.0
         log.append("Kept the landmark's generated scale, 2 mm plinth and printable tip dimensions.")
