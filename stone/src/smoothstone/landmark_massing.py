@@ -140,7 +140,7 @@ def _merge_split_nave(parts, frame, center, notes):
     return parts
 
 
-def infer_massing(records, sections, outline, data, refs, target, styles):
+def infer_massing(records, sections, outline, data, refs, target, styles, *, protected=()):
     """Use the mapped plan and part elevations to restore recognizable massing."""
     import manifold3d as m3
 
@@ -176,6 +176,7 @@ def infer_massing(records, sections, outline, data, refs, target, styles):
             # A part mapped lower than these walls keeps its height. Taller parts simply stand in them.
             # A gap too narrow to print beside a low part is map noise, not wall.
             low = [cs for p, cs in parts if p["min_height"]["metres"] <= .1 and p["height"]["metres"] < height]
+            fillable = outline - m3.CrossSection.batch_boolean(list(protected), m3.OpType.Add)
             grain = .3 / size
             # So does one mapped off the ground, on wall up to its own base, unless a part as tall as the walls stands over it.
             for part, section in list(parts):
@@ -184,16 +185,16 @@ def infer_massing(records, sections, outline, data, refs, target, styles):
                     continue
                 over = m3.CrossSection.batch_boolean([cs for p, cs in parts if p is not part and p["min_height"]["metres"] > base
                                                       and p["height"]["metres"] >= height and not p["height"]["guessed"]], m3.OpType.Add)
-                bare = (section ^ outline) - ground - over
+                bare = (section ^ fillable) - ground - over
                 if bare.area() * size ** 2 > .64 and not bare.offset(-grain).is_empty():
                     wall = _new_part(f"wall-below-{part['id']}", bare, 0, base, 0, "flat", part["source"], "lower_walls")
                     wall["height"] = {**part["min_height"]}
                     parts.append((wall, bare))
                     low.append(bare)
                     notes.append(f"Stood mapped part {part['id']} on wall up to its own base.")
-            missing = outline - m3.CrossSection.batch_boolean(low, m3.OpType.Add)
+            missing = fillable - m3.CrossSection.batch_boolean(low, m3.OpType.Add)
             if low:
-                missing = missing.offset(-grain).offset(grain + .05) ^ outline
+                missing = missing.offset(-grain).offset(grain + .05) ^ fillable
             if not missing.is_empty():
                 parts.append((_new_part("outline-lower-walls", missing, 0, height, 0, "flat", source, "lower_walls"), missing))
                 notes.append("Kept the building outline's mapped low walls where the taller roof parts leave the plan incomplete.")
@@ -204,9 +205,13 @@ def infer_massing(records, sections, outline, data, refs, target, styles):
 def linked_plinth(footprint):
     """Join disjoint mapped footprints with narrow tabs at their nearest edges."""
     import manifold3d as m3
+    from scipy.spatial import cKDTree
+
+    from .landmark_refs import LandmarkProblem
 
     main, *others = sorted(footprint.decompose(), key=lambda cs: -cs.area())
     disk = m3.CrossSection.circle(1.5, 12)
+    remaining = 1_000_000  # cumulative perimeter samples across all joins
     for section in others:
         # Spacing at most 2 mm along each edge finds useful join positions
         # even when a long surveyed wall segment has only its endpoints.
@@ -214,11 +219,21 @@ def linked_plinth(footprint):
         for geometry in (main, section):
             ring = max(geometry.to_polygons(), key=lambda p: abs(np.dot(p[:, 0], np.roll(p[:, 1], 1)) -
                                                                 np.dot(p[:, 1], np.roll(p[:, 0], 1))))
-            cloud.append(np.concatenate([
-                np.linspace(a, b, max(1, math.ceil(np.linalg.norm(a - b) / 2)), endpoint=False)
-                for a, b in zip(ring, np.roll(ring, -1, axis=0))]))
+            edges = np.roll(ring, -1, axis=0) - ring
+            counts = np.maximum(1, np.ceil(np.linalg.norm(edges, axis=1) / 2))
+            total = counts.sum()
+            if not 0 < total <= min(65_536, remaining):
+                raise LandmarkProblem("Too many plinth edge samples. Reduce the model scale or simplify the outline.")
+            remaining -= int(total)
+            counts = counts.astype(int)
+            idx = np.repeat(np.arange(len(ring)), counts)
+            offset = np.arange(len(idx)) - (np.cumsum(counts) - counts)[idx]
+            cloud.append(ring[idx] + edges[idx] * (offset / counts[idx])[:, None])
         a, b = cloud
-        i, j = np.unravel_index(np.argmin(np.sum((a[:, None] - b) ** 2, axis=2)), (len(a), len(b)))
+        distances, _ = cKDTree(b).query(a)
+        i = int(distances.argmin())
+        # Resolve ties in polygon order, including multiple equally close samples of the second ring.
+        j = int(np.sum((b - a[i]) ** 2, axis=1).argmin())
         tab = (disk.translate(a[i].tolist()) + disk.translate(b[j].tolist())).hull()
         main = m3.CrossSection.batch_boolean([main, section, tab], m3.OpType.Add)
     return main

@@ -388,10 +388,6 @@ def _join(segments):
     return rings
 
 
-WHOLE = ('pyramidal', 'cone', 'dome', 'onion')  # a roof that can be the shape of the whole; a gable is not a cathedral
-UPRIGHT = ('obelisk', 'tower', 'chimney', 'lighthouse', 'column', 'water_tower')
-
-
 def _own(el, refs):
     """Wikidata names this map object, or it names the Wikidata item."""
     wanted = refs.get('osm_way' if el['type'] == 'way' else 'osm_relation')
@@ -436,6 +432,8 @@ def _body(selected, parts, boundary):
     from .landmark import length
     walls = length(selected['tags'].get('height'))
     tops = [length(p['tags'].get('height')) or 0 for p in parts]
+    if not parts:
+        return [selected] if walls else []  # generate() owns the plain-shape opt-in
     # Parts well under the top of the walls are the building itself, though they hang in the air as the Atomium's do.
     low = [p for p in parts if (length(p['tags'].get('min_height')) or 0) < .75 * walls
            and (p['tags'].get('min_height') or not length(p['tags'].get('building:min_level')))] if walls else []
@@ -518,19 +516,23 @@ def parse_osm(data: dict, refs: dict) -> dict:
             return _site(max(sites, key=lambda c: _area(c['footprint'][0])), candidates, pieces, data)
     if selected is None:
         raise LandmarkProblem('OpenStreetMap has no building outline containing the coordinates.')
-    boundary = selected['footprint']
-    parts = [p for p in pieces if _inside(_centroid(p['footprint'][0]), boundary[0]) and
-             not any(_inside(_centroid(p['footprint'][0]), h) for h in boundary[1:])]
-    parts += _body(selected, parts, boundary)
-    form = selected['tags']
-    if not parts and form.get('height') and (
-            form.get('roof:shape') in WHOLE or form.get('man_made') in UPRIGHT or form.get('building') == 'tower'):
-        parts = [selected]  # an obelisk or a tower is its own one part
+    # An OSM multipolygon has one identity but may contain disjoint buildings.
+    # Keep each outer with its own courtyards for membership and wall selection.
+    buildings = sorted((c for c in candidates if (c['type'], c['id']) == (selected['type'], selected['id'])),
+                       key=lambda c: c['footprint'])
+    boundary = [ring for b in buildings for ring in b['footprint']]
+    parts = []
+    for building in buildings:
+        rings = building['footprint']
+        own = [p for p in pieces if _inside(_centroid(p['footprint'][0]), rings[0]) and
+               not any(_inside(_centroid(p['footprint'][0]), hole) for hole in rings[1:])]
+        parts.extend(own)
+        parts.extend(_body(building, own, rings))
     components = set(_item_ids(refs.get('wikidata_raw', {}), 'P527'))
-    linked_towers = [c for c in candidates if c is not selected
+    linked_towers = [c for c in candidates if c not in buildings
                      and c['tags'].get('wikidata') in components
                      and (c['tags'].get('tower:type') == 'bell_tower' or c['tags'].get('building') == 'bell_tower')
-                     and not _inside(_centroid(c['footprint'][0]), boundary[0])]
+                     and not any(_inside(_centroid(c['footprint'][0]), b['footprint'][0]) for b in buildings)]
     return {'outline': boundary, 'parts': parts, 'source': selected['source'], 'tags': selected['tags'],
             'linked_towers': linked_towers, 'response_url': data.get('_smoothstone_response_url', OVERPASS)}
 
@@ -556,6 +558,8 @@ def load_pack(name, path=None, *, label=None):
                 and urllib.parse.urlparse(fact['source']).netloc for fact in supplied.values()
             ):
                 raise ValueError('use an object of facts with value and source URL on each fact')
+            from . import landmark_style
+            landmark_style.validate_counts(supplied)
             facts.update(supplied)
         except (OSError, ValueError) as exc:
             raise LandmarkProblem(f'Could not read landmark reference pack {candidate}: {exc}') from exc
@@ -632,8 +636,10 @@ def fetch(refs: dict, job_root: Path, reach: float = 0) -> dict:
     ref_dir = Path(job_root) / 'refs'
     job_cache = ref_dir / 'overpass.json'
     try:
-        if cache.exists():
-            data = json.loads(cache.read_text())
+        data = json.loads(cache.read_text()) if cache.exists() else None
+        # Overpass can return HTTP 200 and some elements before a timeout.
+        # Older cache entries may contain the same incomplete response.
+        if data and data.get('elements') and not data.get('remark'):
             if raw_cache.exists():
                 _write_atomic(ref_dir / 'osm-map.json', raw_cache.read_text())
             if overpass_cache.exists():
@@ -645,6 +651,8 @@ def fetch(refs: dict, job_root: Path, reach: float = 0) -> dict:
                 data['_smoothstone_query'] = query
                 # Preserve a successful response even when it contains no geometry.
                 _write_atomic(ref_dir / 'overpass-raw.json', json.dumps(data, ensure_ascii=False))
+                if data.get('remark'):
+                    raise LandmarkProblem(f"Overpass returned incomplete data: {data['remark']}")
                 _write_atomic(overpass_cache, json.dumps(data, ensure_ascii=False))
                 if not data.get('elements'):
                     raise LandmarkProblem('Overpass returned no elements')

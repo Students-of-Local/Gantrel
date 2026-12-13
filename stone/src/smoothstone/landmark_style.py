@@ -7,6 +7,18 @@ import re
 import numpy as np
 
 
+def validate_counts(facts):
+    """Use the reference pack's part limit for repeating facade details."""
+    from .landmark_parts import MAX_PARTS
+    from .landmark_refs import LandmarkProblem
+
+    for name in ("west_portals", "platform_arcade"):
+        if name in facts:
+            value = facts[name].get("value")
+            if type(value) is not int or not 1 <= value <= MAX_PARTS:
+                raise LandmarkProblem(f"{name} must be an integer from 1 to {MAX_PARTS}")
+
+
 def style_keys(styles):
     if isinstance(styles, str):
         styles = [styles]
@@ -206,6 +218,7 @@ def _west_facade(man, outline, facts, scale, notes, westward=None, *, records=()
     from .landmark import _frame, _section
     from .landmark_gothic import rose_profile, west_details
 
+    validate_counts(facts)
     if outline.is_empty():
         return man, [], []
     R, _, spans = _frame(outline, {})
@@ -221,8 +234,6 @@ def _west_facade(man, outline, facts, scale, notes, westward=None, *, records=()
     width = min(float(np.ptp(front)), facts.get("west_facade_width_m", {}).get("value", math.inf) * scale)
     middle = (float(front.min()) + float(front.max())) / 2
     count = facts.get("west_portals", {}).get("value", 3)
-    if not count:
-        return man, [], []
     facade_h = facts.get("west_facade_height_m", {}).get("value", 0) * scale or width * .67
     if "west_facade_profile" in facts and "west_buttress_spires" in facts:
         plane = float(x.min())
@@ -246,7 +257,10 @@ def _west_facade(man, outline, facts, scale, notes, westward=None, *, records=()
                     xs.append(xx[a] + (xx[b] - xx[a]) * (y - yy[a]) / (yy[b] - yy[a]))
         return min(xs) if xs else None
 
-    for index in range(count):
+    printable = min(gaps * .7, width * (.18 if count % 2 else .115)) >= .8
+    if not printable:
+        notes.append("Omitted detail below the print floor: west facade portal.")
+    for index in range(count if printable else 0):
         offset = index - (count - 1) / 2
         y = middle + gaps * offset
         central = abs(offset) < .1
@@ -376,6 +390,7 @@ def _platform_arcade(man, cs, base, height, facts, notes):
 
     from .landmark import _section
 
+    validate_counts(facts)
     cuts = []
     depth = min(1.6, height * .18)
     if depth < .6 or height * .19 < .8:
