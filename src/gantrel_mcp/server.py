@@ -638,6 +638,15 @@ def build() -> MCPServer:
         r["next"] = ("Fab spec checks passed" if r.get("ok") else "Fix the listed fab spec issues before ordering")
         return dumps(r)
 
+    @tool(READ)
+    def backplane_gate(checkpoint: str) -> str:
+        """Verify a Backplane/KiCad hardware checkpoint JSON report (ERC=0, DRC=0, open_links=0, refilled
+        copper zones, fab minimums, and 3D enclosure clearance) before Gerber or STEP release. Read-only."""
+        r = backplane("gate", "--", str(files.checked(checkpoint, "checkpoint")))
+        r["next"] = ("Hardware checkpoint gate passed; ready for Gerber/STEP export or enclosure checks"
+                     if r.get("ok") else "Fix every failed checkpoint gate item before continuing")
+        return dumps(r)
+
     @tool(WRITE)
     def backplane_enclosure(
         path: str,
