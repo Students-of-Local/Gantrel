@@ -170,6 +170,35 @@ def test_inspect_catches_pcb_dfm_and_multistatement_rtl_faults(run):
     assert "blocking assignment" in fixes
 
 
+def test_inspect_catches_blocking_assignment_in_unbraced_clocked_if_else_and_case(run):
+    for name, src in [
+        (
+            "unbraced_if_else.sv",
+            "module m(input logic clk, rst_n, input logic [7:0] d, output logic [7:0] q);\n"
+            "  always_ff @(posedge clk or negedge rst_n)\n"
+            "    if (!rst_n) q <= 8'd0;\n"
+            "    else q = d;\n"
+            "endmodule\n",
+        ),
+        (
+            "unbraced_case.sv",
+            "module m(input logic clk, input logic sel, input logic [7:0] a, b, output logic [7:0] q);\n"
+            "  always_ff @(posedge clk)\n"
+            "    unique case (sel)\n"
+            "      1'b0: q <= a;\n"
+            "      default: q = b;\n"
+            "    endcase\n"
+            "endmodule\n",
+        ),
+    ]:
+        proj = run.work / name.replace(".", "_")
+        proj.mkdir()
+        (proj / name).write_text(src)
+        code, out = run("inspect", str(proj))
+        assert code == 0 and out["silicon"]["ok"] is False, (name, out)
+        assert any("blocking assignment" in i for i in out["silicon"]["issues"]), out
+
+
 def test_asymmetric_grounded_mounting_holes_and_stitching_vias(run):
     proj = run.work / "asym-proj"
     proj.mkdir()

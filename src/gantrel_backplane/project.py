@@ -402,36 +402,99 @@ def _strip_hdl_noise(text: str) -> str:
     return re.sub(r'"(?:\\.|[^"\\])*"', '""', text)
 
 
+def _skip_ws(text: str, pos: int) -> int:
+    n = len(text)
+    while pos < n and text[pos].isspace():
+        pos += 1
+    return pos
+
+
+def _skip_balanced_parens(text: str, pos: int) -> int:
+    n = len(text)
+    pos = _skip_ws(text, pos)
+    if pos >= n or text[pos] != "(":
+        return pos
+    depth = 0
+    while pos < n:
+        ch = text[pos]
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                return pos + 1
+        pos += 1
+    return n
+
+
+def _consume_hdl_statement(clean: str, pos: int, rec: int = 0) -> int:
+    """Return the end index of one complete Verilog/SystemVerilog statement starting at pos."""
+    n = len(clean)
+    pos = _skip_ws(clean, pos)
+    if pos >= n:
+        return n
+    if rec > 64:
+        semi = clean.find(";", pos)
+        return semi + 1 if semi != -1 else n
+
+    mod = re.match(r"(?:unique0|unique|priority)\b", clean[pos:])
+    if mod:
+        pos = _skip_ws(clean, pos + mod.end())
+        if pos >= n:
+            return n
+
+    m = re.match(r"[A-Za-z_]\w*", clean[pos:])
+    kw = m.group(0) if m else ""
+    if kw == "begin":
+        depth = 0
+        for tok in _TOKEN_RE.finditer(clean, pos):
+            word = tok.group(0)
+            if word == "begin":
+                depth += 1
+            elif word == "end":
+                depth -= 1
+                if depth == 0:
+                    return tok.end()
+        return n
+    if kw in ("case", "casex", "casez"):
+        depth = 0
+        for tok in re.finditer(r"\b(?:casex|casez|case|endcase)\b", clean[pos:]):
+            word = tok.group(0)
+            if word == "endcase":
+                depth -= 1
+                if depth == 0:
+                    return pos + tok.end()
+            else:
+                depth += 1
+        return n
+    if kw == "if":
+        after_cond = _skip_balanced_parens(clean, pos + len(kw))
+        end = _consume_hdl_statement(clean, after_cond, rec + 1)
+        nxt = _skip_ws(clean, end)
+        if re.match(r"else\b", clean[nxt:]):
+            return _consume_hdl_statement(clean, nxt + 4, rec + 1)
+        return end
+    if kw in ("for", "while", "repeat"):
+        after_hdr = _skip_balanced_parens(clean, pos + len(kw))
+        return _consume_hdl_statement(clean, after_hdr, rec + 1)
+
+    semi = clean.find(";", pos)
+    return semi + 1 if semi != -1 else n
+
+
 def _iter_clocked_always_bodies(clean: str) -> list[str]:
-    """Extract full bodies of posedge/negedge always/always_ff blocks, tracking begin/end nesting."""
+    """Extract full bodies of posedge/negedge always/always_ff blocks, including unbraced if/else/case/for."""
     bodies: list[str] = []
     n = len(clean)
     for m in _CLOCKED_HEAD_RE.finditer(clean):
         if not _EDGE_RE.search(m.group(1)):
             continue
-        pos = m.end()
-        while pos < n and clean[pos].isspace():
-            pos += 1
+        pos = _skip_ws(clean, m.end())
         if pos >= n:
             continue
-        if re.match(r"begin\b", clean[pos:]):
-            depth = 0
-            start = pos
-            end = n
-            for tok in _TOKEN_RE.finditer(clean, pos):
-                word = tok.group(0)
-                if word == "begin":
-                    depth += 1
-                elif word == "end":
-                    depth -= 1
-                    if depth == 0:
-                        end = tok.end()
-                        break
-            bodies.append(clean[start:end])
-        else:
-            semi = clean.find(";", pos)
-            if semi != -1:
-                bodies.append(clean[pos:semi + 1])
+        end = _consume_hdl_statement(clean, pos)
+        if end > pos:
+            bodies.append(clean[pos:end])
     return bodies
 
 
