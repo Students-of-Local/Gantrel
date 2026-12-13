@@ -110,15 +110,19 @@ def _dtw(a: np.ndarray, b: np.ndarray, band: int) -> np.ndarray:
     n, m = len(a), len(b)
     D = np.full((n + 1, m + 1), np.inf)
     D[0, 0] = 0
+
+    def predecessors(i, j):
+        return D[i - 1, j - 1], D[i - 1, j] + 0.01, D[i, j - 1] + 0.01
+
     for i in range(1, n + 1):
         lo, hi = max(1, i - band), min(m, i + band)
         c = np.abs(a[i - 1] - b[lo - 1:hi])
         for k, j in enumerate(range(lo, hi + 1)):
-            D[i, j] = c[k] + min(D[i - 1, j - 1], D[i - 1, j] + 0.01, D[i, j - 1] + 0.01)
+            D[i, j] = c[k] + min(predecessors(i, j))
     i, j, path = n, m, []
     while i > 0 and j > 0:
         path.append((i - 1, j - 1))
-        step = np.argmin([D[i - 1, j - 1], D[i - 1, j], D[i, j - 1]])
+        step = np.argmin(predecessors(i, j))
         i, j = (i - 1, j - 1) if step == 0 else (i - 1, j) if step == 1 else (i, j - 1)
     return np.array(path[::-1])
 

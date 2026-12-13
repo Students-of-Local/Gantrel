@@ -229,7 +229,15 @@ HEAT_FIRST = "Skip every step that heats the printer until the thermal fault is 
 
 
 def thermal_fault(said: str) -> bool:
-    return word_score(said, THERMAL_FAULT, guess=False) > 0
+    # Negation belongs to the local report, not a later firmware message.
+    parts = re.split(r"[.!?;,\n]+|\b(?:but|however|now|then|and)\b", said, flags=re.I)
+    for part in parts:
+        words = norm(part)
+        for phrase in THERMAL_FAULT:
+            for hit in re.finditer(re.escape(norm(phrase)), words):
+                if not NEGATE.intersection(words[:hit.start()].split()[-3:]):
+                    return True
+    return False
 
 
 def look_ids(text: str | None) -> tuple[list[str], list[str]]:
@@ -478,14 +486,32 @@ ASK_WORDS = {"beads": "beads", "film": "spreads as a film", "yes": "yes", "no": 
 
 
 def doctor_dir(job) -> Path:
-    return Path(job.root) / "doctor"
+    root = Path(job.root) / "doctor"
+    if root.is_symlink():
+        raise ValueError("the diagnosis folder must be inside the job")
+    return root
+
+
+def _case_dir(job, cid: str) -> Path:
+    if not isinstance(cid, str) or not re.fullmatch(r"[0-9]{8}-[0-9]{6}(?:-[0-9]+)?", cid):
+        raise ValueError("invalid diagnosis case ID")
+    folder = doctor_dir(job) / cid
+    if folder.is_symlink():
+        raise ValueError("the case folder must be inside the diagnosis folder")
+    return folder
 
 
 def open_case(job) -> dict | None:
     ptr = doctor_dir(job) / "open.txt"
-    if not ptr.is_file():
+    if ptr.is_symlink() or not ptr.is_file():
         return None
-    return read_json(doctor_dir(job) / ptr.read_text().strip() / "case.json")
+    try:
+        cid = ptr.read_text().strip()
+        path = _case_dir(job, cid) / "case.json"
+        case = None if path.is_symlink() else read_json(path)
+    except (ValueError, OSError):
+        return None
+    return case if isinstance(case, dict) and case.get("id") == cid else None
 
 
 def new_case_id(job, now) -> str:
@@ -502,13 +528,15 @@ def new_case_id(job, now) -> str:
 
 
 def save_case(job, case: dict) -> Path:
-    d = doctor_dir(job) / case["id"]
+    d = _case_dir(job, case["id"])
     d.mkdir(parents=True, exist_ok=True)
     write_json(d / "case.json", case)
     ptr = doctor_dir(job) / "open.txt"
     if case.get("state") == "fixed":
         ptr.unlink(missing_ok=True)
     else:
+        if ptr.is_symlink():
+            raise ValueError("invalid open case pointer")
         ptr.write_text(case["id"] + "\n")
     return d / "case.json"
 
@@ -579,7 +607,8 @@ def case_next(case: dict) -> str:
     if case.get("state") == "try":
         left = [k for k, _ in top_causes(case["causes"], 99) if k not in case.get("tried", [])]
         return ('ask the person: did that fix it? If it did: stone doctor fixed "<what worked>"'
-                + (f"; if not: stone doctor try {left[0]}" if left else ""))
+                + (f"; if not: stone doctor try {left[0]}" if left else
+                   '; if not: stone doctor "<what changed and what is still wrong>"'))
     top = top_causes(case["causes"], 1)
     if case.get("question") and top and top[0][1] < SURE:
         return _question_next(case["question"])
@@ -758,7 +787,7 @@ def _new(args, job, said: str, out):
     now = _dt.datetime.now()
     case = reuse or {"id": new_case_id(job, now), "created": now.isoformat(timespec="seconds"),
                      "image": None, "asked": [], "answers": [], "tried": []}
-    case_dir = doctor_dir(job) / case["id"]
+    case_dir = _case_dir(job, case["id"])
     if args.image:
         src = Path(args.image).expanduser()
         if not src.is_file():
@@ -817,6 +846,15 @@ def _new(args, job, said: str, out):
 
 
 def _answer(job, case, f, text, out):
+    if thermal_fault(text) and case["failure"] != "thermal_error":
+        diagnosis = diagnose(text, printers.get(case.get("printer")), case.get("material"))
+        case.update(state="asking", said=text, failures=diagnosis["failures"][:5], failure="thermal_error",
+                    causes=diagnosis["causes"], question=diagnosis["question"], described=diagnosis["described"],
+                    tried=[], asked=[], answers=[])
+        save_case(job, case)
+        out.add(*report(case, printers.get(case.get("printer"))))
+        out.next = case_next(case)
+        return out
     q = case.get("question")
     if not q:
         out.add("No question is waiting.")

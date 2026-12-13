@@ -544,7 +544,7 @@
    "key": "warp_rule",
    "value": "sigma_edge = min(2 M lambda^2, 6 M / d^2), M = sum of sigma(T) z t over the layers within d of the plate",
    "unit": "rule",
-   "note": "Corner lift, worked on the perimeter walls, which the profile prints solid through the whole height (failsim.section_rule). A layer is stress-free while above Tg; below it, at its present temperature T (failsim.column_rule), it carries sigma(T) = alpha x integral of E dT from T up to Tg, read on the measured stiffness curve. At the free edge the plate must hold the layers' pull and its moment about the plate, M per mm of edge. Hetenyi's end moment on the stack, with the first layer at the plate temperature as the foundation, gives 2 M lambda^2 (failsim.hetenyi). That beam must be thin against its bending length 1/lambda; once the stack is deeper, the moment spreads over an edge zone at least one stack depth d long (failsim.saint_venant), and the flexure formula puts the zone's peak at 6 M / d^2 (failsim.flexure). For one stress through the stack that is sigma x min(sqrt(3 n), 3): the old sqrt(3 n) rule for the first layers, held at 3 sigma once the stack is deeper than 3 layers. Only layers within d = min(height, the footprint's narrowest width) of the plate load it. The corner lifts when the edge stress passes the bond (failsim.bond_hot) times the plate factor.",
+   "note": "Corner lift, worked on the perimeter walls, which the profile prints solid through the whole height (failsim.section_rule). A layer is stress-free while above Tg; below it, at its present temperature T (failsim.column_rule), it carries sigma(T) = alpha x integral of E dT from T up to Tg, read on the measured stiffness curve. At the free edge the plate must hold the layers' pull and its moment about the plate, M per mm of edge. Hetenyi's end moment on the stack, with the first layer at the plate temperature as the foundation, gives 2 M lambda^2 (failsim.hetenyi). That beam must be thin against its bending length 1/lambda; once the stack is deeper, the moment spreads over an edge zone at least one stack depth d long (failsim.saint_venant), and the flexure formula puts the zone's peak at 6 M / d^2 (failsim.flexure). For one stress through the stack that is sigma x min(sqrt(3 n), 3): the old sqrt(3 n) rule for the first layers, held at 3 sigma once the stack is deeper than 3 layers. Only layers within d = min(height, the footprint's narrowest width) of the plate load it. The corner lifts when the edge stress passes the bond from failsim.bond_rule, which already includes the plate factor.",
    "source": "stone model from failsim.hetenyi, failsim.saint_venant, failsim.flexure and materials data",
    "cite": "stone warp rule",
    "url": "",
@@ -1119,14 +1119,14 @@
    "key": "tensile_z",
    "value": 31,
    "unit": "MPa",
-   "note": "tensile strength across layers (Z, between layers), printed specimen. Value used: the sheet with the lowest Z strength, so X-Y and Z come from one test series.",
+   "note": "tensile strength across layers (Z, between layers), printed specimen. Value used: the sheet with the lowest Z strength, so X-Y and Z come from one test series. The range excludes the separate in-house adhesion test.",
    "quote": "Tensile Strength (Z) ISO 527, GB/T 1040 31 ± 3 MPa",
    "source": "Bambu Lab PLA Basic technical data sheet",
    "cite": "Bambu PLA Basic datasheet",
    "url": "https://store.bblcdn.com/s1/default/58b85d0f3db94878854a28fdb8a0006e/Bambu_PLA_Basic_Technical_Data_Sheet.pdf",
    "checked": "2026-11-24",
    "range": [
-    17,
+    31,
     40.5
    ],
    "others": [
@@ -1185,14 +1185,14 @@
    "key": "tensile_z",
    "value": 23,
    "unit": "MPa",
-   "note": "tensile strength across layers (Z, between layers), printed specimen. Value used: the sheet with the lowest Z strength, so X-Y and Z come from one test series.",
+   "note": "tensile strength across layers (Z, between layers), printed specimen. Value used: the sheet with the lowest Z strength, so X-Y and Z come from one test series. The range excludes the separate in-house adhesion test.",
    "quote": "Tensile Strength (Z) ISO 527, GB/T 1040 23 ± 4 MPa",
    "source": "Bambu Lab PETG HF technical data sheet V1.0",
    "cite": "Bambu PETG HF datasheet",
    "url": "https://store.bblcdn.com/3a230e260a3a47c2b0db0156e07eef91.pdf",
    "checked": "2026-11-24",
    "range": [
-    18,
+    23,
     42.8
    ],
    "others": [
@@ -1339,20 +1339,20 @@
    "topic": "materials",
    "material": "PLA",
    "key": "tg",
-   "value": 61,
+   "value": 60,
    "unit": "C",
    "note": "Glass transition by DSC. Value used: the lowest maker value.",
-   "quote": "Glass transition temperature DSC, 10°C/min 61 °C",
-   "source": "Polymaker PolyLite PLA technical data sheet V5.4",
-   "cite": "Polymaker PolyLite PLA datasheet",
-   "url": "https://cdn.shopify.com/s/files/1/0548/7299/7945/files/PolyLite_PLA_TDS_EN_V5.4.pdf",
+   "quote": "Glass Transition Temperature DSC, 10 °C/min 60 °C",
+   "source": "Bambu Lab PLA Basic technical data sheet",
+   "cite": "Bambu PLA Basic datasheet",
+   "url": "https://store.bblcdn.com/s1/default/58b85d0f3db94878854a28fdb8a0006e/Bambu_PLA_Basic_Technical_Data_Sheet.pdf",
    "checked": "2026-11-24",
    "others": [
     {
-     "value": 60,
-     "cite": "Bambu PLA Basic datasheet",
-     "url": "https://store.bblcdn.com/s1/default/58b85d0f3db94878854a28fdb8a0006e/Bambu_PLA_Basic_Technical_Data_Sheet.pdf",
-     "quote": "Glass Transition Temperature DSC, 10 °C/min 60 °C"
+     "value": 61,
+     "cite": "Polymaker PolyLite PLA datasheet",
+     "url": "https://cdn.shopify.com/s/files/1/0548/7299/7945/files/PolyLite_PLA_TDS_EN_V5.4.pdf",
+     "quote": "Glass transition temperature DSC, 10°C/min 61 °C"
     }
    ],
    "copy_of": "pla.tg"
@@ -1760,7 +1760,7 @@
    "key": "bond_rule",
    "value": "bond = min(peel stress, tensile_z) x min(1, hold(max(T_plate, T_peel) - Tg) / hold(T_peel - Tg)) x plate factor",
    "unit": "rule",
-   "note": "hold is failsim.hold_curve. PLA was peeled at 50 C (11 C under its Tg): an 80 C plate holds 0.82 of that, and a 60 C plate counts as no better, though the curve says 1.5 times. The curve is of parts that cooled after printing, so it says nothing of a colder plate. PETG and ABS were peeled 30 and 24 C past their Tg, the weakest part of the curve, so their measured force stands at every colder plate. A plate is never credited with more than was measured.",
+   "note": "PLA was peeled at 50 C, 10 C below its glass transition. At 80 C the hold curve gives 45 / 60 = 0.75 of that bond. At 60 C the ratio exceeds one, so the bond is capped at the measured value. The curve is of parts that cooled after printing, so it says nothing of a colder plate. PETG and ABS were peeled 30 and 24 C past their Tg, the weakest part of the curve, so their measured force stands at every colder plate. A plate is never credited with more than was measured.",
    "source": "stone rule from failsim.peel.* and failsim.hold_curve",
    "cite": "assumption",
    "url": "",

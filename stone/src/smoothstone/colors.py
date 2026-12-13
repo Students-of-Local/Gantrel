@@ -9,6 +9,7 @@ slicer does.
 from __future__ import annotations
 
 import heapq
+import tempfile
 import re
 import uuid
 import zipfile
@@ -469,7 +470,8 @@ def regions(mesh, labels: np.ndarray, base=None, min_share: float = MIN_SHARE, l
         nb[x][y] = nb[x].get(y, 0.0) + L
         nb[y][x] = nb[y].get(x, 0.0) + L
     parent = np.arange(nc)
-    thresh = min_share * area.sum()
+    total = area.sum()
+    thresh = min_share * total
     heap = [(area[i], i) for i in range(nc) if not is_base[i] and area[i] < thresh]
     heapq.heapify(heap)
     alive = np.ones(nc, bool)
@@ -485,11 +487,11 @@ def regions(mesh, labels: np.ndarray, base=None, min_share: float = MIN_SHARE, l
         j = max(pick, key=pick.get)
         if is_base[j]:
             continue  # only the plinth touches it: leave it, the base never grows
-        if (lab is not None and area[i] >= SPECK * area.sum() and comp_label[i] < len(lab)
+        if (lab is not None and area[i] >= SPECK * total and comp_label[i] < len(lab)
                 and comp_label[j] < len(lab)
                 and np.linalg.norm(lab[comp_label[i]] - lab[comp_label[j]]) > CONTRAST):
             continue  # small but plainly a different color from what it touches: keep it
-        if keep is not None and comp_label[i] == keep and comp_label[j] != keep and area[i] >= SPECK * area.sum():
+        if keep is not None and comp_label[i] == keep and comp_label[j] != keep and area[i] >= SPECK * total:
             continue  # a beard of the hair's color: brown on light skin is under CONTRAST
         # i joins j
         alive[i] = False
@@ -752,47 +754,57 @@ def write_3mf(path: Path, vertices, faces, filament: np.ndarray, name: str, bed=
             '</components></object>\n</resources>\n'
             f'<build p:UUID="{uuid.uuid4()}"><item objectid="2" p:UUID="{uuid.uuid4()}" transform="{tf}" printable="1"/></build>\n'
             '</model>\n')
-    settings = ('<?xml version="1.0" encoding="UTF-8"?>\n<config>\n  <object id="2">\n'
-                f'    <metadata key="name" value="{name}"/>\n    <metadata key="extruder" value="{main}"/>\n'
-                f'    <part id="1" subtype="normal_part">\n      <metadata key="name" value="{name}"/>\n'
-                '      <metadata key="matrix" value="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1"/>\n'
-                f'      <metadata key="extruder" value="{main}"/>\n'
-                '    </part>\n  </object>\n  <plate>\n    <metadata key="plater_id" value="1"/>\n'
-                '    <metadata key="plater_name" value=""/>\n    <metadata key="locked" value="false"/>\n'
-                '    <model_instance>\n      <metadata key="object_id" value="2"/>\n'
-                '      <metadata key="instance_id" value="0"/>\n      <metadata key="identify_id" value="101"/>\n'
-                '    </model_instance>\n  </plate>\n  <assemble>\n'
-                f'   <assemble_item object_id="2" instance_id="0" transform="{tf}" offset="0 0 0" />\n'
-                '  </assemble>\n</config>\n')
+    def metadata(parent, **values):
+        for key, value in values.items():
+            ET.SubElement(parent, "metadata", key=key, value=str(value))
+
+    config = ET.Element("config")
+    obj_settings = ET.SubElement(config, "object", id="2")
+    metadata(obj_settings, name=name, extruder=main)
+    part = ET.SubElement(obj_settings, "part", id="1", subtype="normal_part")
+    metadata(part, name=name, matrix="1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1", extruder=main)
+    plate = ET.SubElement(config, "plate")
+    metadata(plate, plater_id=1, plater_name="", locked="false")
+    metadata(ET.SubElement(plate, "model_instance"), object_id=2, instance_id=0, identify_id=101)
+    ET.SubElement(ET.SubElement(config, "assemble"), "assemble_item", object_id="2", instance_id="0",
+                  transform=tf, offset="0 0 0")
+    settings = ET.tostring(config, encoding="utf-8", xml_declaration=True)
+    ET.fromstring(settings)  # Reject forbidden XML characters before replacing an existing project.
     layers = ('<?xml version="1.0" encoding="utf-8"?>\n<custom_gcodes_per_layer>\n<plate>\n<plate_info id="1"/>\n'
               '<mode value="MultiExtruder"/>\n</plate>\n</custom_gcodes_per_layer>\n')
     path = Path(path)
-    tmp = path.with_name(path.name + ".tmp")
-    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("[Content_Types].xml", CONTENT_TYPES)
-        z.writestr("_rels/.rels", _rels("/3D/3dmodel.model"))
-        z.writestr("3D/3dmodel.model", root)
-        z.writestr("3D/_rels/3dmodel.model.rels", _rels("/3D/Objects/object_1.model"))
-        z.writestr("3D/Objects/object_1.model", obj)
-        z.writestr("Metadata/model_settings.config", settings)
-        z.writestr("Metadata/custom_gcode_per_layer.xml", layers)
-    tmp.replace(path)
+    with tempfile.TemporaryDirectory(dir=path.parent) as work:
+        tmp = Path(work) / path.name
+        with tmp.open("xb") as stream, zipfile.ZipFile(stream, "w", zipfile.ZIP_DEFLATED) as z:
+            z.writestr("[Content_Types].xml", CONTENT_TYPES)
+            z.writestr("_rels/.rels", _rels("/3D/3dmodel.model"))
+            z.writestr("3D/3dmodel.model", root)
+            z.writestr("3D/_rels/3dmodel.model.rels", _rels("/3D/Objects/object_1.model"))
+            z.writestr("3D/Objects/object_1.model", obj)
+            z.writestr("Metadata/model_settings.config", settings)
+            z.writestr("Metadata/custom_gcode_per_layer.xml", layers)
+        tmp.replace(path)
     return main
 
 
 def read_3mf(path: Path) -> tuple[np.ndarray, np.ndarray, list[str], int]:
     """(vertices, faces, paint code per face or "", object filament) from a 3MF write_3mf made."""
     with zipfile.ZipFile(path) as z:
+        for member in ("[Content_Types].xml", "_rels/.rels", "3D/_rels/3dmodel.model.rels", "3D/3dmodel.model"):
+            ET.fromstring(z.read(member))
         root = ET.fromstring(z.read("3D/Objects/object_1.model"))
-        settings = z.read("Metadata/model_settings.config").decode()
+        settings = ET.fromstring(z.read("Metadata/model_settings.config"))
     ns = {"m": NS_CORE}
     vs = root.findall(".//m:vertices/m:vertex", ns)
     ts = root.findall(".//m:triangles/m:triangle", ns)
     v = np.array([[float(e.get("x")), float(e.get("y")), float(e.get("z"))] for e in vs], dtype=np.float64)
     f = np.array([[int(e.get("v1")), int(e.get("v2")), int(e.get("v3"))] for e in ts], dtype=np.int64)
     codes = [e.get("paint_color") or "" for e in ts]
-    m = re.search(r'key="extruder" value="(\d+)"', settings)
-    return v.reshape(-1, 3), f.reshape(-1, 3), codes, int(m.group(1)) if m else 1
+    obj = settings.findall("./object[@id='2']/metadata[@key='extruder']")
+    part = settings.findall("./object[@id='2']/part[@id='1']/metadata[@key='extruder']")
+    if len(obj) != 1 or len(part) != 1 or obj[0].attrib["value"] != part[0].attrib["value"]:
+        raise ValueError("missing or inconsistent object and part filaments")
+    return v.reshape(-1, 3), f.reshape(-1, 3), codes, int(obj[0].attrib["value"])
 
 
 def check_3mf(path: Path, faces: int, filaments: int, volume: float | None = None) -> list[str]:

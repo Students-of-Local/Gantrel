@@ -28,7 +28,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import config, printers
+from . import config
 
 REFS = config.REPO_ROOT / "recipes" / "lib" / "refs"
 KINDS = ("supports", "droop", "bridge", "detach", "topple", "none")
@@ -129,6 +129,8 @@ def _own(m: str, key: str):
 @lru_cache(maxsize=None)
 def material(name: str = "PLA", printer: str = "creality_k2") -> Material:
     """Its numbers, at the heat that printer's slicer profile runs it at."""
+    from . import printers
+
     m = name.upper()
     if m not in MATERIALS:
         raise ValueError(f"failsim models {', '.join(MATERIALS)}, not {name}")
@@ -402,27 +404,22 @@ def printed_section(masks, cell: float, infill: float | None = None, process: di
     sh, wd = (process[k] if process else fact("k2_" + k) for k in ("shells", "widths"))
     fill = (sh["sparse_infill_density"] if infill is None else infill) / 100
     wall = wd["outer_wall"] + (sh["wall_loops"] - 1) * wd["inner_wall"]
-    st = np.asarray(masks, bool)
-    n = len(st)
-    top, bot = np.ones_like(st), np.ones_like(st)  # covered by each of the next top / last bottom layers
-    for s in range(1, sh["top_shell_layers"] + 1):
-        nxt = np.zeros_like(st)
-        if s < n:  # a part thinner than the shells: the offset reaches past the stack
-            nxt[:n - s] = st[s:]
-        top &= nxt
-    for s in range(1, sh["bottom_shell_layers"] + 1):
-        prv = np.zeros_like(st)
-        if s < n:
-            prv[s:] = st[:n - s]
-        bot &= prv
+    n = len(masks)
+    up, down = sh["top_shell_layers"], sh["bottom_shell_layers"]
     area, perim, share = np.zeros(n), np.zeros(n), np.zeros(n)
     for j in range(n):
-        mk = st[j]
+        mk = np.asarray(masks[j], bool)
         a = int(mk.sum())
         if not a:
             continue
         rim = ndimage.distance_transform_edt(np.pad(mk, 1))[1:-1, 1:-1] * cell <= wall + cell / 2
-        solid = int((mk & (rim | ~top[j] | ~bot[j])).sum())
+        interior = mk & ~rim
+        if j < down or j + up >= n:
+            interior.fill(False)
+        else:
+            for k in range(j - down, j + up + 1):
+                interior &= masks[k]
+        solid = a - int(interior.sum())
         pad = np.pad(mk, 1).astype(np.int8)
         area[j] = a * cell * cell
         perim[j] = (np.abs(np.diff(pad, axis=0)).sum() + np.abs(np.diff(pad, axis=1)).sum()) * cell
@@ -532,15 +529,21 @@ def rigid_tip(edge_xy, direction, com_xyz, fps: float = 30.0, push_deg_s: float 
     slowly until its center of mass passes over the edge, then falling as a solid box about its edge
     (I = 4/3 m r^2) until it lies on its side."""
     u = np.r_[np.asarray(direction, float)[:2], 0.0]
+    if not all(math.isfinite(x) and x > 0 for x in (fps, push_deg_s, np.linalg.norm(u))):
+        raise ValueError("tipping requires positive finite fps, push speed and direction length")
     u /= np.linalg.norm(u)
     piv = np.r_[np.asarray(edge_xy, float)[:2], 0.0]
     c = np.asarray(com_xyz, float) - piv
     cu, cz = float(c @ u), float(c[2])
     phi, rr = math.atan2(cu, cz), math.hypot(cu, cz)
+    if not math.isfinite(rr) or rr <= 0 or cz < 0:
+        raise ValueError("invalid center of mass for tipping")
     th, w, out, h = 0.0, 0.0, [], 1 / fps
     while th < math.pi / 2:
+        if len(out) >= 10000:
+            raise ValueError("tipping exceeds 10000 frames, reduce fps or increase push speed")
         out.append(_turn(piv, u, th))
-        if phi + th < 0:
+        if phi + th <= 0:
             th = min(th + math.radians(push_deg_s) * h, -phi + 1e-6)
         else:
             w += 3 * fact("gravity") * 1000 / (4 * rr) * math.sin(phi + th) * h
@@ -587,6 +590,7 @@ class Inputs:
     process: dict | None = None  # the printer's (printers.process), default the K2 profile's
     drag: float | None = None  # N, a push to use instead of the nozzle's drag
     notes: list = field(default_factory=list)
+    local_supports: bool = False  # toolpath support is already in the masks
 
     @property
     def air(self) -> float:  # C
@@ -644,6 +648,67 @@ def predict(job_or_inputs, **kw) -> list[Failure]:
     from scipy import ndimage
 
     inp = job_or_inputs if isinstance(job_or_inputs, Inputs) else inputs_from_mesh(job_or_inputs, **kw)
+    _budget(inp.masks[0].shape, len(inp.masks))
+    if ndimage.label(inp.masks[0], np.ones((3, 3)))[1] <= 1:
+        return _predict(inp)
+
+    # Support checks need the whole previous layer. Bed forces act only on connected feet.
+    times = _times(inp, *run(inp))
+    events = [f for f in _predict(inp, geometry_only=True) if f.kind != "none"]
+    stable = []
+    for ids, start, masks in body_windows(inp.masks):
+        brim = inp.brim
+        if brim is not None:
+            brim = brim & ndimage.binary_propagation(masks[0], mask=ndimage.binary_dilation(brim | masks[0]))
+        body = replace(inp, masks=masks, layer_t=times, supports=True, local_supports=False, brim=brim)
+        for event in _predict(body, start):
+            event.numbers["footprints"] = ids
+            (stable if event.kind == "none" else events).append(event)
+    if not events:
+        return [max(stable, key=lambda f: f.numbers["edge_stress_mpa"])]
+    return sorted(events, key=lambda f: (f.layer, KINDS.index(f.kind)))
+
+
+def body_windows(masks):
+    """Each group of bed contacts from the layer they join until another group joins them."""
+    from scipy import ndimage
+
+    labels, count = ndimage.label(masks[0], np.ones((3, 3)))
+    history = [labels]
+    groups = {i: (0, [i]) for i in range(1, count + 1)}
+
+    def window(start, ids):
+        keep = np.zeros(count + 1, bool)
+        keep[ids] = True
+        return ids, start, [keep[layer] for layer in history]
+
+    for i, mk in enumerate(masks[1:], 1):
+        pieces, n = ndimage.label(mk, np.ones((3, 3)))
+        owners = np.zeros(n + 1, np.int32)
+        remap = np.arange(count + 1, dtype=np.int32)
+        for k, box in enumerate(ndimage.find_objects(pieces), 1):
+            parents = np.unique(remap[history[-1][box][pieces[box] == k]])
+            roots = [int(x) for x in parents if x]
+            if not roots:
+                continue
+            owners[k] = roots[0]
+            if len(roots) > 1:
+                merged = []
+                for root in roots:
+                    start, ids = groups.pop(root)
+                    if start < i:
+                        yield window(start, ids)
+                    merged.extend(ids)
+                remap[merged] = roots[0]
+                groups[roots[0]] = (i, sorted(merged))
+        history.append(remap[owners[pieces]])
+    for start, ids in groups.values():
+        yield window(start, ids)
+
+
+def _predict(inp, start=0, geometry_only=False):
+    from scipy import ndimage
+
     m = leaving(inp)
     cell, lay = inp.cell, inp.layer
     width, speed = run(inp)
@@ -687,7 +752,7 @@ def predict(job_or_inputs, **kw) -> list[Failure]:
         lever.append((edge, float((edge - d).sum()) * cell * cell))
         narrow = min(narrow, edge - float(d.min()) + half)
     push = nozzle_drag(m, speed, lay) if inp.drag is None else inp.drag
-    sec = printed_section(inp.masks, cell, inp.infill, inp.process)
+    sec = None if geometry_only else printed_section(inp.masks, cell, inp.infill, inp.process)
     worst = {"edge": -1.0}
     tipping = (math.inf, 0.0, 0.0)  # lowest hold / drive, and the two
     wpm = m.density * 1e-6 * fact("gravity")  # N per mm3
@@ -702,7 +767,7 @@ def predict(job_or_inputs, **kw) -> list[Failure]:
             mx = (mx * vol + (inp.origin[0] + (cc.mean() + 0.5) * cell) * dv) / (vol + dv)
             my = (my * vol + (inp.origin[1] + (rr.mean() + 0.5) * cell) * dv) / (vol + dv)
             vol += dv
-        if prev is not None and not inp.supports and mk.any():
+        if prev is not None and (not inp.supports or inp.local_supports) and mk.any():
             dist = ndimage.distance_transform_edt(~prev) if prev.any() else np.full(mk.shape, np.inf)
             free = mk & (dist > rch)
             sup = mk & ~free
@@ -735,6 +800,8 @@ def predict(job_or_inputs, **kw) -> list[Failure]:
                     elif tip >= rule["droop"] * lay:
                         hit("droop", i, at, nums, why)
         prev = mk if i or inp.brim is None else mk | inp.brim  # what the second layer is printed on
+        if geometry_only or i < start or not dv:
+            continue
         # the part so far against the plate
         n = i + 1
         temps = column_temps(m, sec["area"][:n], sec["perimeter"][:n], sec["share"][:n], lay, bed, air, inp.fan)
@@ -779,6 +846,14 @@ def predict(job_or_inputs, **kw) -> list[Failure]:
                     assumptions=base + warp)]
 
 
+def _budget(shape, layers, samples=0, moves=0):
+    # 1 GiB per analysis. Include retained masks, component labels and temporary per-layer
+    # distance fields, coordinates, and playback arrays. Use Python integers before allocation.
+    estimate = math.prod(shape) * (8 * layers + 192) + 256 * layers + 96 * samples + 256 * moves
+    if estimate > 1 << 30:
+        raise ValueError(f"simulation resolution {shape} x {layers} exceeds 1 GiB, use larger cells or fewer layers")
+
+
 def inputs_from_mesh(mesh, layer: float = 0.2, cell: float = 0.2, **kw) -> Inputs:
     """Per-layer masks cut from a mesh (a trimesh, an STL path or a job folder) at each layer's middle."""
     import trimesh
@@ -792,6 +867,7 @@ def inputs_from_mesh(mesh, layer: float = 0.2, cell: float = 0.2, **kw) -> Input
     tris = np.asarray(mesh.triangles, float) - lo
     w, h = int(math.ceil((hi[0] - lo[0]) / cell)) + 2, int(math.ceil((hi[1] - lo[1]) / cell)) + 2
     n = max(1, int(math.floor((hi[2] - lo[2]) / layer + 0.5)))
+    _budget((h, w), n)
     k = slicer.PIXEL / cell  # _raster draws in PIXEL units; scale so one pixel is one cell
     masks = [slicer._raster(slicer._segments(tris, (j + 0.5) * layer) * k, -cell * k, -cell * k, w, h) for j in range(n)]
     return Inputs(masks, cell, layer, (float(lo[0]) - cell, float(lo[1]) - cell), (np.arange(n) + 1) * layer, **kw)
@@ -808,6 +884,11 @@ def inputs_from_segments(xy0, xy1, width, layer_of, layer_z, layer_t=None, cell:
     lo = np.minimum(a.min(0), b.min(0)) - wid.max()
     hi = np.maximum(a.max(0), b.max(0)) + wid.max()
     shape = (int(math.ceil((hi[1] - lo[1]) / cell)) + 1, int(math.ceil((hi[0] - lo[0]) / cell)) + 1)
+    # Repeated passes can need far more sample points than there are raster cells.
+    active = (lay_of >= 0) & (lay_of < len(lz))
+    counts = np.ceil(np.linalg.norm(b[active] - a[active], axis=1) / (cell / 2)) + 2
+    samples = np.bincount(lay_of[active], weights=counts).max(initial=0)
+    _budget(shape, len(lz), samples, len(a))
     masks = []
     for j in range(len(lz)):
         sel = lay_of == j
