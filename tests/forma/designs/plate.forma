@@ -1,0 +1,4 @@
+# 80 x 40 x 5 mm mounting plate with 10 mm center bore and four 4.4 mm M4 clearance holes.
+plate = box(80, 40, 5, z0=0)
+  | cut(cyl(5.0, 10), at=[(0, 0, 2.5)])
+  | cut(cyl(2.2, 10), at=[(-30, -12, 2.5), (-30, 12, 2.5), (30, -12, 2.5), (30, 12, 2.5)])

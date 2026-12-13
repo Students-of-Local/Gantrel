@@ -1,0 +1,4 @@
+# 60 x 40 x 24 mm beveled hollow enclosure with 2.4 mm walls and open top.
+enclosure = box(60, 40, 24, z0=0)
+  | bevel(vertical, 3.0, segs=3)
+  | shell(2.4, open_top=true)
