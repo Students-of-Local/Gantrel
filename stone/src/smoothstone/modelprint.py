@@ -396,16 +396,13 @@ def split(man, plan: dict, log: list[str]) -> list[Part]:
     for m, cell in cells:
         # one part per cell: a cut through several towers leaves them as pieces of one part, each
         # standing on its own cut face (the islands check finds any that does not)
-        keep = []
+        # An inward shell is a cavity. Keep the solid intact when removing tiny islands.
         for c in m.decompose():
-            if c.volume() < CRUMB:
+            if 0 < c.volume() < CRUMB:
+                m = m - c
                 crumbs += 1
-            else:
-                keep.append(c)
-        if keep:
-            import manifold3d as m3
-
-            parts.append(Part(m3.Manifold.compose(keep) if len(keep) > 1 else keep[0], cell, bodies=len(keep)))
+        if not m.is_empty():
+            parts.append(Part(m, cell, bodies=sum(c.volume() > 0 for c in m.decompose())))
     if crumbs:
         log.append(f"Left out {crumbs} crumbs under {CRUMB:g} mm3 that the cuts left.")
     parts.sort(key=lambda p: p.cell)
@@ -896,6 +893,7 @@ def _publish(root, stage, data):
             dst = root / "build" / src.name
             pending[dst] = src
             data[key] = str(dst)
+            data[key + "_sha256"] = _digest(src)
     with _lock(manifest):
         previous = read_json(manifest, {"parts": []}, strict=True)
         owned = set()
@@ -904,9 +902,14 @@ def _publish(root, stage, data):
             if (dst.parent == root and dst.suffix == ".stl" and not dst.is_symlink()
                     and dst.is_file() and item.get("sha256") == _digest(dst)):
                 owned.add(dst)
+        for key in ("views", "layout"):
+            dst = root / "build" / f"{key}.png"
+            if (dst in pending and previous.get(key) == str(dst) and not dst.is_symlink()
+                    and dst.is_file() and previous.get(key + "_sha256") == _digest(dst)):
+                owned.add(dst)
         for dst in pending:
             if dst.is_symlink() or (dst.exists() and (
-                    not dst.is_file() or (dst.parent == root and dst not in owned))):
+                    not dst.is_file() or dst not in owned)):
                 raise FileExistsError(f"refusing to replace an unverified file: {dst}")
         backups, placed = {}, []
         try:

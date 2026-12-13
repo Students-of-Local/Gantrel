@@ -230,7 +230,7 @@ HEAT_FIRST = "Skip every step that heats the printer until the thermal fault is 
 
 def thermal_fault(said: str) -> bool:
     # Negation belongs to the local report, not a later firmware message.
-    parts = re.split(r"[.!?;,\n]+|\b(?:but|however|now|then)\b", said, flags=re.I)
+    parts = re.split(r"[.!?;,\n]+|\b(?:but|however|now|then|and)\b", said, flags=re.I)
     for part in parts:
         words = norm(part)
         for phrase in THERMAL_FAULT:

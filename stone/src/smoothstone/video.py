@@ -477,7 +477,7 @@ def paint_npz(job_root: Path, out: Path) -> dict:
     V, F, codes, main = C.read_3mf(f3)
     fil = np.array([C.decode_paint(c) if c else main for c in codes], np.int32)
     st = json.loads((job_root / "status.json").read_text()).get("colors") or {}
-    names = [str(x) for x in st.get("filaments") or []]
+    names = [public_text(str(x)) for x in st.get("filaments") or []]
     if not names or fil.max() > len(names):
         raise VideoProblem("the job's colors do not name every filament in its 3MF")
     rgb = np.array([C.filament_rgb(n) or (150, 150, 150) for n in names], np.uint8)

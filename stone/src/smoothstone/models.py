@@ -106,6 +106,29 @@ def words(text: str) -> list[str]:
 # the network: one function, so tests play recorded replies back
 
 
+def _destination(url):
+    u = urllib.parse.urlsplit(url)
+    hosts = ("printables.com", "printablescdn.com", "prusa3d.com", "prusaprinters.org",
+             "wikimedia.org", "sketchfab.com", "sketchfabcdn.com")
+    if (u.scheme != "https" or u.port not in (None, 443) or u.username is not None
+            or not any(u.hostname == h or (u.hostname or "").endswith("." + h) for h in hosts)):
+        raise ModelsProblem("unapproved model service or non-HTTPS destination")
+    return u.hostname
+
+
+class _Redirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        host = _destination(newurl)
+        if req.has_header("Authorization") and host != _destination(req.full_url):
+            raise ModelsProblem("authenticated model request changed origin")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def _open(req, timeout):
+    _destination(req.full_url)
+    return urllib.request.build_opener(_Redirect()).open(req, timeout=timeout)
+
+
 def http(url: str, body: dict | None = None, headers: dict | None = None, timeout: float = 60) -> bytes:
     h = {"User-Agent": AGENT, **(headers or {})}
     data = None
@@ -113,7 +136,7 @@ def http(url: str, body: dict | None = None, headers: dict | None = None, timeou
         data = json.dumps(body).encode()
         h["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=data, headers=h)
-    with urllib.request.urlopen(req, timeout=timeout) as r:
+    with _open(req, timeout=timeout) as r:
         data = r.read(MAX_DOWNLOAD + 1)
         if len(data) > MAX_DOWNLOAD:
             raise ModelsProblem("model service response exceeds the size limit")
@@ -518,7 +541,9 @@ def choose_files(files: list[dict]) -> tuple[list[dict], list[tuple[dict, str]]]
     own; accessories (a crane, pins, supports) are left out; a fixed or repaired copy wins over the
     original of the same name."""
     stl = [f for f in files if f["name"].lower().endswith((".stl", ".obj", ".3mf", ".glb", ".gltf", ".zip"))]
-    left: list[tuple[dict, str]] = [(f, "not a mesh file") for f in files if f not in stl]
+    bins = [f for f in files if f["name"].lower().endswith(".bin")]
+    left = [(f, "not a mesh file") for f in files if f not in bins and f not in stl]
+    stl = [dict(f, buffers=bins) if f["name"].lower().endswith(".gltf") else f for f in stl]
     whole = [f for f in stl if WHOLE.search(f["name"])]
     if whole:
         pick = max(whole, key=lambda f: f["size"])
@@ -551,7 +576,8 @@ def download(c: dict, files: list[dict], dest: Path) -> list[Path]:
         raise ModelsProblem(f"invalid model size or more than stone downloads ({size_text(MAX_DOWNLOAD)})")
     dest.mkdir(parents=True, exist_ok=True)
     remaining, out = MAX_DOWNLOAD, []
-    for f in files:
+    pending = [(f, None) for f in files]
+    for f, parent in pending:
         name = re.sub(r"[^\w.+-]+", "_", f["name"]) or "model.stl"
         if c["source"] == "sketchfab":
             name = "model.zip"
@@ -559,11 +585,13 @@ def download(c: dict, files: list[dict], dest: Path) -> list[Path]:
             raise ModelsProblem("invalid model filename")
         # Each remote file keeps its identity even when two display names sanitize identically.
         identity = json.dumps([c["source"], c.get("id"), f["id"], f["name"]]).encode()
-        folder = dest / hashlib.sha256(identity).hexdigest()
+        folder = parent or dest / hashlib.sha256(identity).hexdigest()
         if folder.is_symlink() or dest.is_symlink():
             raise ModelsProblem("invalid model cache folder")
         folder.mkdir(exist_ok=True)
-        p = folder / name
+        p = folder / (f["name"] if parent else name)
+        if c["source"] == "sketchfab" and p.with_suffix(".glb").exists():
+            p = p.with_suffix(".glb")
         if p.is_symlink():
             raise ModelsProblem("invalid cached model file")
         expected = 0 if c["source"] == "sketchfab" else f["size"]
@@ -579,17 +607,31 @@ def download(c: dict, files: list[dict], dest: Path) -> list[Path]:
             req = urllib.request.Request(url, headers={"User-Agent": AGENT})
             with tempfile.TemporaryDirectory(dir=folder) as stage:
                 tmp = Path(stage) / "download"
-                with urllib.request.urlopen(req, timeout=600) as response, tmp.open("xb") as stream:
+                with _open(req, timeout=600) as response, tmp.open("xb") as stream:
                     while chunk := response.read(min(1024 * 1024, remaining - stream.tell() + 1)):
                         if stream.tell() + len(chunk) > remaining:
                             raise ModelsProblem("model download exceeds the total size limit")
                         stream.write(chunk)
                 if not tmp.stat().st_size or (expected and tmp.stat().st_size != expected):
                     raise ModelsProblem("model download size does not match the file listing")
+                if c["source"] == "sketchfab":
+                    with tmp.open("rb") as stream:
+                        p = p.with_suffix(".glb" if stream.read(4) == b"glTF" else ".zip")
                 tmp.replace(p)
         remaining -= p.stat().st_size
         if remaining < 0:
             raise ModelsProblem("cached files exceed the total size limit")
+        if parent:
+            continue
+        if p.suffix.lower() == ".gltf":
+            for uri in {b.get("uri") for b in json.loads(p.read_bytes()).get("buffers", [])}:
+                if not uri or uri.startswith("data:"):
+                    continue
+                filename = urllib.parse.unquote(uri)
+                matches = [b for b in f.get("buffers", []) if b["name"] == filename]
+                if len(matches) != 1 or Path(filename).name != filename or "\\" in filename:
+                    raise ModelsProblem("missing or ambiguous local glTF buffer")
+                pending.append((matches[0], folder))
         out.append(p)
     return out
 
