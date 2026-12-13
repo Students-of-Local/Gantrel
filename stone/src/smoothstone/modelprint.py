@@ -120,9 +120,9 @@ def footprint_turn(mesh, log: list[str], *, target=None):
     # Generated landmarks keep their scale. Even a tiny turn can avoid an oversize print.
     def fits(extent):
         if target and target["mode"] in ("max", "long"):
-            return max(extent[:2]) <= target["mm"] + 1e-6
+            return max(extent[:2]) <= target["mm"] + 1e-3
         if target and target["mode"] == "fit":
-            return all(a <= b + 1e-6 for a, b in zip(sorted(extent[:2]), sorted(target["bed"][:2])))
+            return all(a <= b + 1e-3 for a, b in zip(sorted(extent[:2]), sorted(target["bed"][:2])))
         return True
 
     small_gain = abs(ang) < 2.0 or e1[0] * e1[1] > e0[0] * e0[1] * 0.97
