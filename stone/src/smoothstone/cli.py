@@ -1111,7 +1111,7 @@ def _grow(r: rc.Recipe, params: dict, err: str):
         g = r.param(rule.get("param", ""))
         if text in err and g is not None:
             try:
-                v = math.ceil(float(rc.safe_eval(str(rule["value"]), r.merged(params))))
+                v = math.ceil(float(rc.safe_eval(str(rule["value"]), r.merged(params))) + 1e-4)
             except (KeyError, ValueError, TypeError):
                 continue
             if (g.max is None or v <= g.max) and v > float(params.get(g.name, g.default)):
@@ -3791,16 +3791,31 @@ def run(argv: list[str]) -> tuple[str, int]:
     return text, out.code
 
 
+def _first_cmd(argv: list[str]) -> tuple[int | None, str]:
+    skip = False
+    for idx, a in enumerate(argv):
+        if skip:
+            skip = False
+            continue
+        if a == "--job":
+            skip = True
+            continue
+        if a.startswith("-"):
+            continue
+        return idx, a
+    return None, ""
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
-    first = next((a for a in argv if not a.startswith("-")), "")
+    idx, first = _first_cmd(argv)
     if first == "go" or (" " in first and first not in COMMANDS):
         # a person's one command: stone go "<request>", or the request alone
         from .go import go
 
         words = list(argv)
-        if first == "go":
-            words.remove("go")
+        if first == "go" and idx is not None:
+            words.pop(idx)
         return go(words, run)
     text, code = _plain(argv)
     sys.stdout.write(text + "\n")
@@ -3821,7 +3836,7 @@ def _plain(argv: list[str]) -> tuple[str, int]:
     if HOOKS.get("progress") or not _live_wanted():
         return run(argv)
     live = term.Live()
-    live.start("stone " + next((a for a in argv if not a.startswith("-")), ""))  # from the first second
+    live.start("stone " + _first_cmd(argv)[1])  # from the first second
     HOOKS["progress"] = live.note
     try:
         return run(argv)

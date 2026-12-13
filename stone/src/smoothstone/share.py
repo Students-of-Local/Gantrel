@@ -110,11 +110,33 @@ def version() -> str:
         return "unknown"
 
 
+def _case_share_dir(job, case: dict) -> tuple[Path, Path]:
+    case_dir = doctor._case_dir(job, case.get("id"))
+    bundle = case_dir / "share"
+    if bundle.is_symlink():
+        raise ValueError("the share folder must be inside the case folder")
+    return case_dir, bundle
+
+
+def _clear_dir(path: Path) -> None:
+    if path.is_symlink():
+        raise ValueError("the share folder must not be a symlink")
+    if path.exists():
+        shutil.rmtree(path)
+
+
 def last_fixed(job) -> dict | None:
     """The newest case that `stone doctor fixed` closed."""
     for f in sorted(doctor.doctor_dir(job).glob("*/case.json"), reverse=True):
-        case = json.loads(f.read_text())
-        if case.get("outcome"):
+        if f.parent.is_symlink() or f.is_symlink() or not f.is_file():
+            continue
+        cid = f.parent.name
+        try:
+            doctor._case_dir(job, cid)
+            case = json.loads(f.read_text())
+        except (ValueError, OSError):
+            continue
+        if isinstance(case, dict) and case.get("id") == cid and case.get("outcome"):
             return case
     return None
 
@@ -122,6 +144,7 @@ def last_fixed(job) -> dict | None:
 def build(job, case: dict) -> tuple[Path, dict, list[str]]:
     """Write stone-job/doctor/<case>/share/ (case.json, photo.jpg) and return it, the data and what the scrub
     removed."""
+    case_dir, out = _case_share_dir(job, case)
     o, names, gone = case["outcome"], private_names(), []
 
     def clean(text):  # every free-text field goes through the same scrub
@@ -133,11 +156,14 @@ def build(job, case: dict) -> tuple[Path, dict, list[str]]:
         return text
 
     said, fixed_by, material = clean(case.get("said") or ""), clean(o.get("what_worked") or ""), clean(o.get("material"))
-    out = doctor.doctor_dir(job) / case["id"] / "share"
-    shutil.rmtree(out, ignore_errors=True)
+    _clear_dir(out)
     photo = Path(case["image"]) if case.get("image") else None
-    if photo and photo.is_file():
-        photo = doctor.save_photo(photo, out / "photo.jpg", PX)
+    if photo and not photo.is_symlink() and photo.is_file():
+        try:
+            inside = photo.resolve().is_relative_to(case_dir.resolve())
+        except OSError:
+            inside = False
+        photo = doctor.save_photo(photo, out / "photo.jpg", PX) if inside else None
     else:
         photo = None
     data = {"schema": 1, "failure": o["failure"], "cause": o["cause"], "printer": o["printer"],
@@ -168,14 +194,14 @@ def cmd_share(args, job, rest: str, out):
         out.fix("no fixed doctor case to share")
         out.next = 'stone doctor "<what you see>"'
         return out
-    bundle = doctor.doctor_dir(job) / case["id"] / "share"
+    _, bundle = _case_share_dir(job, case)
     st, word = case.get("share") or {}, rest.lower().split()[0] if rest.split() else ""
     if st.get("state") == "linked":
         out.add("Already shared: the person submitted it as a print-fix issue.")
         out.next = doctor.DONE
         return out
     if word == "no":
-        shutil.rmtree(bundle, ignore_errors=True)
+        _clear_dir(bundle)
         case["share"] = {"state": "declined"}
         doctor.save_case(job, case)
         out.add("Not shared. The fix stays on this machine.")
@@ -207,6 +233,7 @@ def cmd_share(args, job, rest: str, out):
     bundle, d, gone = build(job, case)
     found = bundle_leaks(d, private_names())
     if found:  # the last look before the person sees a link: a detail the scrub missed gives no link at all
+        _clear_dir(bundle)
         case["share"] = {"state": "held"}
         doctor.save_case(job, case)
         out.fix(f"the bundle still holds {len(found)} private detail(s) the scrub should have removed, so there "
