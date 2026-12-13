@@ -10,4 +10,4 @@ permissions:
 
 jobs:
   privacy:
-    uses: Students-of-Local/.github/.github/workflows/public-privacy-gate.yml@main
+    uses: Students-of-Local/.github/.github/workflows/public-privacy-gate.yml@b504420047d38d5cc0ef758d90013b7593f6b5a5 # main
