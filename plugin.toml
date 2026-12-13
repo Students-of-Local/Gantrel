@@ -1,7 +1,7 @@
 id = "gantrel"
 name = "Gantrel"
-version = "0.6.0"
-description = "Gantrel for Local Studio: design 3D printable parts with a local model and the smoothstone recipes, see and adjust them live in Gantrel Studio, then slice, upload and watch them on your printers"
+version = "0.7.0"
+description = "Gantrel for Local Studio: design printable parts, look up KiCad 3D components, inspect Backplane/KiCad/RTL hardware projects and fab specs, build matching enclosures in SolidCraft, inspect live in Gantrel Studio, and slice, upload and watch prints safely"
 skills = "skills/plugin"
 capabilities = ["mcp-server", "ask-user"]
 
@@ -42,3 +42,8 @@ skill = "solidcraft"
 name = "parts"
 description = "Look up real KiCad 3D electronic component sizes, DFM cutouts, and Studio 3D overlays"
 skill = "parts"
+
+[[commands]]
+name = "backplane"
+description = "Inspect PCBs, RTL and fab specs, and build matching enclosures with Backplane"
+skill = "backplane"

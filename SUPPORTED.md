@@ -44,6 +44,20 @@ Not checked yet: the page inside Local Studio's own browser panel (WebKitGTK on 
 
 Not checked yet: `fetch` on Linux aarch64, the by-hand steps on macOS and Windows, a part over the MCP tool's 50 s, `/solid` inside Local Studio, and any model other than LFM3-1.7B.
 
+### Backplane hardware integration
+
+`gantrel-backplane` pinned to Backplane v0.16.4 (`BackplaneWorks/Backplane`, MIT), plus pure-Python KiCad `.kicad_pcb`, `.fab.json`, RTL/Tiny Tapeout, firmware, and PCB-to-SolidCraft enclosure tools. Details in [docs/BACKPLANE.md](docs/BACKPLANE.md).
+
+| Part | Proven |
+|---|---|
+| `doctor` names pinned file & SHA256 when missing; `fetch` without `--yes` downloads nothing; tampered/mismatched SHA256 refused cleanly; pinned hashes match GitHub `v0.16.4` `SHA256SUMS` | Unit tests against local stub on 127.0.0.1 and network SHA256SUMS check (`tests/backplane/test_backplane_fetch.py`). |
+| `inspect` parses `.kicad_pcb` `Edge.Cuts`, layers, mounting holes, and trace/via/annular-ring DFM; checks Tiny Tapeout `tt_um_*` ports and clocked-block assignments; detects firmware manifests | Unit tests on synthetic wearable PCB and RTL fixtures (`tests/backplane/test_backplane_project.py`). |
+| `fab-check` validates `.fab.json` options, blocks `source` path traversal, and flags stale board/drill features against live `.kicad_pcb` | Unit tests (`tests/backplane/test_backplane_project.py`). |
+| `enclosure` generates SolidCraft `design.json` with board clearance and aligned mounting bosses, refusing `..`/outside-cwd paths | Unit tests (`tests/backplane/test_backplane_project.py`). |
+| MCP tools (`backplane_doctor`, `backplane_inspect`, `backplane_fab_check`, `backplane_enclosure`) enforce home/cwd path containment, strip `LOCAL_STUDIO_ASK*`, and stop on timeout | Real MCP server tests (`tests/backplane/test_backplane_mcp.py`, `tests/mcp/test_mcp_tools.py`). |
+
+Not checked yet: running the live `backplane-hub` desktop/IPC workflow against a real KiCad install, live `fetch --yes` on macOS/Windows, and benchmarking `/backplane` across the small-model ladder (1.7B to 31B).
+
 ## Printer connections
 
 `gantrel-printer` has an adapter for each printer family below. "Fake" means the shared contract suite in `tests/printers/` passed against a fake printer built from public protocol notes, speaking the protocol over real sockets (a pseudo terminal for USB). It does not mean the adapter has worked with a real printer. Details are in [docs/PRINTERS.md](docs/PRINTERS.md).
@@ -111,7 +125,7 @@ Calibration prints (`gantrel-printer calibrate <printer> first-layer|temp-tower|
 
 | Part | Proven |
 |---|---|
-| The 23 tools list and answer through the MCP SDK (mcp 2.3.0) | Fake: in-process client, and `bin/gantrel-mcp` answering initialize and tools/list over stdio from a copy of the plugin without `scripts` and `tests` (the catalog's exclude), writing nothing in that copy. Each checkout gets its own environment, keyed on its resolved path (`tests/mcp/test_launcher.py`, with a stub `uv`). |
+| The 32 tools list and answer through the MCP SDK (mcp 2.3.0) | Fake: in-process client, and `bin/gantrel-mcp` answering initialize and tools/list over stdio from a copy of the plugin without `scripts` and `tests` (the catalog's exclude), writing nothing in that copy. Each checkout gets its own environment, keyed on its resolved path (`tests/mcp/test_launcher.py`, with a stub `uv`). |
 | A print starts only on the exact answer Start print, once, with a token bound to that job, file hash and printer | Fake (Moonraker fake). Don't start, Stop, a refusal, typed text and near misses ("start print", "Start print.") start nothing. |
 | No answer in time withdraws the card; nothing starts. One 50 s budget covers the checks, the wait and the start, so the call ends under the client's 60 s, and an answer too late or checks too slow to start in time start nothing | Fake, with the budget shortened in the test, a slow fake status and a late answer. |
 | While a start card is open, pause, cancel and emergency_stop on another printer still answer at once | Fake: a card held open through the in-process client; each stop returns within 2 s while the card is still open. The same test fails when the SDK is patched to run sync tools on the event loop. |
