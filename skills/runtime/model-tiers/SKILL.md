@@ -19,10 +19,10 @@ Keep Small (`1B` to `9B`), Medium (`14B` to `35B` / fast MoE), and Frontier mode
 2. **Small (`1B` to `9B`, e.g. `LFM3-1.7B`, `Qwen3-4B`, `LFM2.5-8B`):**
    - Never perform tolerance, IPC-2221 trace width, LDO thermal, or complex OpenSCAD CSG math in prose.
    - For 3D parts: run `stone new <job>`, `stone recipes`, `stone show <recipe>`, `stone set <recipe> key=value`, `stone build`, and `stone check`.
-   - For PCB/DFM/CAD calculations: run `gantrel-pcb fab|ldo|rc|trace name=value ...`, `gantrel-cad`, and `gantrel-backplane gate checkpoint.json`.
+   - For PCB/DFM/CAD calculations: run `gantrel-pcb fab|ldo|rc|trace name=value ...`, `gantrel-solid`, `gantrel-check`, and `gantrel-backplane gate checkpoint.json`.
    - Load only the 1 matching runtime skill (`skills/runtime/<name>/SKILL.md`) to preserve context budget.
 3. **Medium (`14B` to `35B` / fast MoE, e.g. `Qwen4-35B-A3B`, `DeepSeek-V4.1-Flash`):**
-   - Start from parametric `stone` recipes or SolidCraft templates, customize OpenSCAD/CAD parameters, and verify every iteration with `stone check`, `gantrel-cad`, `gantrel-pcb`, and `motion.py` (`skills/runtime/motion-study/`).
+   - Start from parametric `stone` recipes or SolidCraft templates, customize OpenSCAD/CAD parameters, and verify every iteration with `stone check`, `gantrel-solid`, `gantrel-check`, `gantrel-pcb`, and `motion.py` (`skills/runtime/motion-study/`).
    - For PCBs: follow the staged Backplane loop in [BACKPLANE.md](../../../docs/BACKPLANE.md) (`Schematic -> ERC 0 -> placement -> copper zones -> routing -> DRC 0 + Open Links 0 -> 3D enclosure check -> gantrel-backplane gate`).
 4. **Frontier (`Gemini 4 Neon`, `GPT-6.3 Astra`):**
    - Author full multi-part SolidCraft/STEP assemblies, clean-room Backplane hardware projects, custom OpenSCAD modules, and multi-round engineering hillclimbing via `gantrel-check` ([RECHECK.md](../../../docs/RECHECK.md)).
@@ -32,7 +32,7 @@ Keep Small (`1B` to `9B`), Medium (`14B` to `35B` / fast MoE), and Frontier mode
 
 | Tier | Typical models | Allowed design path | Required mechanical gates |
 | --- | --- | --- | --- |
-| **Small** (`1B` to `9B`) | `LFM3-1.7B`, `Qwen3-4B`, `LFM2.5-8B` | Parametric `stone` recipes + exact `name=value` CLI verifiers only | `stone check`, `gantrel-pcb`, `gantrel-cad`, `gantrel-backplane gate` |
+| **Small** (`1B` to `9B`) | `LFM3-1.7B`, `Qwen3-4B`, `LFM2.5-8B` | Parametric `stone` recipes + exact `name=value` CLI verifiers only | `stone check`, `gantrel-pcb`, `gantrel-solid`, `gantrel-check`, `gantrel-backplane gate` |
 | **Medium** (`14B` to `35B` / MoE) | `Qwen4-35B-A3B`, `DeepSeek-V4.1-Flash` | Parameterized OpenSCAD/SolidCraft + Backplane staged loop + `motion.py` | All Small gates + multi-angle visual render check + 2-3 fix rounds |
 | **Frontier** | `Gemini 4 Neon`, `GPT-6.3 Astra` | Bespoke multi-part CAD/PCB/Backplane architectures + engineering hillclimbing | All gates + `gantrel-check` recheck loop + `hooks/gantrel_hook.py` |
 

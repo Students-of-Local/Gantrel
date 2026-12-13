@@ -6,18 +6,18 @@
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT:-.}/hooks/gantrel_hook.py\""
+            "command": "python3 -B \"${CLAUDE_PLUGIN_ROOT:-.}/hooks/gantrel_hook.py\""
           }
         ]
       }
     ],
     "PostToolUse": [
       {
-        "matcher": "Write|Edit",
+        "matcher": "Write|Edit|MultiEdit",
         "hooks": [
           {
             "type": "command",
-            "command": "python3 \"${CLAUDE_PLUGIN_ROOT:-.}/hooks/gantrel_hook.py\""
+            "command": "python3 -B \"${CLAUDE_PLUGIN_ROOT:-.}/hooks/gantrel_hook.py\""
           }
         ]
       }

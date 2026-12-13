@@ -1,21 +1,23 @@
 #!/usr/bin/env python3
-"""Gantrel hardware agent enforcement hook (PreToolUse / PostToolUse + standalone CLI).
+# SPDX-License-Identifier: MIT
+"""Gantrel hardware engineering enforcement hook (PreToolUse / PostToolUse + CLI).
 
 Supports standard agent hook JSON on stdin (Claude Code / OpenCode / Local Studio / Antigravity):
   PreToolUse (Bash):
-    - Live-Print-Guard: blocks unattended printer upload/start commands unless GANTREL_PRINT_VERIFIED=1
-      is set (requiring stone check / gantrel-cad verification first).
-    - Gerber-Gate-Guard: reminds agents exporting Gerbers via kicad-cli to run gantrel-backplane gate first.
-  PostToolUse (Write / Edit / Bash):
-    - Automatically audits Backplane/KiCad *checkpoint*.json files with gantrel_backplane.cli.evaluate_gate()
-      and injects every FAIL line straight into additionalContext.
-    - Audits .scad files for missing $fn resolution or zero-clearance fits, and under GANTREL_TIER=small
-      hands small models the exact stone recipe CLI flow instead of brittle hand-written CSG.
-    - Reminds agents writing .stl / .3mf files to verify geometry with stone check / gantrel-cad.
+    - Live-Print-Guard: blocks unattended live print uploads/starts (gantrel-printer upload /
+      calibrate --upload / print-start HTTP endpoints) unless GANTREL_PRINT_VERIFIED=1.
+    - Gerber-Gate: reminds/checks Backplane checkpoint verification before kicad-cli Gerber export.
+  PostToolUse (Write / Edit / MultiEdit):
+    - On Backplane checkpoint JSON (*checkpoint*.json / *backplane*.json): runs
+      gantrel_backplane.cli.evaluate_gate() and injects failing ERC/DRC/open-links/fab items.
+    - On .scad files: flags missing $fn on curved primitives and nudges GANTREL_TIER=small
+      models writing >90 lines of raw OpenSCAD toward parametric stone recipes or gantrel-solid.
+    - On .stl / .3mf files: flags empty (0-byte) exports and reminds agents to run `stone check`
+      or `gantrel-check`.
 
 Standalone CLI:
-  python3 hooks/gantrel_hook.py --check path/to/checkpoint.json [--tier small|medium|frontier]
-  python3 hooks/gantrel_hook.py --check-bash "kicad-cli pcb export gerbers board.kicad_pcb"
+  python3 -B hooks/gantrel_hook.py --check path/to/file [--tier small|medium|frontier]
+  python3 -B hooks/gantrel_hook.py --check-bash "command"
 """
 
 from __future__ import annotations
@@ -24,32 +26,38 @@ import argparse
 import json
 import os
 import re
+import stat
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SRC_DIR = ROOT / "src"
-if str(SRC_DIR) not in sys.path:
-    sys.path.insert(0, str(SRC_DIR))
+SRC = ROOT / "src"
+if str(SRC) not in sys.path:
+    sys.path.insert(0, str(SRC))
 
 from gantrel_backplane import cli as bp_cli  # noqa: E402
 
 VALID_TIERS = ("small", "medium", "frontier")
+MAX_SCAD_BYTES = 1024 * 1024
 LIVE_PRINT_RE = re.compile(
-    r"(?:moonraker|octoprint|klipper|/printer/print/start|gantrel[- ]printer\s+(?:send|start|print)\b)",
+    r"(?:"
+    r"\bgantrel[- ]printer\s+(?:upload|send|start|print)\b"
+    r"|\bgantrel[- ]printer\s+calibrate\b[^\n]*--upload\b"
+    r"|/printer/print/start\b"
+    r"|/server/files/upload\b"
+    r"|/api/files/"
+    r"|\b(?:curl|http|wget)\b[^\n]*(?:-X\s*(?:POST|PUT)|--data(?:-binary|-raw)?|-F\b|--upload-file)[^\n]*(?:moonraker|octoprint|klipper)"
+    r")",
     re.IGNORECASE,
 )
-GERBER_EXPORT_RE = re.compile(r"\bkicad-cli\s+pcb\s+export\s+gerbers?\b", re.IGNORECASE)
-SCAD_CURVE_RE = re.compile(r"\b(?:cylinder|sphere|rotate_extrude|circle)\s*\(", re.IGNORECASE)
-SCAD_FN_RE = re.compile(r"\$fn\s*=", re.IGNORECASE)
-
+GERBER_EXPORT_RE = re.compile(r"\bkicad-cli\s+pcb\s+export\s+(?:gerbers|drill)\b", re.IGNORECASE)
+SCAD_CURVE_RE = re.compile(r"\b(?:cylinder|sphere|circle|rotate_extrude)\s*\(")
+SCAD_FN_RE = re.compile(r"\$fn\s*=")
 SMALL_SCAD_HINT = (
-    "[Gantrel Tier: small] You wrote a large raw OpenSCAD file ({lines} lines). "
-    "Small models achieve far higher print reliability by using smoothstone's parametric recipes "
-    "and exact CLI verifiers instead of hand-coding complex CSG:\n"
-    "  1. stone new <job> && stone recipes && stone show <recipe>\n"
-    "  2. stone set <recipe> key=value ... && stone build && stone check\n"
-    "  3. For PCB/CAD math, run gantrel-pcb / gantrel-cad / gantrel-backplane gate (never do math in prose)."
+    "[Gantrel Tier: small] You wrote {lines} lines of raw OpenSCAD. Small models get far higher "
+    "geometric reliability by using parametric Smoothstone recipes or SolidCraft templates instead:\n"
+    "  stone new <job> && stone recipes && stone show <recipe> && stone set <recipe> key=value && stone build && stone check\n"
+    "Or run exact DFM/PCB/CAD checks via `gantrel-pcb`, `gantrel-solid`, and `gantrel-check` rather than doing math in prose."
 )
 
 
@@ -67,7 +75,8 @@ def check_bash_command(command: str) -> tuple[str | None, str]:
         return (
             "deny",
             "Blocked by Gantrel Live-Print-Guard: verify watertightness, bed bounds, wall thickness, and thermal profile "
-            "with `stone check` / `gantrel-cad` first, then confirm with the operator (or set GANTREL_PRINT_VERIFIED=1).",
+            "with `stone check` / `gantrel-printer risk` / `gantrel-check` first, then confirm with the operator "
+            "(or set GANTREL_PRINT_VERIFIED=1).",
         )
 
     if GERBER_EXPORT_RE.search(command) and "gantrel-backplane" not in command.lower():
@@ -80,16 +89,64 @@ def check_bash_command(command: str) -> tuple[str | None, str]:
     return None, ""
 
 
-def inspect_written_file(path_str: str, tier: str) -> list[str]:
-    notes: list[str] = []
+def _resolve_regular_file(path_str: str) -> tuple[Path | None, os.stat_result | None, str | None]:
+    """Return (path, lstat_result, rejection_reason) without following symlinks."""
     if not path_str or "\x00" in path_str:
-        return notes
+        return None, None, "invalid file path"
     try:
         p = Path(path_str)
-        if p.is_symlink() or not p.is_file():
-            return notes
-    except (OSError, ValueError):
-        return notes
+        st = p.lstat()
+        if stat.S_ISLNK(st.st_mode):
+            return None, None, f"refusing symlink: {path_str}"
+        if not stat.S_ISREG(st.st_mode):
+            return None, None, f"not a regular file: {path_str}"
+        if not p.is_absolute():
+            cur = Path()
+            for part in p.parts:
+                cur = cur / part
+                if cur.is_symlink():
+                    return None, None, f"refusing symlinked parent directory: {path_str}"
+        else:
+            for anc in p.parents:
+                if len(anc.parts) <= 2:
+                    break
+                if anc.is_symlink():
+                    return None, None, f"refusing symlinked parent directory: {path_str}"
+        return p, st, None
+    except FileNotFoundError:
+        return None, None, f"file not found: {path_str}"
+    except (OSError, ValueError) as exc:
+        return None, None, f"cannot stat file {path_str}: {exc}"
+
+
+def _read_regular_text(p: Path, max_bytes: int) -> str:
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = -1
+    try:
+        fd = os.open(p, flags)
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            return ""
+        with os.fdopen(fd, "rb") as fh:
+            fd = -1
+            raw = fh.read(max_bytes)
+        return raw.decode("utf-8", errors="replace")
+    except OSError:
+        return ""
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+
+def inspect_written_file(path_str: str, tier: str, *, strict_missing: bool = False) -> tuple[list[str], list[str]]:
+    """Return (blocking_errors, advisory_notes) for a written hardware artifact."""
+    errors: list[str] = []
+    notes: list[str] = []
+    p, st, reject_reason = _resolve_regular_file(path_str)
+    if p is None or st is None:
+        if strict_missing and reject_reason:
+            errors.append(f"[Gantrel check] {reject_reason}")
+        return errors, notes
 
     ext = p.suffix.lower()
     name_low = p.name.lower()
@@ -98,39 +155,37 @@ def inspect_written_file(path_str: str, tier: str) -> list[str]:
         try:
             data = bp_cli._read_regular_json(p)
         except bp_cli.Refused as exc:
-            notes.append(f"[Gantrel backplane-hook] {p.name} refused: {exc}")
-            return notes
+            errors.append(f"[Gantrel backplane-hook] {p.name} refused: {exc}")
+            return errors, notes
         # Audit if this JSON looks like a hardware checkpoint report.
         if any(k in data for k in ("erc_errors", "drc_errors", "open_links", "copper_zones_filled")):
             res = bp_cli.evaluate_gate(data)
             if not res["ok"]:
                 bullet = "\n".join(f"  - {f}" for f in res["failures"])
-                notes.append(f"[Gantrel backplane-hook] {p.name} FAILED gantrel-backplane gate:\n{bullet}")
+                errors.append(f"[Gantrel backplane-hook] {p.name} FAILED gantrel-backplane gate:\n{bullet}")
     elif ext == ".scad":
-        try:
-            text = p.read_text(encoding="utf-8", errors="replace")
-        except OSError:
-            text = ""
-        lines = text.count("\n") + 1
+        text = _read_regular_text(p, MAX_SCAD_BYTES)
+        lines = text.count("\n") + 1 if text else 0
         if SCAD_CURVE_RE.search(text) and not SCAD_FN_RE.search(text):
-            notes.append(
+            errors.append(
                 f"[Gantrel cad-hook] {p.name} uses curved primitives (cylinder/sphere/circle) without setting `$fn`. "
                 "Set `$fn = 48` (or higher for mating holes) so printed curves are not faceted."
             )
         if tier == "small" and lines > 90:
             notes.append(SMALL_SCAD_HINT.format(lines=lines))
     elif ext in (".stl", ".3mf"):
-        if p.stat().st_size == 0:
-            notes.append(f"[Gantrel mesh-hook] {p.name} is 0 bytes (empty mesh export).")
+        if st.st_size == 0:
+            errors.append(f"[Gantrel mesh-hook] {p.name} is 0 bytes (empty mesh export).")
         else:
             notes.append(
                 f"[Gantrel mesh-hook ({tier})] Verify {p.name} geometry, watertightness, and wall/bed limits "
-                "with `stone check` or `gantrel-cad` before slicing or printing."
+                "with `stone check` or `gantrel-check` before slicing or printing."
             )
-    return notes
+    return errors, notes
 
 
-def handle_event(payload: dict, tier_override: str | None = None) -> tuple[int, dict]:
+def handle_event(payload: dict, tier_override: str | None = None) -> tuple[int, dict, str]:
+    """Return (exit_code, stdout_json_dict, stderr_message)."""
     tier = current_tier(tier_override)
     event = str(payload.get("hook_event_name") or payload.get("event") or "")
     tool = str(payload.get("tool_name") or "")
@@ -142,35 +197,49 @@ def handle_event(payload: dict, tier_override: str | None = None) -> tuple[int, 
         if tool.lower() == "bash":
             decision, msg = check_bash_command(str(inp.get("command") or ""))
             if decision == "deny":
-                return 2, {
-                    "hookSpecificOutput": {
-                        "hookEventName": "PreToolUse",
-                        "permissionDecision": "deny",
-                        "permissionDecisionReason": msg,
-                    }
-                }
+                return (
+                    2,
+                    {
+                        "hookSpecificOutput": {
+                            "hookEventName": "PreToolUse",
+                            "permissionDecision": "deny",
+                            "permissionDecisionReason": msg,
+                        }
+                    },
+                    msg,
+                )
             if decision == "context":
-                return 0, {
-                    "hookSpecificOutput": {
-                        "hookEventName": "PreToolUse",
-                        "additionalContext": msg,
-                    }
-                }
-        return 0, {}
+                return (
+                    0,
+                    {
+                        "hookSpecificOutput": {
+                            "hookEventName": "PreToolUse",
+                            "additionalContext": msg,
+                        }
+                    },
+                    "",
+                )
+        return 0, {}, ""
 
-    notes: list[str] = []
+    combined: list[str] = []
     if tool.lower() in ("write", "edit", "multiedit", "patch", "apply_patch"):
         fpath = str(inp.get("file_path") or inp.get("filePath") or inp.get("path") or "")
-        notes.extend(inspect_written_file(fpath, tier))
+        errors, notes = inspect_written_file(fpath, tier, strict_missing=False)
+        combined.extend(errors)
+        combined.extend(notes)
 
-    if notes:
-        return 0, {
-            "hookSpecificOutput": {
-                "hookEventName": "PostToolUse",
-                "additionalContext": "\n\n".join(notes),
-            }
-        }
-    return 0, {}
+    if combined:
+        return (
+            0,
+            {
+                "hookSpecificOutput": {
+                    "hookEventName": "PostToolUse",
+                    "additionalContext": "\n\n".join(combined),
+                }
+            },
+            "",
+        )
+    return 0, {}, ""
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -184,15 +253,16 @@ def main(argv: list[str] | None = None) -> int:
         decision, msg = check_bash_command(args.check_bash)
         if decision == "deny":
             print(json.dumps({"ok": False, "decision": "deny", "reason": msg}))
+            print(msg, file=sys.stderr)
             return 2
         print(json.dumps({"ok": True, "decision": decision or "allow", "message": msg}))
         return 0
 
     if args.check_file is not None:
         tier = current_tier(args.tier)
-        notes = inspect_written_file(args.check_file, tier)
-        print(json.dumps({"ok": len(notes) == 0, "tier": tier, "notes": notes}))
-        return 0 if not notes else 1
+        errors, notes = inspect_written_file(args.check_file, tier, strict_missing=True)
+        print(json.dumps({"ok": len(errors) == 0, "tier": tier, "errors": errors, "notes": notes}))
+        return 0 if not errors else 1
 
     try:
         raw = sys.stdin.buffer.read().decode("utf-8", errors="replace").strip()
@@ -206,9 +276,11 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if not isinstance(payload, dict):
         return 0
-    code, out = handle_event(payload, args.tier)
+    code, out, err_msg = handle_event(payload, args.tier)
     if out:
         print(json.dumps(out))
+    if err_msg:
+        print(err_msg, file=sys.stderr)
     return code
 
 
