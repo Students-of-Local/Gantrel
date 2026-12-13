@@ -2,7 +2,8 @@
 
 doctor finds backplane-hub and backplane (the guard CLI) and reports how to get the pinned release;
 fetch downloads the pinned release only with --yes and only when its SHA256 matches both pin.py and
-the release's SHA256SUMS. Nothing here runs install.sh, uses sudo, starts telemetry, or touches a printer.
+the release's SHA256SUMS; gate verifies a Backplane/KiCad hardware checkpoint JSON report before
+Gerber/STEP release. Nothing here runs install.sh, uses sudo, starts telemetry, or touches a printer.
 """
 
 from __future__ import annotations
@@ -275,33 +276,47 @@ STAGE_ORDER = (
 )
 
 
+def _reject_json_constant(token: str) -> None:
+    raise ValueError(f"non-standard JSON constant not allowed: {token}")
+
+
 def _read_regular_json(path: Path) -> dict:
-    if path.is_symlink():
-        raise Refused(f"checkpoint path must not be a symlink: {path}")
-    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_NOFOLLOW", 0)
     try:
-        fd = os.open(str(path), flags)
+        if path.is_symlink():
+            raise Refused(f"checkpoint path must not be a symlink: {path}")
     except OSError as exc:
-        raise Refused(f"cannot open checkpoint file {path}: {exc}") from exc
+        raise Refused(f"cannot inspect checkpoint path {path}: {exc}") from exc
+    flags = (
+        os.O_RDONLY
+        | getattr(os, "O_BINARY", 0)
+        | getattr(os, "O_NONBLOCK", 0)
+        | getattr(os, "O_NOFOLLOW", 0)
+    )
+    fd = -1
     try:
-        st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode):
-            raise Refused(f"checkpoint path must be a regular file: {path}")
-        if st.st_size > MAX_GATE_BYTES:
-            raise Refused(f"checkpoint file exceeds {MAX_GATE_BYTES} bytes: {path}")
-        with os.fdopen(fd, "rb") as fh:
-            raw = fh.read(MAX_GATE_BYTES + 1)
-    except Exception:
         try:
+            fd = os.open(str(path), flags)
+        except OSError as exc:
+            raise Refused(f"cannot open checkpoint file {path}: {exc}") from exc
+        try:
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode):
+                raise Refused(f"checkpoint path must be a regular file: {path}")
+            if st.st_size > MAX_GATE_BYTES:
+                raise Refused(f"checkpoint file exceeds {MAX_GATE_BYTES} bytes: {path}")
+            with os.fdopen(fd, "rb") as fh:
+                fd = -1
+                raw = fh.read(MAX_GATE_BYTES + 1)
+        except OSError as exc:
+            raise Refused(f"cannot read checkpoint file {path}: {exc}") from exc
+    finally:
+        if fd >= 0:
             os.close(fd)
-        except OSError:
-            pass
-        raise
     if len(raw) > MAX_GATE_BYTES:
         raise Refused(f"checkpoint file exceeds {MAX_GATE_BYTES} bytes: {path}")
     try:
-        data = json.loads(raw.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        data = json.loads(raw.decode("utf-8"), parse_constant=_reject_json_constant)
+    except (UnicodeDecodeError, ValueError) as exc:
         raise Refused(f"invalid JSON in {path}: {exc}") from exc
     if not isinstance(data, dict):
         raise Refused("checkpoint JSON root must be an object")
@@ -319,14 +334,23 @@ def _nonneg_int(data: dict, key: str, failures: list[str]) -> int | None:
     return val
 
 
-def _finite_num(data: dict, key: str, failures: list[str]) -> float | None:
+def _finite_num(data: dict, key: str, failures: list[str], label: str | None = None) -> float | None:
     if key not in data:
         return None
+    name = label or key
     val = data[key]
-    if isinstance(val, bool) or not isinstance(val, (int, float)) or not math.isfinite(val):
-        failures.append(f"'{key}' must be a finite number")
+    if isinstance(val, bool) or not isinstance(val, (int, float)):
+        failures.append(f"'{name}' must be a finite number")
         return None
-    return float(val)
+    try:
+        fval = float(val)
+    except OverflowError:
+        failures.append(f"'{name}' must be a finite number")
+        return None
+    if not math.isfinite(fval):
+        failures.append(f"'{name}' must be a finite number")
+        return None
+    return fval
 
 
 def evaluate_gate(data: dict) -> dict:
@@ -361,11 +385,15 @@ def evaluate_gate(data: dict) -> dict:
             failures.append("copper pours / GND zones must be refilled before final DRC")
 
     # Optional mechanical clearance check against SolidCraft / STEP enclosure
+    has_min_clr = "min_clearance_mm" in data
     clearance = _finite_num(data, "enclosure_clearance_mm", failures)
     min_clearance = _finite_num(data, "min_clearance_mm", failures)
-    if min_clearance is not None and min_clearance < 0:
-        failures.append("'min_clearance_mm' must be >= 0")
-    if clearance is not None:
+    min_clr_valid = True
+    if has_min_clr and (min_clearance is None or min_clearance < 0):
+        min_clr_valid = False
+        if min_clearance is not None and min_clearance < 0:
+            failures.append("'min_clearance_mm' must be >= 0")
+    if clearance is not None and min_clr_valid:
         req = 0.5 if min_clearance is None else min_clearance
         ok_clr = clearance >= req
         checks["enclosure_3d"] = {
@@ -379,8 +407,8 @@ def evaluate_gate(data: dict) -> dict:
             )
 
     # Optional .fab.json shop minimums check (standard 2/4-layer defaults: 0.127 mm trace/space, 0.30 mm drill/edge)
-    fab = data.get("fab")
-    if fab is not None:
+    if "fab" in data:
+        fab = data["fab"]
         if not isinstance(fab, dict):
             failures.append("'fab' must be an object when present")
         else:
@@ -393,7 +421,7 @@ def evaluate_gate(data: dict) -> dict:
             fab_ok = True
             fab_out: dict[str, float] = {}
             for key, floor in fab_limits:
-                val = _finite_num(fab, key, failures)
+                val = _finite_num(fab, key, failures, label=f"fab.{key}")
                 if val is None:
                     if key not in fab:
                         failures.append(f"fab.{key} is required when 'fab' is provided")

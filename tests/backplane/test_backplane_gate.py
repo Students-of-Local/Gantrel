@@ -107,3 +107,78 @@ def test_gate_rejects_booleans_for_ints_and_symlinks(tmp_path: Path, capsys) -> 
     assert code_sym == 1
     assert out_sym["ok"] is False
     assert "symlink" in out_sym["error"]
+
+
+def test_gate_rejects_null_fab_huge_int_nan_and_os_errors(tmp_path: Path, capsys, monkeypatch) -> None:
+    # 1. Explicit "fab": null must fail closed instead of bypassing fab validation.
+    code_fab, out_fab = _run_gate(
+        tmp_path,
+        {
+            "erc_errors": 0,
+            "drc_errors": 0,
+            "open_links": 0,
+            "copper_zones_filled": True,
+            "fab": None,
+        },
+        capsys,
+    )
+    assert code_fab == 1
+    assert out_fab["ok"] is False
+    assert any("fab" in f for f in out_fab["failures"])
+
+    # 2. 401-digit integer must fail closed without OverflowError traceback.
+    p_big = tmp_path / "huge.json"
+    p_big.write_text(
+        '{"erc_errors":0,"drc_errors":0,"open_links":0,"copper_zones_filled":true,"enclosure_clearance_mm":'
+        + "9" * 400
+        + "}",
+        encoding="utf-8",
+    )
+    assert cli.main(["gate", str(p_big)]) == 1
+    out_big = json.loads(capsys.readouterr().out)
+    assert out_big["ok"] is False
+    assert any("enclosure_clearance_mm" in f for f in out_big["failures"])
+
+    # 3. Non-standard JSON NaN must be rejected.
+    p_nan = tmp_path / "nan.json"
+    p_nan.write_text(
+        '{"erc_errors":0,"drc_errors":0,"open_links":0,"copper_zones_filled":true,"enclosure_clearance_mm":NaN}',
+        encoding="utf-8",
+    )
+    assert cli.main(["gate", str(p_nan)]) == 1
+    out_nan = json.loads(capsys.readouterr().out)
+    assert out_nan["ok"] is False
+    assert "invalid JSON" in out_nan["error"]
+
+    # 4. Overlong path OSError and read OSError must return JSON fail without double-closing fd.
+    assert cli.main(["gate", "a" * 5000]) == 1
+    out_long = json.loads(capsys.readouterr().out)
+    assert out_long["ok"] is False
+
+    real = tmp_path / "eio.json"
+    real.write_text("{}", encoding="utf-8")
+    close_calls: list[int] = []
+    real_close = os.close
+    real_fdopen = os.fdopen
+
+    class BrokenReader:
+        def __init__(self, fh):
+            self._fh = fh
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            self._fh.close()
+
+        def read(self, *_args):
+            raise OSError("simulated EIO")
+
+    monkeypatch.setattr(os, "close", lambda fd: (close_calls.append(fd), real_close(fd)))
+    monkeypatch.setattr(os, "fdopen", lambda fd, mode: BrokenReader(real_fdopen(fd, mode)))
+    assert cli.main(["gate", str(real)]) == 1
+    out_eio = json.loads(capsys.readouterr().out)
+    assert out_eio["ok"] is False
+    assert "cannot read" in out_eio["error"]
+    assert close_calls == []
+
