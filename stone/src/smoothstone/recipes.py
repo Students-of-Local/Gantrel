@@ -188,8 +188,11 @@ def _load_one(d: Path) -> Recipe:
             for slug in p.choices:
                 for a in catalog.get(slug).get("aliases", []):
                     phrases.setdefault(a.lower(), {p.name: slug})
+    name = data.get("name") or d.name
+    if not _safe_name(name):
+        raise RecipeError(f"invalid recipe name {name!r}")
     return Recipe(
-        name=data.get("name") or d.name,
+        name=name,
         title=data.get("title", d.name),
         summary=data.get("summary", ""),
         tags=list(data.get("tags", [])),
@@ -214,6 +217,12 @@ def _load_one(d: Path) -> Recipe:
     )
 
 
+def _safe_name(name: object) -> bool:
+    return (isinstance(name, str) and bool(name) and name not in (".", "..")
+            and "/" not in name and "\\" not in name and "\x00" not in name
+            and Path(name).name == name)
+
+
 def load_all(root: Path | None = None) -> dict[str, Recipe]:
     root = root or config.recipes_dir()
     out: dict[str, Recipe] = {}
@@ -231,11 +240,25 @@ def load_all(root: Path | None = None) -> dict[str, Recipe]:
 
 
 def load(name: str, root: Path | None = None) -> Recipe | None:
+    if not _safe_name(name):
+        return None
     root = root or config.recipes_dir()
     d = root / name
+    if d.is_symlink() or not d.is_dir():
+        return None
+    try:
+        if not d.resolve().is_relative_to(root.resolve()):
+            return None
+    except OSError:
+        return None
+    if (d / "recipe.json").is_symlink() or (d / "recipe.scad").is_symlink():
+        return None
     if not (d / "recipe.json").is_file() or not (d / "recipe.scad").is_file():
         return None
-    return _load_one(d)
+    try:
+        return _load_one(d)
+    except RecipeError:
+        return None
 
 
 def visible(all_recipes: dict[str, Recipe], tier: str, show_all: bool = False) -> list[Recipe]:

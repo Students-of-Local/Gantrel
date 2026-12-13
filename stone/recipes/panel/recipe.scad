@@ -57,7 +57,8 @@ for (p = hole_pos) {
            "mounting hole too close to edge");
     if (cutouts > 0) for (i = [0:cutouts-1])
         assert(distance_to(p - [(i-(cutouts-1)/2)*pitch, cut_y], cut_w, row_h, cut_r) >= mouth + rim + 0.4,
-               "mounting hole overlaps cutout");
+               holes == "top_bottom" ? "the cutouts do not fit along the plate height: mounting hole overlaps cutout"
+                                     : "the cutouts do not fit across the plate: mounting hole overlaps cutout");
 }
 
 // the letters, for the stroke check: [height, font, the setting that grows them, its value]

@@ -10,6 +10,7 @@ from pathlib import Path
 
 from . import config
 from .recipes import Recipe, scad_literal
+from .job import Job
 
 BUILD_TIMEOUT = 300
 SLICER_ERROR = "the mesh is not clean for a slicer"
@@ -66,6 +67,9 @@ def first_error(log: str) -> str:
 
 def _shorten(line: str, n: int = 160) -> str:
     line = re.sub(r"in file [^,]*/", "in file ", line)
+    if len(line) > n and "Assertion" in line and "failed:" in line:
+        # Keep the recipe's repair instruction even when the expression fills the line.
+        line = "ERROR: Assertion failed:" + line.split("failed:", 1)[1]
     return line if len(line) <= n else line[: n - 3] + "..."
 
 
@@ -187,6 +191,37 @@ def matches_plan(job, plan: dict) -> bool:
         return False
 
 
+def measured_size(job: Job | None, r: Recipe) -> tuple[str, float, float] | None:
+    """(param, value, measured mm): the size a measured object gives this picture recipe."""
+    from . import measure as measuretool
+
+    name = measuretool.SIZE_PARAMS.get(r.name)
+    p = r.param(name) if name else None
+    m = job.measured() if job and p is not None else None
+    if m is None:
+        return None
+    mm = round(float(m["object"]["long_mm"]), 1)
+    v = mm
+    if p.min is not None:
+        v = max(v, float(p.min))
+    if p.max is not None:
+        v = min(v, float(p.max))
+    return p.name, v, mm
+
+
+def build_params(job: Job | None, r: Recipe, given: dict) -> dict:
+    """Defaults + plan, with the job image filled into unset image params and a measured size."""
+    merged = r.merged(given)
+    imgs = job.image_paths() if job else {}
+    for p in r.params:
+        if p.type == "image" and p.name not in given and p.image_kind in imgs:
+            merged[p.name] = str(imgs[p.image_kind].resolve())
+    ms = measured_size(job, r)
+    if ms and ms[0] not in given:
+        merged[ms[0]] = ms[1]
+    return merged
+
+
 def build_stamp(job, r: Recipe, given: dict) -> dict:
     """Fingerprint every input used to produce a recipe STL."""
     import hashlib
@@ -196,26 +231,9 @@ def build_stamp(job, r: Recipe, given: dict) -> dict:
         p = Path(path)
         return hashlib.sha256(p.read_bytes()).hexdigest()[:16] if p.is_file() else None
 
-    params = r.merged(given)
-    imgs = job.image_paths()
-    for p in r.params:
-        if p.type == "image" and p.name not in given and p.image_kind in imgs:
-            params[p.name] = str(imgs[p.image_kind].resolve())
-    if measured := job.measured():
-        from .measure import SIZE_PARAMS
-        name = SIZE_PARAMS.get(r.name)
-        p = r.param(name) if name else None
-        if p and name not in given:
-            size = round(float(measured["object"]["long_mm"]), 1)
-            if p.min is not None:
-                size = max(size, float(p.min))
-            params[name] = min(size, float(p.max)) if p.max is not None else size
-    try:
-        from .printable import VERSION
-    except ModuleNotFoundError as exc:
-        if exc.name != __package__ + ".printable":
-            raise
-        VERSION = 1  # Initial print rules for the staged catalog.
+    from .printable import VERSION
+
+    params = build_params(job, r, given)
     files = {k: sig(v) for k, v in params.items() if v and r.param(k) and r.param(k).type == "image"}
     stamp = {"recipe": r.name, "params": params, "files": files, "source": sig(r.scad),
              "photos": [sig(p) for p in job.photos()], "print": VERSION}
