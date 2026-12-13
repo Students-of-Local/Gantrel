@@ -27,7 +27,9 @@ def test_hooks_manifest_and_skill_sections() -> None:
     cfg = json.loads(HOOKS_JSON.read_text(encoding="utf-8"))
     assert "PreToolUse" in cfg["hooks"]
     assert "PostToolUse" in cfg["hooks"]
-    assert "gantrel_hook.py" in json.dumps(cfg)
+    dumped = json.dumps(cfg)
+    assert "gantrel_hook.py" in dumped
+    assert "${CLAUDE_PLUGIN_ROOT:-.}/hooks/gantrel_hook.py" in dumped
 
     text = SKILL_MD.read_text(encoding="utf-8")
     for heading in ("## Goal", "## Inputs", "## Steps", "## Rules and checks", "## Sources"):
@@ -96,3 +98,22 @@ def test_posttool_audits_backplane_checkpoint_and_small_model_scad(tmp_path: Pat
     ctx_s = json.loads(r_scad.stdout)["hookSpecificOutput"]["additionalContext"]
     assert "$fn" in ctx_s
     assert "[Gantrel Tier: small]" in ctx_s
+
+
+def test_hook_handles_non_utf8_stdin_and_nul_path() -> None:
+    raw = subprocess.run(
+        [sys.executable, "-B", str(HOOK)],
+        input=b"\xff\xfe\x00bad",
+        capture_output=True,
+        check=False,
+    )
+    assert raw.returncode == 0
+
+    nul = _run_hook(
+        {
+            "hook_event_name": "PostToolUse",
+            "tool_name": "Write",
+            "tool_input": {"file_path": "bad\x00path.scad"},
+        }
+    )
+    assert nul.returncode == 0

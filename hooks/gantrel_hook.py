@@ -82,10 +82,13 @@ def check_bash_command(command: str) -> tuple[str | None, str]:
 
 def inspect_written_file(path_str: str, tier: str) -> list[str]:
     notes: list[str] = []
-    if not path_str:
+    if not path_str or "\x00" in path_str:
         return notes
-    p = Path(path_str)
-    if p.is_symlink() or not p.is_file():
+    try:
+        p = Path(path_str)
+        if p.is_symlink() or not p.is_file():
+            return notes
+    except (OSError, ValueError):
         return notes
 
     ext = p.suffix.lower()
@@ -191,7 +194,10 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps({"ok": len(notes) == 0, "tier": tier, "notes": notes}))
         return 0 if not notes else 1
 
-    raw = sys.stdin.read().strip()
+    try:
+        raw = sys.stdin.buffer.read().decode("utf-8", errors="replace").strip()
+    except OSError:
+        return 0
     if not raw:
         return 0
     try:
