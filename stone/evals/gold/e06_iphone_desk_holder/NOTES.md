@@ -60,7 +60,7 @@ From the repository root:
 openscad -o gold/e06_iphone_desk_holder/part.stl gold/e06_iphone_desk_holder/part.scad
 uv run python gold/grade.py evals/engineering/e06_iphone_desk_holder.json gold/e06_iphone_desk_holder
 uv run python gold/e06_iphone_desk_holder/build/verify.py
-python3 /home/baney75/.codex/skills/3d-printing/scripts/check-stl.py gold/e06_iphone_desk_holder/part.stl
+python3 check-stl.py gold/e06_iphone_desk_holder/part.stl
 ```
 
 All commands completed successfully. The independent verification also requires one connected solid, zero nominal body intersection, negligible settled contact skin, clear settled feature paths, all four supported quarters, and an empty slicer problem list.

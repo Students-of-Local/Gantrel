@@ -17,7 +17,7 @@
       "w": "https://www.steamdeck.com/en/tech Size and Weight: '298mm x 117mm x 49mm', the 298 length",
       "d": "https://www.steamdeck.com/en/tech Size and Weight: the 49 thickness",
       "h": "https://www.steamdeck.com/en/tech Size and Weight: the 117 height",
-      "corner_r": "no radius published, so 0: the sharp box encloses the real body"
+      "corner_r": "no radius published on https://www.steamdeck.com/en/tech, so 0: the sharp box encloses the real body"
     },
     "features": []
   },

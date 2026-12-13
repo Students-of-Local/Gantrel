@@ -125,7 +125,10 @@ def size_why(size: np.ndarray, want: dict, bed) -> list[str]:
 def _check(path: str, bed, bodies: int) -> list[dict]:
     from smoothstone import modelprint
 
-    return modelprint.check_part(path, bed, bodies)
+    try:
+        return modelprint.check_part(path, bed, bodies)
+    except (OSError, ValueError, RuntimeError) as exc:
+        return [{"name": "closed", "ok": False, "detail": str(exc)}]
 
 
 def fit_why(f: Path, bed) -> list[str]:
@@ -153,6 +156,8 @@ def checks_why(data: dict, bed, *, recorded: bool = False) -> tuple[list[str], l
         why += fit_why(Path(f), bed)
     if recorded:
         res = [p.get("checks") or [] for p in parts]
+    elif len(jobs) == 1:
+        res = [_check(*jobs[0])]
     else:
         with ProcessPoolExecutor(max_workers=max(1, min(len(jobs), 4)), mp_context=mp.get_context("spawn")) as pool:
             res = list(pool.map(_check, *zip(*jobs)))

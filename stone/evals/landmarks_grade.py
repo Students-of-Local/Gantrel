@@ -147,8 +147,12 @@ def grade(job: Path, spec: dict, checks: bool = True) -> dict:
     if not data.get("passed"):
         why.append("stone landmark reported a print check failure")
     if checks:
-        failures, out["checks"] = models_grade.checks_why(data, want["bed"], recorded=True)
-        why.extend(failures)
+        rec_failures, rec_checks = models_grade.checks_why(data, want["bed"], recorded=True)
+        live_failures, live_checks = models_grade.checks_why(data, want["bed"], recorded=False)
+        out["checks"] = live_checks
+        for msg in (*rec_failures, *live_failures):
+            if msg not in why:
+                why.append(msg)
 
     _, sides = trimesh.bounds.oriented_bounds_2D(vertices[:, :2])
     width, length = sorted(map(float, sides))

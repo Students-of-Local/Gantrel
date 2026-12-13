@@ -281,6 +281,8 @@ def read_frame(m) -> tuple[np.ndarray | None, str]:
         M = np.asarray(m, float).reshape(4, 4)
     except (TypeError, ValueError):
         return None, "frame is not a 4x4 matrix"
+    if not np.isfinite(M).all():
+        return None, "frame has non-finite values"
     R = M[:3, :3]
     if not np.allclose(R @ R.T, np.eye(3), atol=1e-4) or abs(np.linalg.det(R) - 1) > 1e-4 or \
             not np.allclose(M[3], [0, 0, 0, 1], atol=1e-9):
@@ -1472,15 +1474,44 @@ def check_sources(eng: dict, spec: dict) -> list[str]:
     return [f"sources: no source for {', '.join(bad)} ({why})"]
 
 
+def _inside_job(job: Path, path: Path) -> bool:
+    """True when path is inside job with no symlinks on path or any parent below job."""
+    try:
+        job_dir = Path(job)
+        job_root = job_dir.resolve()
+        cand = Path(path)
+        if not cand.is_absolute():
+            cand = job_dir / cand
+        if cand.is_symlink():
+            return False
+        resolved = cand.resolve()
+        if not resolved.is_relative_to(job_root):
+            return False
+        rel = resolved.relative_to(job_root)
+        cur = job_root
+        for part in rel.parts:
+            cur = cur / part
+            if cur.is_symlink():
+                return False
+        return True
+    except OSError:
+        return False
+
+
 def grade(job: Path, spec: dict, stl: Path | None) -> dict:
     """{"why": failure lines (empty when it all passes), "measured": the numbers}."""
-    ej = Path(job) / "build" / "engineering.json"
-    if not ej.exists():
+    job = Path(job)
+    ej = job / "build" / "engineering.json"
+    if not ej.exists() and not ej.is_symlink():
         return {"why": [NO_FILE], "measured": {}}
+    if not _inside_job(job, ej) or not ej.is_file():
+        return {"why": ["engineering.json must be a regular file inside the job"], "measured": {}}
     try:
         eng = json.loads(ej.read_text())
-    except ValueError as e:
+    except (OSError, ValueError) as e:
         return {"why": [f"engineering.json does not read as JSON ({e})"], "measured": {}}
+    if not isinstance(eng, dict):
+        return {"why": ["engineering.json must be a JSON object"], "measured": {}}
     exp = spec["expect"]
     why: list[str] = []
     measured: dict = {}
@@ -1494,7 +1525,18 @@ def grade(job: Path, spec: dict, stl: Path | None) -> dict:
     M, bad = read_frame(eng.get("frame"))
     if M is None:
         why.append(bad)
-    if M is None or stl is None or not Path(stl).exists():
+    stl_path: Path | None = None
+    if stl is None:
+        why.append("no STL file to grade")
+    else:
+        cand = Path(stl)
+        if not cand.exists() and not cand.is_symlink():
+            why.append(f"STL file missing: {cand.name}")
+        elif not _inside_job(job, cand) or not cand.is_file():
+            why.append("STL file must be a regular file inside the job")
+        else:
+            stl_path = cand
+    if M is None or stl_path is None:
         sw, sm = check_strength(eng, spec, float(exp.get("safety", 2)))
         measured["strength"] = sm
         return {"why": why + sw, "measured": measured}
@@ -1504,7 +1546,16 @@ def grade(job: Path, spec: dict, stl: Path | None) -> dict:
     from smoothstone import check as checks
     from smoothstone import slicer
 
-    mesh = trimesh.load(str(stl), force="mesh")
+    try:
+        mesh = trimesh.load(str(stl_path), force="mesh")
+    except Exception as e:
+        sw, sm = check_strength(eng, spec, float(exp.get("safety", 2)))
+        measured["strength"] = sm
+        return {"why": why + [f"STL does not read as a mesh ({type(e).__name__})"] + sw, "measured": measured}
+    if not isinstance(mesh, trimesh.Trimesh) or len(mesh.vertices) == 0 or len(mesh.faces) == 0 or not np.isfinite(mesh.vertices).all():
+        sw, sm = check_strength(eng, spec, float(exp.get("safety", 2)))
+        measured["strength"] = sm
+        return {"why": why + ["STL is empty or has non-finite vertices"] + sw, "measured": measured}
     fw, fit = check_fit(mesh, spec, M, mat)
     why += fw
     uw, sup = check_support(spec, fit)

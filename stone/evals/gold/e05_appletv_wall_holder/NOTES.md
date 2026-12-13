@@ -116,7 +116,7 @@ edges. The positive 0.2 mm overlap corrected this in the source. The final STL
 was regraded after rendering. Independent topology command, exit 0:
 
 ```text
-python3 /home/baney75/.agents/skills/3d-printing/scripts/check-stl.py gold/e05_appletv_wall_holder/part.stl
+python3 check-stl.py gold/e05_appletv_wall_holder/part.stl
 PASS: topology_closed=true triangles=1244 degenerate=0 boundary_edges=0 nonmanifold_edges=0 bbox=101.6x98.4x35.3
 ```
 

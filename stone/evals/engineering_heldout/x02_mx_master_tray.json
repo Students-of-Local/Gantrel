@@ -18,7 +18,7 @@
       "w": "https://hub.sync.logitech.com/mx-master-3s Physical specs: 84.3 mm",
       "d": "https://hub.sync.logitech.com/mx-master-3s Physical specs: 124.9 mm",
       "h": "https://hub.sync.logitech.com/mx-master-3s Physical specs: 51 mm",
-      "corner_r": "no radius published, so 0"
+      "corner_r": "no radius published on https://hub.sync.logitech.com/mx-master-3s, so 0"
     },
     "features": []
   },

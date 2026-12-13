@@ -64,7 +64,7 @@ Reproducible checks, from the repository root:
 openscad -o gold/e07_mac_mini_mount/part.stl gold/e07_mac_mini_mount/part.scad
 uv run python gold/grade.py evals/engineering/e07_mac_mini_mount.json gold/e07_mac_mini_mount
 uv run python gold/e07_mac_mini_mount/build/audit.py --slice
-python3 /home/baney75/.agents/skills/3d-printing/scripts/check-stl.py gold/e07_mac_mini_mount/part.stl
+python3 check-stl.py gold/e07_mac_mini_mount/part.stl
 ```
 
 The topology audit passes: 1,822 triangles, zero degenerate triangles, zero boundary edges and zero nonmanifold edges. Trimesh reports one watertight component. The grader's wall statistic is 3.1999 mm; this is a sampled percentile, not the absolute minimum. The separate mesh probes verify the intentionally thinner 2.40 mm tabs and approximately 2.60 mm screw webs, both above the 1.20 mm floor. Renders were inspected from outside, inside and along the open end. An independent checker repeated the solid, frame, snap, screw-head, product-intersection and driver-path measurements without finding a failure.

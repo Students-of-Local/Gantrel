@@ -38,9 +38,13 @@ def test_landmark_grade_uses_printed_geometry_and_sourced_parts(tmp_path):
         (job / subdir).mkdir(parents=True)
     stl = job / "cathedral.stl"
     mesh = trimesh.creation.box((100, 50, 52))
-    mesh.apply_transform(trimesh.transformations.rotation_matrix(0.4, [0, 0, 1]))
-    to_print = trimesh.transformations.rotation_matrix(1.57, [1, 0, 0], point=[100, 100, 100])
+    z_rot = trimesh.transformations.rotation_matrix(0.4, [0, 0, 1])
+    mesh.apply_transform(z_rot)
+    to_print = trimesh.transformations.rotation_matrix(np.pi / 2, [1, 0, 0]) @ np.linalg.inv(z_rot)
     mesh.apply_transform(to_print)
+    shift = trimesh.transformations.translation_matrix([0, 0, -float(mesh.bounds[0][2])])
+    mesh.apply_transform(shift)
+    to_print = shift @ to_print
     mesh.export(stl)
     data = {"model": {"source": "landmark"}, "passed": True, "parts": [
         {"file": str(stl), "to_print": to_print.tolist(), "checks": [{"name": "closed", "ok": True}]},
@@ -76,36 +80,36 @@ def test_landmark_grade_uses_printed_geometry_and_sourced_parts(tmp_path):
 
     cited = {"length_m": {"value": 102, "source": "survey"}, "width_m": {"value": 55, "source": "survey"}}
     spec["expect"]["landmarks"]["references"] = cited
-    wrong = landmarks_grade.grade(job, spec)
+    wrong = landmarks_grade.grade(job, spec, checks=False)
     assert wrong["why"] == ["built width is 50.0 m at scale, survey says 55 m (4% tolerance)"]
     cited["width_m"]["tolerance"] = .1
-    assert landmarks_grade.grade(job, spec)["pass"]
+    assert landmarks_grade.grade(job, spec, checks=False)["pass"]
     tower = "https://www.openstreetmap.org/way/2"
     refs["reference_dimensions_m"]["length"] = 80
     refs["plan_dimensions_m"] = {"length": 100, "width": 50, "associated_outlines": [tower]}
     ref_path.write_text(json.dumps(refs))
-    assert f"linked towers the spec does not name: {tower}" in landmarks_grade.grade(job, spec)["why"]
+    assert f"linked towers the spec does not name: {tower}" in landmarks_grade.grade(job, spec, checks=False)["why"]
     cited["linked_outlines"] = [tower]
-    assert landmarks_grade.grade(job, spec)["pass"]
+    assert landmarks_grade.grade(job, spec, checks=False)["pass"]
     del spec["expect"]["landmarks"]["references"], refs["plan_dimensions_m"]
     refs["reference_dimensions_m"]["length"] = 100
 
     drawn = {"length": 120, "width": 50, "source": "https://example.org/survey"}
     spec["expect"]["landmarks"]["dimensions"] = drawn
     ref_path.write_text(json.dumps(refs))
-    assert landmarks_grade.grade(job, spec)["pass"]  # without a reason the map's own outline counts
+    assert landmarks_grade.grade(job, spec, checks=False)["pass"]  # without a reason the map's own outline counts
     drawn["why"] = "redrawn from a survey"
-    assert any("height/length" in why for why in landmarks_grade.grade(job, spec)["why"])
+    assert any("height/length" in why for why in landmarks_grade.grade(job, spec, checks=False)["why"])
     drawn["length"], refs["reference_dimensions_m"]["length"] = 100, 120
     ref_path.write_text(json.dumps(refs))
-    assert landmarks_grade.grade(job, spec)["pass"]
+    assert landmarks_grade.grade(job, spec, checks=False)["pass"]
     refs["reference_dimensions_m"]["length"] = 100
     del spec["expect"]["landmarks"]["dimensions"]
     refs["parts"][2].pop("feature_of")
     refs["reference_dimensions_m"]["width"] = 55
     ref_path.write_text(json.dumps(refs))
     credits.write_text(f"OpenStreetMap contributors, ODbL\n{wd}\n")
-    failed = landmarks_grade.grade(job, spec)
+    failed = landmarks_grade.grade(job, spec, checks=False)
     assert not failed["pass"]
     assert any("height/width" in why for why in failed["why"])
     assert any("must be taller" in why for why in failed["why"])
