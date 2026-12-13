@@ -39,6 +39,11 @@ description = "Design a precise part in SolidCraft"
 skill = "solidcraft"
 
 [[commands]]
+name = "forma"
+description = "Design a fast 3D part in Forma-Pipe with zero-GPU previews and blueprints"
+skill = "forma"
+
+[[commands]]
 name = "parts"
 description = "Look up real KiCad 3D electronic component sizes, DFM cutouts, and Studio 3D overlays"
 skill = "parts"
