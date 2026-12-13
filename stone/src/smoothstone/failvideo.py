@@ -127,7 +127,8 @@ def inputs(tp, material: str = "PLA", clean: float = 1.0, enclosed: bool = True,
     thick = float(np.median(np.diff(z))) if len(z) > 1 else float(z[0]) if len(z) else 0.2  # the first layer may differ
     masks = lambda of, z, **kw: failsim.inputs_from_segments(  # noqa: E731  # every move sizes the grid, some are drawn
         tp.p0[ext, :2], tp.p1[ext, :2], tp.width[ext], np.where(of, tp.layer, -1)[ext], z, **kw)
-    inp = masks(ext & ~skirt & ~moves_of(tp, "prime tower"), z, layer_t=layer_times(tp), layer=thick, clean=clean, supports=bool(sup.any()), enclosed=enclosed)
+    inp = masks(ext & ~skirt & ~moves_of(tp, "prime tower"), z, layer_t=layer_times(tp), layer=thick, clean=clean, supports=bool(sup.any()),
+                local_supports=True, enclosed=enclosed)
     inp = replace(inp, **settings(tp, material, enclosed, heat, prof))
     part, whose = ext & tp.part(), printers.short_name(prof or printers.get("creality_k2"))
     fed, took = (tp.p1 - tp.p0)[part, 3] * math.pi * (tp.fil_mm / 2) ** 2, np.maximum(tp.t1 - tp.t0, 1e-9)[part]
@@ -147,6 +148,7 @@ def inputs(tp, material: str = "PLA", clean: float = 1.0, enclosed: bool = True,
         sel, mk = infill & (tp.layer == i), inp.masks[i]
         a, d = tp.p0[sel, :2], tp.p1[sel, :2] - tp.p0[sel, :2]
         n = int(np.ceil(np.linalg.norm(d, axis=1).max() / inp.cell)) + 1
+        failsim._budget(mk.shape, len(z), (n + 1) * len(a), len(a))
         at = ((a + d * np.linspace(0, 1, n + 1)[:, None, None]).reshape(-1, 2) - inp.origin) // inp.cell
         near = np.zeros(mk.shape, bool)
         near[at[:, 1].astype(int), at[:, 0].astype(int)] = True
@@ -255,6 +257,16 @@ class Story:
             skirt[skirt] &= ~((tp.layer[skirt] == 0) & inp.brim[self.px(tp.p1[skirt, :3])])
         self.prints = tp.extruding() & (tp.layer >= 0)
         self.ext = self.prints & ~skirt & ~moves_of(tp, "prime tower")
+        if self.kind == "detach" and (feet := fail.numbers.get("footprints")):
+            masks = next(ms for ids, _, ms in failsim.body_windows(inp.masks) if ids == feet)
+            self.inp = replace(inp, masks=masks)
+            rows, cols = self.px((tp.p0 + tp.p1) / 2)
+            for i in np.unique(tp.layer[self.ext]):
+                moves = self.ext & (tp.layer == i)
+                if i >= len(masks):
+                    self.ext[moves] = False
+                else:
+                    self.ext[moves] = masks[i][rows[moves], cols[moves]]
         self.links: list[tuple] = []  # (from layer, A, B, width): fallen strands, for good
         self.rod, self.live = None, {}  # the strand on the nozzle, and where it was when each layer ended
         self.blob, self.blobs, self.left = 0.0, {}, 0.0  # mm3 on the nozzle, by layer; s of printing left out
@@ -754,7 +766,12 @@ def cmd(args, job, prof, out):
         note.append(failsim.note(f"{mat.lower()}.set"))
     heat = file == mat or bool(own) and not file  # the file's is for this plastic
     clean = failsim.fact("contamination") if args.plate == "dirty" else 1.0
-    inp = inputs(tp, mat, clean, prof.get("enclosed", True), heat, prof)
+    try:
+        inp = inputs(tp, mat, clean, prof.get("enclosed", True), heat, prof)
+    except ValueError as exc:
+        out.fix(str(exc))
+        out.next = "Use a smaller print or a coarser toolpath."
+        return out
     if args.live:
         inp = live(inp, prof)
     fails = failsim.predict(inp)

@@ -136,6 +136,21 @@ def redact(cmd: str) -> str:
     return PATH.sub(lambda m: "…/" + m.group(0).rstrip("/").rsplit("/", 1)[-1], cmd)
 
 
+PRIVATE = re.compile(
+    r"(?i)(?:\b(?:[\w-]*(?:token|password|passwd|secret|api[-_]?key|authorization)|key)\s*[:=]|"
+    r"--[\w-]*(?:key|secret|password|token|auth)\b|\bbearer\s+|\b(?:sk-|gh[pousr]_)[\w-]{12,}|"
+    r"\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b|(?:\b[a-z]:[\\/]|\\\\)|(?<![\w…])(?:~?\/|\.\.?/)[\w.-])"
+)
+PUBLIC_COMMANDS = {"new", "status", "recipes", "show", "set", "image", "find", "build", "colors", "check",
+                   "view", "preview", "done", "help", "measure", "reset", "ask", "printer", "material"}
+
+
+def public_text(text: str) -> str:
+    if PRIVATE.search(text) or any(ord(c) < 32 for c in text):
+        raise VideoProblem("private information in the run log: remove it before making a clip")
+    return text
+
+
 def commands(log: dict) -> list[tuple[str, list[str]]]:
     """(command, the lines stone printed) for every tool call of the run, in order."""
     out = []
@@ -213,6 +228,12 @@ def make_plan(job_root: Path, log: dict) -> Plan:
     except (KeyError, ValueError):
         date = ""
     subs = [subcommand(c) for c, _ in cmds]
+    public_text(request)
+    public_text(model)
+    for (command, _), (sub, _) in zip(cmds, subs):
+        if command.split()[0] != "stone" or sub not in PUBLIC_COMMANDS:
+            raise VideoProblem("unrecognized command in the public clip")
+        public_text(redact(command))
     i_find = max((i for i, (sub, _) in enumerate(subs) if sub == "find"), default=None)
     i_build = max((i for i, (sub, _) in enumerate(subs) if sub == "build"), default=None)
     i_colors = max((i for i, (sub, _) in enumerate(subs) if sub == "colors"), default=None)
@@ -245,7 +266,12 @@ def make_plan(job_root: Path, log: dict) -> Plan:
     checks_c = [ln for ln in col_r if (ln.startswith(("filament ", "PASS ", "NEXT:"))) and not has_path(ln)]
     asked = [a.split("=", 1) for a in subs[i_colors][1] if "=" in a and not a.startswith("-")]
     paint = ", ".join(("the rest" if k == "rest" else k) + " " + v for k, v in asked)
-    return Plan(request, model, date, ws1, find, design, [(build_c, checks_b), (col_c, checks_c)], paint,
+    checks = [(build_c, checks_b), (col_c, checks_c)]
+    for item in [*ws1, find, design, *checks]:
+        if item:
+            for line in item[1]:
+                public_text(line)
+    return Plan(request, model, date, ws1, find, design, checks, public_text(paint),
                 photos, style, (job_root / "image" / "figure").is_dir())
 
 
@@ -1298,7 +1324,7 @@ def make_series(items: list[tuple[Path, Path]], out: Path, turn: int = SERIES_TU
             plan.style = painted_design(plan.style, d / "mesh.npz", plinth_top(job_root), d / "design.png")
         wide = turntable(d / "mesh.npz", d / "turn", turn, log=d / "blender.log")
         narrow = turntable(d / "mesh.npz", d / "turn3", turn, log=d / "blender3.log", size=narrow_size(len(items)))
-        runs.append(Run(plan, log, label_of(job_root), wide, narrow, paint["filaments"]))
+        runs.append(Run(plan, log, public_text(label_of(job_root)), wide, narrow, paint["filaments"]))
         info.append({"job": str(job_root), "log": str(log_path), "label": runs[-1].label, "request": plan.request,
                      "paint": paint, "paint_words": plan.paint})
     sh = compose_series(runs)

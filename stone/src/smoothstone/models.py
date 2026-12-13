@@ -21,12 +21,14 @@ import hashlib
 import io
 import json
 import os
+import posixpath
 import re
 import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import numpy as np
@@ -112,7 +114,10 @@ def http(url: str, body: dict | None = None, headers: dict | None = None, timeou
         h["Content-Type"] = "application/json"
     req = urllib.request.Request(url, data=data, headers=h)
     with urllib.request.urlopen(req, timeout=timeout) as r:
-        return r.read()
+        data = r.read(MAX_DOWNLOAD + 1)
+        if len(data) > MAX_DOWNLOAD:
+            raise ModelsProblem("model service response exceeds the size limit")
+        return data
 
 
 def cached(cache: Path | None, key: str, fetch):
@@ -540,25 +545,51 @@ def choose_files(files: list[dict]) -> tuple[list[dict], list[tuple[dict, str]]]
 
 
 def download(c: dict, files: list[dict], dest: Path) -> list[Path]:
+    import tempfile
+
+    if any(f["size"] < 0 for f in files) or sum(f["size"] for f in files) > MAX_DOWNLOAD:
+        raise ModelsProblem(f"invalid model size or more than stone downloads ({size_text(MAX_DOWNLOAD)})")
     dest.mkdir(parents=True, exist_ok=True)
-    total = sum(f["size"] for f in files)
-    if total > MAX_DOWNLOAD:
-        raise ModelsProblem(f"the files are {size_text(total)}, more than stone downloads "
-                            f"({size_text(MAX_DOWNLOAD)})")
-    out = []
+    remaining, out = MAX_DOWNLOAD, []
     for f in files:
         name = re.sub(r"[^\w.+-]+", "_", f["name"]) or "model.stl"
         if c["source"] == "sketchfab":
             name = "model.zip"
-        p = dest / name
-        if not p.is_file() or (f["size"] and c["source"] != "sketchfab" and p.stat().st_size != f["size"]):
+        if name in (".", ".."):
+            raise ModelsProblem("invalid model filename")
+        # Each remote file keeps its identity even when two display names sanitize identically.
+        identity = json.dumps([c["source"], c.get("id"), f["id"], f["name"]]).encode()
+        folder = dest / hashlib.sha256(identity).hexdigest()
+        if folder.is_symlink() or dest.is_symlink():
+            raise ModelsProblem("invalid model cache folder")
+        folder.mkdir(exist_ok=True)
+        p = folder / name
+        if p.is_symlink():
+            raise ModelsProblem("invalid cached model file")
+        expected = 0 if c["source"] == "sketchfab" else f["size"]
+        if not p.is_file() or (expected and p.stat().st_size != expected):
             if c["source"] == "printables":
                 url = printables_link(c, f)
             elif c["source"] == "sketchfab":
                 url = sketchfab_link(c)
             else:
                 url = f["id"]
-            p.write_bytes(http(url, timeout=600))
+            if urllib.parse.urlsplit(url).scheme != "https":
+                raise ModelsProblem("model download requires HTTPS")
+            req = urllib.request.Request(url, headers={"User-Agent": AGENT})
+            with tempfile.TemporaryDirectory(dir=folder) as stage:
+                tmp = Path(stage) / "download"
+                with urllib.request.urlopen(req, timeout=600) as response, tmp.open("xb") as stream:
+                    while chunk := response.read(min(1024 * 1024, remaining - stream.tell() + 1)):
+                        if stream.tell() + len(chunk) > remaining:
+                            raise ModelsProblem("model download exceeds the total size limit")
+                        stream.write(chunk)
+                if not tmp.stat().st_size or (expected and tmp.stat().st_size != expected):
+                    raise ModelsProblem("model download size does not match the file listing")
+                tmp.replace(p)
+        remaining -= p.stat().st_size
+        if remaining < 0:
+            raise ModelsProblem("cached files exceed the total size limit")
         out.append(p)
     return out
 
@@ -577,9 +608,11 @@ def sketchfab_link(c: dict) -> str:
 def _3mf_matrix(text: str | None) -> np.ndarray:
     """A 3MF transform ("m00 m01 m02 m10 ... m32", rows of a 4x3) as a 4x4 for column vectors."""
     M = np.eye(4)
-    if text:
+    if text is not None:
         v = [float(x) for x in text.split()]
         M[:3, :4] = np.array(v, float).reshape(4, 3).T
+        if not np.isfinite(M).all() or np.linalg.det(M[:3, :3]) == 0:
+            raise ModelsProblem("invalid 3MF transform")
     return M
 
 
@@ -594,78 +627,240 @@ def _declared(xml: bytes) -> bytes:
     return xml
 
 
-def read_3mf(path: Path):
-    """The build items of a 3MF file as one mesh, read with the standard library (trimesh's own
-    reader needs lxml, which stone does not ship): each object's triangles, its components and
-    the build's transforms."""
-    import xml.etree.ElementTree as ET
+MAX_UNPACKED = 128 * 1024 * 1024
+MAX_MEMBERS = 1024
+MAX_INSTANCES = 10_000
+MAX_GEOMETRY = 5_000_000  # vertices plus triangles, including repeated instances
+_UNIT_MM = {"micron": .001, "millimeter": 1, "centimeter": 10, "inch": 25.4, "foot": 304.8, "meter": 1000}
 
+
+class _ImportBudget:
+    """One budget per selection, including every expanded archive and build reference."""
+    def __init__(self):
+        self.remaining = dict(members=MAX_MEMBERS, bytes=MAX_UNPACKED, instances=MAX_INSTANCES,
+                              geometry=MAX_GEOMETRY)
+
+    def spend(self, kind, count):
+        if not isinstance(count, int) or count < 0 or count > self.remaining[kind]:
+            raise ModelsProblem(f"model exceeds the {kind} limit")
+        self.remaining[kind] -= count
+
+    def archive(self, z):
+        self.spend("members", len(z.infolist()))
+        self.spend("bytes", sum(entry.file_size for entry in z.infolist()))
+        if len(set(z.namelist())) != len(z.infolist()):
+            raise ModelsProblem("duplicate archive members")
+
+
+def _validate_mesh(mesh):
+    v, f = mesh.vertices, mesh.faces
+    if (not len(v) or not len(f) or not np.isfinite(v).all() or f.min() < 0 or f.max() >= len(v)
+            or (f == np.roll(f, 1, axis=1)).any()):
+        raise ModelsProblem("invalid model vertices or triangle indices")
+
+
+def _model_xml(data):
+    if b"<!DOCTYPE" in data or b"\x00" in data:
+        raise ModelsProblem("unsupported model XML encoding or document type")
+    return ET.fromstring(_declared(data))
+
+
+def read_3mf(path: Path, budget=None):
+    """Read build instances in millimeters, composing parent and component transforms."""
     import trimesh
 
+    budget = budget or _ImportBudget()
     with zipfile.ZipFile(path) as z:
-        models = {n: ET.fromstring(_declared(z.read(n))) for n in z.namelist() if n.lower().endswith(".model")}
-    if not models:
-        raise ModelsProblem(f"{path.name} holds no 3D model")
-    objects: dict[tuple[str, str], object] = {}
+        budget.archive(z)
+        models = {n.lstrip("/"): _model_xml(z.read(n)) for n in z.namelist() if n.lower().endswith(".model")}
+        if not models:
+            raise ModelsProblem(f"{path.name} holds no 3D model")
+        main = next((n for n in models if n.lower() == "3d/3dmodel.model"), next(iter(models)))
+        if "_rels/.rels" in z.namelist():
+            for rel in _model_xml(z.read("_rels/.rels")):
+                if rel.get("Type", "").endswith("/3dmodel"):
+                    main = rel.attrib["Target"].lstrip("/")
+                    break
+
+    objects, scales = {}, {}
     for name, root in models.items():
-        ns = root.tag[:root.tag.index("}") + 1] if root.tag.startswith("{") else ""
-        for ob in root.iter(ns + "object"):
-            objects[("/" + name.lstrip("/"), ob.get("id"))] = (ob, ns)
-    main = next((n for n in models if n.lower().endswith("3dmodel.model") and "/3d/" in "/" + n.lower()),
-                next(iter(models)))
+        unit = root.get("unit", "millimeter")
+        if unit not in _UNIT_MM:
+            raise ModelsProblem(f"unknown 3MF unit {unit}")
+        scales[name] = _UNIT_MM[unit]
+        for ob in root.findall("{*}resources/{*}object"):
+            key = name, ob.attrib["id"]
+            if key in objects:
+                raise ModelsProblem("duplicate 3MF object")
+            objects[key] = ob
 
-    def mesh_of(key, depth=0):
-        if depth > 8 or key not in objects:
-            return []
-        ob, ns = objects[key]
-        out = []
-        mesh = ob.find(ns + "mesh")
-        if mesh is not None:
-            v = np.array([[float(e.get(a)) for a in "xyz"] for e in mesh.find(ns + "vertices")], float)
-            f = np.array([[int(e.get(a)) for a in ("v1", "v2", "v3")] for e in mesh.find(ns + "triangles")], np.int64)
-            if len(v) and len(f):
-                out.append((v, f))
-        comps = ob.find(ns + "components")
-        for c in (comps if comps is not None else []):
-            ref = c.get("{" + _PRODUCTION + "}path") or key[0]
-            M = _3mf_matrix(c.get("transform"))
-            for v, f in mesh_of(("/" + ref.lstrip("/"), c.get("objectid")), depth + 1):
-                out.append((v @ M[:3, :3].T + M[:3, 3], f))
-        return out
+    parts, sources = [], {}
 
-    root = models[main]
-    ns = root.tag[:root.tag.index("}") + 1] if root.tag.startswith("{") else ""
-    parts = []
-    for item in root.iter(ns + "item"):
-        M = _3mf_matrix(item.get("transform"))
-        for v, f in mesh_of(("/" + main.lstrip("/"), item.get("objectid"))):
-            parts.append(trimesh.Trimesh(v @ M[:3, :3].T + M[:3, 3], f, process=False))
+    def visit(name, item, parent, ancestors):
+        budget.spend("instances", 1)
+        ref = item.get("{" + _PRODUCTION + "}path")
+        target = posixpath.normpath(posixpath.join(posixpath.dirname(name), ref)).lstrip("/") if ref else name
+        key = target, item.get("objectid")
+        if key in ancestors or len(ancestors) > 64 or key not in objects:
+            raise ModelsProblem("cyclic, too deep or missing 3MF reference")
+        local = _3mf_matrix(item.get("transform"))
+        local[:3, 3] *= scales[name]
+        transform = parent @ local
+        ob = objects[key]
+        mesh, components = ob.find("{*}mesh"), ob.find("{*}components")
+        if mesh is None:
+            if components is None or not len(components):
+                raise ModelsProblem("empty 3MF object")
+            for child in components:
+                visit(target, child, transform, ancestors + (key,))
+            return
+        vertices, triangles = mesh.find("{*}vertices"), mesh.find("{*}triangles")
+        if components is not None or vertices is None or triangles is None:
+            raise ModelsProblem("invalid 3MF object")
+        budget.spend("geometry", len(vertices) + len(triangles))
+        if key not in sources:
+            v = np.array([[float(e.attrib[a]) for a in "xyz"] for e in vertices])
+            f = [[int(e.attrib[a]) for a in ("v1", "v2", "v3")] for e in triangles]
+            sources[key] = trimesh.Trimesh(v * scales[target], f, process=False)
+            _validate_mesh(sources[key])
+        parts.append(sources[key].copy().apply_transform(transform))
+
+    if main not in models:
+        raise ModelsProblem("missing 3MF build model")
+    for item in models[main].findall("{*}build/{*}item"):
+        visit(main, item, np.eye(4), ())
     if not parts:
         raise ModelsProblem(f"{path.name} has no triangles in its build")
     return trimesh.util.concatenate(parts)
 
 
-def load_mesh(paths: list[Path]):
-    """Every file's triangles in one mesh. A glTF zip (Sketchfab) is opened in memory."""
+def _gltf_limits(header, budget):
+    """Reject unbounded allocations and invalid scene graphs before handing them to trimesh."""
+    def ref(items, index):
+        if type(index) is not int or not 0 <= index < len(items):
+            raise ModelsProblem("invalid glTF reference")
+        return items[index]
+
+    access, nodes = header["accessors"], header["nodes"]
+    budget.spend("instances", len(nodes))
+    views, buffers = header["bufferViews"], header["buffers"]
+    for items, field, limit in ((views, "byteLength", MAX_UNPACKED), (buffers, "byteLength", MAX_UNPACKED),
+                                (access, "count", 4 * MAX_GEOMETRY)):
+        if any(type(a[field]) is not int or a[field] <= 0 for a in items) or sum(a[field] for a in items) > limit:
+            raise ModelsProblem("glTF buffer or accessor limit exceeded")
+    for view in views:
+        buf = ref(buffers, view["buffer"])
+        offset = view.get("byteOffset", 0)
+        if offset < 0 or offset + view["byteLength"] > buf["byteLength"]:
+            raise ModelsProblem("invalid glTF buffer view")
+    for a in access:
+        ref(views, a["bufferView"])
+        if "sparse" in a:
+            raise ModelsProblem("sparse glTF accessors are not supported")
+
+    costs = []
+    for mesh in header["meshes"]:
+        cost = 0
+        for primitive in mesh["primitives"]:
+            if primitive.get("mode", 4) != 4 or "KHR_draco_mesh_compression" in primitive.get("extensions", {}):
+                raise ModelsProblem("expected uncompressed glTF triangles")
+            positions = ref(access, primitive["attributes"]["POSITION"])["count"]
+            indices = ref(access, primitive["indices"])["count"] if "indices" in primitive else positions
+            if indices % 3:
+                raise ModelsProblem("incomplete glTF triangle")
+            cost += positions + indices // 3
+        costs.append(cost)
+    if sum(costs) > MAX_GEOMETRY:
+        raise ModelsProblem("glTF primitive geometry limit exceeded")
+    seen = set()
+
+    def visit(index, depth):
+        node = ref(nodes, index)
+        if index in seen or depth > 64:
+            raise ModelsProblem("cyclic, repeated or too deep glTF node")
+        seen.add(index)
+        if "mesh" in node:
+            if "EXT_mesh_gpu_instancing" in node.get("extensions", {}):
+                raise ModelsProblem("unsupported glTF instancing extension")
+            budget.spend("geometry", ref(costs, node["mesh"]))
+        for child in node.get("children", []):
+            visit(child, depth + 1)
+
+    for root in ref(header["scenes"], header.get("scene", 0))["nodes"]:
+        visit(root, 0)
+
+
+def _gltf(path, budget, z=None):
+    """Resolve only local buffers. Check allocation sizes before decoding or instancing."""
     import trimesh
 
-    parts = []
-    for p in paths:
-        if p.suffix.lower() == ".zip":
-            with zipfile.ZipFile(p) as z:
-                gl = next((n for n in z.namelist() if n.lower().endswith((".gltf", ".glb"))), None)
-                if gl is None:
-                    raise ModelsProblem(f"{p.name} holds no glTF model")
-                raw = z.read(gl)
-            scene = trimesh.load(io.BytesIO(raw), file_type=gl.rsplit(".", 1)[1],
-                                 resolver=trimesh.resolvers.ZipResolver(io.BytesIO(p.read_bytes())))
-            m = scene.dump(concatenate=True) if hasattr(scene, "dump") else scene
-        elif p.suffix.lower() == ".3mf":
-            m = read_3mf(p)
+    if z is not None:
+        budget.archive(z)
+        name = next((n for n in z.namelist() if n.lower().endswith((".gltf", ".glb"))), None)
+        if name is None:
+            raise ModelsProblem(f"{path.name} holds no glTF model")
+        raw = z.read(name)
+    else:
+        name = path.name
+        budget.spend("bytes", path.stat().st_size)
+        raw = path.read_bytes()
+    kind = name.lower().rsplit(".", 1)[1]
+    header = json.loads(raw[20:20 + int.from_bytes(raw[12:16], "little")] if kind == "glb" else raw)
+    _gltf_limits(header, budget)
+    resolver, members = {}, {name: raw}
+    for buf in header.get("buffers", []):
+        uri = buf.get("uri", "")
+        if not uri or uri.startswith("data:") or uri in resolver:
+            continue
+        relative = urllib.parse.unquote(uri)
+        if z is not None:
+            member = posixpath.normpath(posixpath.join(posixpath.dirname(name), relative))
+            if member not in members:
+                members[member] = z.read(member)
+            resolver[uri] = members[member]
         else:
-            m = trimesh.load(str(p), force="mesh")
-        if isinstance(m, trimesh.Trimesh) and len(m.faces):
+            sidecar = (path.parent / relative).resolve()
+            if (sidecar.suffix.lower() != ".bin" or not sidecar.is_relative_to(path.parent.resolve())
+                    or not sidecar.is_file()):
+                raise ModelsProblem("glTF buffer must be a local .bin")
+            budget.spend("bytes", sidecar.stat().st_size)
+            resolver[uri] = sidecar.read_bytes()
+    scene = trimesh.load_scene(io.BytesIO(raw), file_type=kind, resolver=resolver,
+                               process=False, skip_materials=True)
+    for node in scene.graph.nodes_geometry:
+        matrix, key = scene.graph[node]
+        mesh = scene.geometry[key]
+        if not isinstance(mesh, trimesh.Trimesh) or not np.isfinite(matrix).all():
+            raise ModelsProblem("invalid glTF geometry or transform")
+        _validate_mesh(mesh)
+    return scene.to_mesh().apply_scale(1000)  # glTF world coordinates are meters
+
+
+def load_mesh(paths: list[Path]):
+    """Load a complete model. A missing or broken file invalidates the selection."""
+    import trimesh
+
+    parts, budget = [], _ImportBudget()
+    for p in paths:
+        try:
+            suffix = p.suffix.lower()
+            if suffix == ".zip":
+                with zipfile.ZipFile(p) as z:
+                    m = _gltf(p, budget, z)
+            elif suffix in (".glb", ".gltf"):
+                m = _gltf(p, budget)
+            elif suffix == ".3mf":
+                m = read_3mf(p, budget)
+            else:
+                m = trimesh.load(str(p), force="mesh")
+                budget.spend("geometry", len(m.vertices) + len(m.faces))
+            _validate_mesh(m)
             parts.append(trimesh.Trimesh(m.vertices, m.faces, process=False))
+        except ModelsProblem:
+            raise
+        except (ValueError, TypeError, KeyError, IndexError, AttributeError, OverflowError,
+                ET.ParseError, zipfile.BadZipFile, OSError, AssertionError) as e:
+            raise ModelsProblem(f"invalid model {p.name}: {e}") from e
     if not parts:
         raise ModelsProblem("no triangles in the model's files")
     return trimesh.util.concatenate(parts)
@@ -746,7 +941,13 @@ def repair(mesh, log: list[str]):
     bodies = m.split(only_watertight=False)
     total_area = float(m.area) or 1.0
     good, filled, voxeled, dropped = [], 0, 0, 0
+    inward = []
     for b in bodies:
+        if b.is_watertight and b.is_winding_consistent and b.volume < 0:
+            shell = _manifold(b.vertices, b.faces[:, ::-1])
+            if shell is not None:
+                inward.append(shell)
+                continue
         man = _manifold(b.vertices, b.faces)
         if man is None:
             c = b.copy()
@@ -768,6 +969,15 @@ def repair(mesh, log: list[str]):
             dropped += 1
             continue
         good.append(man)
+    for shell in sorted(inward, key=lambda s: s.volume(), reverse=True):
+        # Subtract from the enclosing body before union so solid islands inside a void survive.
+        owners = [i for i, body in enumerate(good)
+                  if body.volume() > shell.volume() and (shell - body).is_empty()]
+        if owners:
+            owner = min(owners, key=lambda i: good[i].volume())
+            good[owner] = good[owner] - shell
+        else:
+            good.append(shell)  # a separate body with its winding reversed
     if not good:
         raise ModelsProblem("no closed body could be made from the model's surface")
     whole = m3.Manifold.batch_boolean(good, m3.OpType.Add) if len(good) > 1 else good[0]
@@ -775,10 +985,11 @@ def repair(mesh, log: list[str]):
     if len(pieces) > 1:
         # crumbs the union left (or tiny loose bits of the model) cannot print on their own
         big = max(p.volume() for p in pieces)
-        keep = [p for p in pieces if p.volume() >= big * 1e-4]
-        if len(keep) < len(pieces):
-            log.append(f"Left out {len(pieces) - len(keep)} loose crumbs too small to print.")
-        whole = m3.Manifold.compose(keep)
+        crumbs = [p for p in pieces if 0 < p.volume() < big * 1e-4]
+        if crumbs:
+            log.append(f"Left out {len(crumbs)} loose crumbs too small to print.")
+            # Recombining decomposed shells loses the winding of enclosed cavities.
+            whole = whole - m3.Manifold.batch_boolean(crumbs, m3.OpType.Add)
     if len(bodies) > 1:
         n = len(whole.decompose())
         log.append(f"Joined {len(bodies)} bodies into {n}." if n > 1 else f"Joined {len(bodies)} bodies into one.")
@@ -1044,6 +1255,10 @@ def target(request: str, bed) -> dict:
         b = [x, y, z]
         said_bed = mb.group(0).strip()
         text = text[:mb.start()] + " " + text[mb.end():]
+    setting = r"(?:nozzle(?: diameter)?|layer(?: height| thickness)?|filament(?: diameter)?|line width|resolution)"
+    text = re.sub(r"\b" + setting + r"\s*(?:of|=|:)?\s*" + NUM + UNIT, " ", text, flags=re.I)
+    text = re.sub(NUM + UNIT + r"\s*" + setting + r"\b", " ", text, flags=re.I)
+    fallback = None
     for m in re.finditer(NUM + UNIT + r"\s*(tall|high|in height|height|long|in length|length|wide|across|"
                          r"width|in diameter)?", text, re.I):
         v = float(m.group(1)) * UNITS.get(m.group(2).lower(), 1.0)
@@ -1052,7 +1267,12 @@ def target(request: str, bed) -> dict:
         if not word and re.search(r"(tall|high|height)\W*$", before):
             word = "tall"
         mode = "z" if word in ("tall", "high", "in height", "height") else "long" if word else "max"
-        return {"mode": mode, "mm": round(v, 2), "bed": b, "said": m.group(0).strip(), "bed_said": said_bed}
+        candidate = {"mode": mode, "mm": round(v, 2), "bed": b, "said": m.group(0).strip(), "bed_said": said_bed}
+        if word:
+            return candidate
+        fallback = fallback or candidate
+    if fallback:
+        return fallback
     return {"mode": "fit", "mm": None, "bed": b, "said": f"fits the {said_bed}" if said_bed else "fits the bed",
             "bed_said": said_bed}
 
