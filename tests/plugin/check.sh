@@ -48,3 +48,21 @@ scripts/sync-smoothstone.sh --check
 test -s stone/recipes/lib/refs/standards.json
 test -s stone/src/smoothstone/cli.py
 echo "ok   bundled stone skill matches its source"
+
+python3 - <<'PY'
+from pathlib import Path
+import re
+
+site = "https://dbaney.com/gantrel/"
+landing = Path("docs/index.html").read_text()
+assert f'rel="canonical" href="{site}"' in landing
+assert f'http-equiv="refresh" content="0; url={site}"' in landing
+assert f'<a href="{site}">' in landing and site in Path("README.md").read_text()
+index = Path("llms.txt").read_text()
+assert index == Path("docs/llms.txt").read_text()
+links = re.findall(r"https://github.com/Students-of-Local/Gantrel/blob/main/([^)]+)", index)
+assert "docs/agents.md" in links and "docs/setup/install.md" in links
+for path in links:
+    assert Path(path).is_file(), path
+print("ok   the old site points to Gantrel and setup links have repository targets")
+PY
