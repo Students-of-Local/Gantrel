@@ -20,8 +20,10 @@ jobs:
       - run: |
           uv run --python 3.12 gantrel-forma doctor --json | tee doctor.json
           grep -q '"pinned": true' doctor.json
-      - run: |
-          uv tool install --python 3.12 "git+https://github.com/Students-of-Local/smoothstone@$(sed -n 2p skills/plugin/smoothstone/UPSTREAM)"
+      - name: Use the bundled recipe engine and reference library
+        run: |
+          uv tool install --python 3.12 -e ./stone
+          "$HOME/.local/bin/stone" --help
       - run: |
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - run: |
