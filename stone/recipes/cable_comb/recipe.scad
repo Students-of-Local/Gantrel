@@ -21,6 +21,7 @@ p = pitch > 0 ? pitch : (slots > 1 ? (length - 16) / (slots - 1) : 0);
 y_top = depth / 2;
 y_bot = depth / 2 - slot_depth;
 
+assert(grip < slot_w, "grip must leave an open slot");
 assert(slot_depth < depth - 1.2, "slot_depth must leave at least 1.2 mm of bar behind the slots");
 assert(slots < 2 || p > slot_w + 1.2, "slots overlap: make pitch bigger or slot_w smaller");
 assert((slots - 1) * p + slot_w < length - 2, "the slots do not fit along the bar");

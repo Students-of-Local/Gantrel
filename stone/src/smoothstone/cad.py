@@ -8,9 +8,11 @@ for any CAD program and saves a SolidCraft design (.sc). stone then reads the fi
 from __future__ import annotations
 
 import json
+import math
 import os
 import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 from .job import read_json, write_json
@@ -34,15 +36,44 @@ def find_cli() -> str | None:
 
 def parts(job) -> list[tuple[Path, str]]:
     """The job's built parts as (STL, name): a recipe build's part, or every part of a fitted model."""
-    data = read_json(job.build_dir / "model" / "parts.json") or {}
-    files = [Path(p["file"]) for p in data.get("parts") or [] if p.get("file")]
-    if files and all(f.is_file() for f in files):
-        return [(f, f.stem) for f in files]
+    manifest = job.build_dir / "model" / "parts.json"
+    plan = job.plan()
+    if not plan and manifest.exists():
+        try:
+            data = read_json(manifest)
+        except UnicodeDecodeError:
+            raise Failed("unreadable parts.json, rebuild the fitted model") from None
+        entries = data.get("parts") if isinstance(data, dict) else None
+        if not isinstance(entries, list) or not entries:
+            raise Failed("invalid parts.json, rebuild the fitted model")
+        found, names = [], set()
+        for i, entry in enumerate(entries, 1):
+            path = entry.get("file") if isinstance(entry, dict) else None
+            if not isinstance(path, str) or "\0" in path or Path(path).suffix.lower() != ".stl":
+                raise Failed(f"missing STL file field for part {i}, rebuild the fitted model")
+            f = Path(path)
+            if not f.is_absolute():
+                f = manifest.parent / f
+            if not f.is_file():
+                raise Failed(f"missing {f}, rebuild the fitted model")
+            if f.stem.casefold() in names:
+                raise Failed(f"duplicate CAD name {f.stem}, rebuild with distinct part names")
+            names.add(f.stem.casefold())
+            found.append((f, f.stem))
+        model = read_json(job.root / "model" / "model.json")
+        keys = ("name", "author", "license", "url", "source", "id")
+        if (not isinstance(model, dict) or not model.get("stl") or data.get("model") != {k: model.get(k) for k in keys}
+                or data.get("passed") is not True or job.status().get("passed") is not True):
+            raise Failed("no checked parts for the current model, rebuild the model")
+        return found
     stl = job.build_dir / "part.stl"
     if not stl.is_file():
         return []
-    plan = job.plan() or {}
-    return [(stl, plan.get("recipe") or "part")]
+    from .scad import matches_plan
+
+    if not plan or not matches_plan(job, plan):
+        raise Failed("no checked STL for the current plan, rebuild the part")
+    return [(stl, plan["recipe"])]
 
 
 class Failed(Exception):
@@ -68,45 +99,77 @@ def export_one(exe: str, job, stl: Path, name: str, fmt: str) -> dict:
     """Convert one STL; returns the files written and what eval read back. Raises Failed."""
     import trimesh
 
-    step, design = job.root / f"{name}.step", job.root / f"{name}.sc"
+    try:
+        volume = float(trimesh.load(stl, force="mesh").volume)
+    except (ValueError, TypeError, IndexError, OSError, OverflowError) as e:
+        raise Failed(f"cannot read STL {stl.name}: {e}") from e
+    if not math.isfinite(volume) or volume <= 0:
+        raise Failed(f"{stl.name} needs a finite positive volume")
+    with tempfile.TemporaryDirectory(dir=job.root) as work:
+        return _convert(exe, job, stl, name, fmt, Path(work), volume)
+
+
+def _convert(exe, job, stl, name, fmt, work, volume):
+    step, design = work / f"{name}.step", work / f"{name}.sc"
     cmds = [{"command": "file.insert_mesh", "params": {"path": str(stl.resolve())}},
             {"command": "mesh.convert", "params": {"body": stl.stem}}]
     if fmt in ("step", "both"):
         cmds.append({"command": "file.export_step", "params": {"path": str(step)}})
     writes = [f for f, on in ((step, fmt in ("step", "both")), (design, fmt in ("sc", "both"))) if on]
-    kept = None
-    if design in writes and design.is_file():  # the person may have edited it in SolidCraft
-        kept = design.with_suffix(".sc.bak")
-        design.replace(kept)
-    for f in writes:
-        f.unlink(missing_ok=True)  # an earlier export's file must not pass for this one; others stay
     script = job.build_dir / f"solidcraft_{name}.json"
     write_json(script, {"commands": cmds})
     log = job.build_dir / "solidcraft.log"
     run = [exe, "run", str(script), "--results"] + (["--save", str(design)] if fmt in ("sc", "both") else [])
     _call(run, log)
-    missing = [f for f in writes if not f.is_file()]
+    missing = [f for f in writes if not f.is_file() or not f.stat().st_size]
     if missing:
         raise Failed(f"SolidCraft wrote no {missing[0].name} (log: {log})")
-    target = writes[0]
+    stats = [_evaluate(exe, target, log, volume) for target in writes]
+    kept = None
+    original = job.root / design.name
+    if design in writes and original.is_file():
+        # Reserve the backup without ever overwriting an older edit.
+        n = 0
+        while True:
+            kept = original.with_suffix(".sc.bak" + (f".{n}" if n else ""))
+            try:
+                with original.open("rb") as src, kept.open("xb") as dst:
+                    shutil.copyfileobj(src, dst)
+                break
+            except FileExistsError:
+                n += 1
+    for target in writes:
+        target.replace(job.root / target.name)
+    return {"step": job.root / step.name if step in writes else None,
+            "sc": original if design in writes else None, "kept": kept, **stats[0]}
+
+
+def _evaluate(exe, target, log, source):
     try:
         ev = json.loads(_call([exe, "eval", str(target)], log))
         bodies, vol = ev["bodies"], float(ev["total"]["volume_mm3"])
-    except (json.JSONDecodeError, KeyError, TypeError, ValueError):
+        if not isinstance(bodies, list) or not bodies or not all(b.get("closed") is True for b in bodies):
+            raise Failed(f"the solid in {target.name} is not closed, so CAD cannot use it as a body")
+        faces = sum(int(b.get("faces") or 0) for b in bodies)
+    except (AttributeError, KeyError, TypeError, ValueError, OverflowError):
         raise Failed(f"could not read SolidCraft's eval of {target.name} (log: {log})") from None
-    if not bodies or not all(b.get("closed") for b in bodies):
-        raise Failed(f"the solid in {target.name} is not closed, so CAD cannot use it as a body")
-    v0 = float(trimesh.load(stl, force="mesh").volume)
-    diff = abs(vol - v0) / v0 * 100 if v0 else 100.0
+    if not math.isfinite(vol) or vol <= 0:
+        raise Failed(f"{target.name} needs a finite positive volume")
+    diff = abs(vol - source) / source * 100
     if diff > MAX_DIFF:
-        raise Failed(f"{'STEP' if target == step else 'design'} volume differs from the STL by {diff:.1f}%")
-    return {"step": step if fmt in ("step", "both") else None, "sc": design if fmt in ("sc", "both") else None,
-            "faces": sum(int(b.get("faces") or 0) for b in bodies), "volume": vol, "diff": diff, "kept": kept}
+        raise Failed(f"{'STEP' if target.suffix == '.step' else 'design'} volume differs from the STL by {diff:.1f}%")
+    return {"faces": faces, "volume": vol, "diff": diff}
 
 
 def cmd(args, job, out):
     fmt = args.format
-    found = parts(job)
+    try:
+        found = parts(job)
+    except Failed as e:
+        out.fix(str(e))
+        out.next = "stone build"
+        out.result = "export failed"
+        return out
     if not found:
         out.fix("build the part first")
         out.next = "stone build"
@@ -121,7 +184,7 @@ def cmd(args, job, out):
     for stl, name in found:
         try:
             r = export_one(exe, job, stl, name, fmt)
-        except Failed as e:
+        except (Failed, OSError) as e:
             out.fix(str(e))
             out.next = "stone status"
             out.result = "export failed"

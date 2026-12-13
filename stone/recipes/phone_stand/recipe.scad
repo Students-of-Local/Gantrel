@@ -16,12 +16,16 @@ quality = 48;        // circle smoothness
 
 $fn = quality;
 t = thickness;
-gap = phone_t > 0 ? phone_t + 2 : ledge;
+opening = phone_t > 0 ? phone_t + 2 : ledge;
+// Project the bar centerlines onto the rest normal. A tall lip must also
+// clear the front corner of a phone seated on the ledge floor.
+contact = min(lip, t / 2 + opening * cos(angle));
+gap = (opening + t - contact * cos(angle)) / sin(angle);
 top = [gap + rest * cos(angle), rest * sin(angle)];
 back = [top[0] + max(18, top[1] * 0.35), 0];
 path = [[0, lip], [0, 0], back, top, [gap, 0]];
 
-assert(gap > 4, "the ledge must be more than 4 mm");
+assert(opening > 4, "the ledge must be more than 4 mm");
 
 module profile() { stroke2d(path, t); }
 

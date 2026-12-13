@@ -18,7 +18,9 @@ R = reach / 2 + t / 2;
 arc = [for (a = [180:10:360]) [R + R * cos(a), R + R * sin(a)]];
 path = concat([[0, back_h]], arc, [[2 * R, R + tip]]);
 
-assert(holes < 2 || back_h > 2 * R + 20, "back_h is too short for two holes: make it taller");
+head_r = screw_d * 1.9 / 2;
+assert(holes == 0 || back_h >= R + 10 + head_r, "back_h must fit the countersink above the bend");
+assert(holes < 2 || back_h > 2 * R + 16 + max(4, 2 * head_r), "back_h is too short for two holes: make it taller");
 
 hole_v = holes == 1 ? [back_h - 10] : holes == 2 ? [back_h - 10, 2 * R + 6] : [];
 

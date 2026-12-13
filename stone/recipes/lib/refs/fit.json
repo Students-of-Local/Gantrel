@@ -302,7 +302,7 @@
    "id": "fit.fragments",
    "topic": "fit",
    "key": "fragments",
-   "value": "n = $fn if $fn > 0, else ceil(max(min(360 / $fa, r * 2 * PI / $fs), 5))",
+   "value": "n = max(3, $fn) if $fn > 0, else ceil(max(min(360 / $fa, r * 2 * PI / $fs), 5))",
    "unit": "formula",
    "note": "How many straight sides OpenSCAD gives a circle. Its corners sit on the radius, so a hole's flats sit at r cos(180/n degrees): a pin sees that smaller circle. Exact geometry, checked against OpenSCAD's own mesh in tests/test_fit.py.",
    "quote": "echo(n=($fn>0?($fn>=3?$fn:3):ceil(max(min(360/$fa,r*2*PI/$fs),5))),a_based=floor(360/$fa),s_based=floor(r*2*PI/$fs));",

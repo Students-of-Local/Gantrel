@@ -161,3 +161,65 @@ def render_preview(binary: str, stl: Path, png: Path) -> ScadRun:
     log = "$ " + " ".join(cmd) + "\n" + (proc.stdout or "") + (proc.stderr or "")
     ok = proc.returncode == 0 and png.is_file() and png.stat().st_size > 0
     return ScadRun(ok, proc.returncode, log, "" if ok else first_error(log) or "no image written")
+
+
+def matches_plan(job, plan: dict) -> bool:
+    """Require the checked build, its published copy and the current inputs to agree."""
+    from .job import read_json
+    from .recipes import load
+
+    try:
+        checked = read_json(job.build_dir / "check.json")
+        if job.status().get("passed") is not True or not isinstance(checked, dict) or checked.get("passed") is not True:
+            return False
+        recipe = load(plan["recipe"])
+        stamp = read_json(job.build_dir / "stamp.json")
+        if recipe is None or not isinstance(stamp, dict):
+            return False
+        if stamp != build_stamp(job, recipe, plan["params"]):
+            return False
+        with (job.build_dir / "part.stl").open("rb") as part, (job.root / f"{recipe.name}.stl").open("rb") as final:
+            while chunk := part.read(1024 * 1024):
+                if chunk != final.read(len(chunk)):
+                    return False
+            return part.tell() > 0 and not final.read(1)
+    except (ImportError, OSError, KeyError, AttributeError, TypeError, ValueError):
+        return False
+
+
+def build_stamp(job, r: Recipe, given: dict) -> dict:
+    """Fingerprint every input used to produce a recipe STL."""
+    import hashlib
+    from . import catalog, recipes
+
+    def sig(path):
+        p = Path(path)
+        return hashlib.sha256(p.read_bytes()).hexdigest()[:16] if p.is_file() else None
+
+    params = r.merged(given)
+    imgs = job.image_paths()
+    for p in r.params:
+        if p.type == "image" and p.name not in given and p.image_kind in imgs:
+            params[p.name] = str(imgs[p.image_kind].resolve())
+    if measured := job.measured():
+        from .measure import SIZE_PARAMS
+        name = SIZE_PARAMS.get(r.name)
+        p = r.param(name) if name else None
+        if p and name not in given:
+            size = round(float(measured["object"]["long_mm"]), 1)
+            if p.min is not None:
+                size = max(size, float(p.min))
+            params[name] = min(size, float(p.max)) if p.max is not None else size
+    try:
+        from .printable import VERSION
+    except ModuleNotFoundError as exc:
+        if exc.name != __package__ + ".printable":
+            raise
+        VERSION = 1  # Initial print rules for the staged catalog.
+    files = {k: sig(v) for k, v in params.items() if v and r.param(k) and r.param(k).type == "image"}
+    stamp = {"recipe": r.name, "params": params, "files": files, "source": sig(r.scad),
+             "photos": [sig(p) for p in job.photos()], "print": VERSION}
+    own = catalog.job_products(job.root)
+    if own and recipes.catalog_param(r) is not None:
+        stamp["products"] = {s: sig(job.root / "products" / f"{s}.json") for s in sorted(own)}
+    return stamp

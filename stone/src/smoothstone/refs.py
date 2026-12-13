@@ -70,8 +70,8 @@ class Material:
 
 
 MATERIALS = {
-    "PLA": Material("pla", "PLA", r"\bpla\b(?!\s*(\+|plus|pro))"),
-    "PLA+": Material("pla-plus", "PLA+ (tough PLA)", r"\bpla\s*(\+|plus|pro)|\btough\s+pla\b"),
+    "PLA+": Material("pla-plus", "PLA+ (tough PLA)", r"\bpla\s*(\+|plus\b|pro\b)|\btough\s+pla\b"),
+    "PLA": Material("pla", "PLA", r"\bpla\b"),
     "PETG": Material("petg", "PETG", r"\bpetg\b"),
     "ASA": Material("asa", "ASA", r"\basa\b"),
     "ABS": Material("abs", "ABS", r"\babs\b"),
