@@ -94,8 +94,9 @@ def engineering(r: rc.Recipe, params: dict, log: str) -> dict | None:
 def write(build_dir: Path, r: rc.Recipe, params: dict, log: str) -> Path | None:
     """Write build_dir/engineering.json for a fitted part; None when the recipe is not one."""
     eng = engineering(r, params, log)
-    if eng is None:
-        return None
     out = Path(build_dir) / "engineering.json"
+    if eng is None:
+        out.unlink(missing_ok=True)
+        return None
     out.write_text(json.dumps(eng, indent=1) + "\n")
     return out

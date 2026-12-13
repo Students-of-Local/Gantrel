@@ -30,6 +30,8 @@ from pathlib import Path
 
 import numpy as np
 
+from .job import Job
+
 W, H, FPS = 1080, 1920, 30
 SAFE_TOP, SAFE_BOTTOM = 200, 1620  # X draws its own controls over the top 200 and bottom 300 px
 FADE = 6  # frames of cross-fade at each card change
@@ -134,6 +136,21 @@ def redact(cmd: str) -> str:
     return PATH.sub(lambda m: "…/" + m.group(0).rstrip("/").rsplit("/", 1)[-1], cmd)
 
 
+PRIVATE = re.compile(
+    r"(?i)(?:\b(?:[\w-]*(?:token|password|passwd|secret|api[-_]?key|authorization)|key)\s*[:=]|"
+    r"--[\w-]*(?:key|secret|password|token|auth)\b|\bbearer\s+|\b(?:sk-|gh[pousr]_)[\w-]{12,}|"
+    r"\b[\w.+-]+@[\w.-]+\.[a-z]{2,}\b|(?:\b[a-z]:[\\/]|\\\\)|(?<![\w…])(?:~?\/|\.\.?/)[\w.-])"
+)
+PUBLIC_COMMANDS = {"new", "status", "recipes", "show", "set", "image", "find", "build", "colors", "check",
+                   "view", "preview", "done", "help", "measure", "reset", "ask", "printer", "material"}
+
+
+def public_text(text: str) -> str:
+    if PRIVATE.search(text) or any(ord(c) < 32 for c in text):
+        raise VideoProblem("private information in the run log: remove it before making a clip")
+    return text
+
+
 def commands(log: dict) -> list[tuple[str, list[str]]]:
     """(command, the lines stone printed) for every tool call of the run, in order."""
     out = []
@@ -211,17 +228,25 @@ def make_plan(job_root: Path, log: dict) -> Plan:
     except (KeyError, ValueError):
         date = ""
     subs = [subcommand(c) for c, _ in cmds]
+    public_text(request)
+    public_text(model)
+    for (command, _), (sub, _) in zip(cmds, subs):
+        if command.split()[0] != "stone" or sub not in PUBLIC_COMMANDS:
+            raise VideoProblem("unrecognized command in the public clip")
+        public_text(redact(command))
     i_find = max((i for i, (sub, _) in enumerate(subs) if sub == "find"), default=None)
-    i_build = max((i for i, (c, r) in enumerate(cmds) if subs[i][0] == "build" and any(ln.startswith("Size:") for ln in r)),
-                  default=None)
-    i_colors = max((i for i, (c, r) in enumerate(cmds) if subs[i][0] == "colors"
-                    and any(ln.startswith("NEXT: none") for ln in r)), default=None)
-    if i_build is None or i_colors is None:
+    i_build = max((i for i, (sub, _) in enumerate(subs) if sub == "build"), default=None)
+    i_colors = max((i for i, (sub, _) in enumerate(subs) if sub == "colors"), default=None)
+    if (i_build is None or i_colors is None or i_colors <= i_build
+            or any(sub in {"find", "image", "new", "set"} for sub, _ in subs[i_build + 1:])
+            or not any(ln.startswith("Size:") for ln in cmds[i_build][1])
+            or not any(ln.startswith("NEXT: none") for ln in cmds[i_colors][1])
+            or any(ln.startswith(("FIX:", "FAIL ")) for i in (i_build, i_colors) for ln in cmds[i][1])):
         raise VideoProblem("the run log has no passing build and colors: the clip shows a finished part")
     cut = i_find + 1 if i_find is not None and i_find < i_build else i_build
     ws1 = [(redact(c), excerpt(r)) for c, r in cmds[:cut]]
     find = None
-    photos = sorted((job_root / "image" / "found").glob("photo_*.jpg"))
+    photos = Job(job_root).found_photos()
     if i_find is not None and photos:
         c, r = cmds[i_find]
         drawn = tuple(f"{p.name}:" for p in photos[:3])  # the credits of the photos on screen, no others
@@ -241,7 +266,12 @@ def make_plan(job_root: Path, log: dict) -> Plan:
     checks_c = [ln for ln in col_r if (ln.startswith(("filament ", "PASS ", "NEXT:"))) and not has_path(ln)]
     asked = [a.split("=", 1) for a in subs[i_colors][1] if "=" in a and not a.startswith("-")]
     paint = ", ".join(("the rest" if k == "rest" else k) + " " + v for k, v in asked)
-    return Plan(request, model, date, ws1, find, design, [(build_c, checks_b), (col_c, checks_c)], paint,
+    checks = [(build_c, checks_b), (col_c, checks_c)]
+    for item in [*ws1, find, design, *checks]:
+        if item:
+            for line in item[1]:
+                public_text(line)
+    return Plan(request, model, date, ws1, find, design, checks, public_text(paint),
                 photos, style, (job_root / "image" / "figure").is_dir())
 
 
@@ -447,7 +477,7 @@ def paint_npz(job_root: Path, out: Path) -> dict:
     V, F, codes, main = C.read_3mf(f3)
     fil = np.array([C.decode_paint(c) if c else main for c in codes], np.int32)
     st = json.loads((job_root / "status.json").read_text()).get("colors") or {}
-    names = [str(x) for x in st.get("filaments") or []]
+    names = [public_text(str(x)) for x in st.get("filaments") or []]
     if not names or fil.max() > len(names):
         raise VideoProblem("the job's colors do not name every filament in its 3MF")
     rgb = np.array([C.filament_rgb(n) or (150, 150, 150) for n in names], np.uint8)
@@ -1294,7 +1324,7 @@ def make_series(items: list[tuple[Path, Path]], out: Path, turn: int = SERIES_TU
             plan.style = painted_design(plan.style, d / "mesh.npz", plinth_top(job_root), d / "design.png")
         wide = turntable(d / "mesh.npz", d / "turn", turn, log=d / "blender.log")
         narrow = turntable(d / "mesh.npz", d / "turn3", turn, log=d / "blender3.log", size=narrow_size(len(items)))
-        runs.append(Run(plan, log, label_of(job_root), wide, narrow, paint["filaments"]))
+        runs.append(Run(plan, log, public_text(label_of(job_root)), wide, narrow, paint["filaments"]))
         info.append({"job": str(job_root), "log": str(log_path), "label": runs[-1].label, "request": plan.request,
                      "paint": paint, "paint_words": plan.paint})
     sh = compose_series(runs)

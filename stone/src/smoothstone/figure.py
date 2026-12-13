@@ -155,13 +155,10 @@ def prompt(style: str, who: str = "person", extra: str = "", glasses: bool | Non
 
 
 def _digest(*parts) -> str:
-    h = hashlib.sha256()
-    for p in parts:
-        if isinstance(p, Path):
-            h.update(p.read_bytes())
-        else:
-            h.update(str(p).encode())
-    return h.hexdigest()[:16]
+    fields = [{"photo": hashlib.sha256(p.read_bytes()).hexdigest()} if isinstance(p, Path) else p
+              for p in parts]
+    return hashlib.sha256(json.dumps(fields, sort_keys=True).encode()).hexdigest()[:16]
+
 
 
 def _mflux_bin() -> Path:
@@ -248,17 +245,19 @@ def screen(photos: list[Path], who: str, folder: Path, say=print) -> tuple[list[
 
     Only the first photo sets the likeness, so a photo of a car or a protein that came back for a
     name must not lead. The answers are kept in folder, so a rebuild asks nothing."""
+    if who == "person":
+        photos = [p for p in photos if p.name.startswith("source.")] or photos
     if who not in ("person", "animal"):
         return photos, None
     memo = folder / f"screen-{_digest(*photos, who)}.json"
-    if memo.exists():
-        seen = json.loads(memo.read_text())
-    else:
+    from .job import read_json, write_json
+    seen = read_json(memo)
+    if not isinstance(seen, list) or len(seen) != len(photos) or not all(isinstance(t, dict) for t in seen):
         seen = traits(photos, who, folder / "screen.log")
         if seen is None:
             return photos, None
         folder.mkdir(parents=True, exist_ok=True)
-        memo.write_text(json.dumps(seen))
+        write_json(memo, seen)
     # a photo the owner gave is theirs to trust: a small or side-on face can read as none
     keep = [(p, t) for p, t in zip(photos, seen) if t.get("face") or p.name.startswith("source.")]
     if not keep:
@@ -277,7 +276,7 @@ def style_checked(photos: list[Path], out: Path, style_name: str, who: str, seed
     a beard or a hat, or drifted SKIN_DRIFT from the photos' skin (skin_ita), is styled again with
     the next seed, and the closest of STYLE_TRIES is kept."""
     best, plain, named = None, False, None
-    check = bool(want) and any(k in want for k in KEEP)  # nothing to hold a render to otherwise
+    check = bool(want) and (want.get("face") or any(k in want for k in KEEP))  # nothing to hold a render to otherwise
     for i in range(STYLE_TRIES if check else 1):
         s = seed + i
         o = out.with_name(f"style-{s}.png") if check else out
@@ -287,9 +286,14 @@ def style_checked(photos: list[Path], out: Path, style_name: str, who: str, seed
         if not check:
             return o
         got = (traits([o], who, out.with_name("check.log")) or [None])[0]
-        if got is None:  # the check could not run: keep this one
-            best = (o, [])
+        if got is None:  # the check could not run: prefer an already verified face
+            if want.get("face"):
+                continue
+            best = best or (o, [])
             break
+        if want.get("face") and not got.get("face"):
+            say(f"No face detected in the render for seed {s}.")
+            continue
         miss = [k for k in KEEP if k in want and k in got and bool(got[k]) != bool(want[k])]
         miss += ["lettering"] if got.get("lettering") else []  # never wanted, whatever the photo has
         drift = None
@@ -317,6 +321,8 @@ def style_checked(photos: list[Path], out: Path, style_name: str, who: str, seed
             say(f"The render {how}, unlike the photo; styling again{again} with seed {s + 1}.")
         else:
             say(f"The render {how}, unlike the photo, in all {STYLE_TRIES} tries; keeping the closest.")
+    if best is None:
+        raise FigureProblem("no styled render retained the face from the reference photo")
     _landed(out, lambda tmp: shutil.copyfile(best[0], tmp))
     out.with_name("check.json").write_text(json.dumps({"want": want, "kept": best[0].name,
                                                        "differs": best[1]}, indent=1))
@@ -466,7 +472,11 @@ def repair(src: Path, out: Path, max_faces: int = 250_000) -> dict:
     m.merge_vertices()
     parts = m.split(only_watertight=False)
     if len(parts) > 1:
-        m = max(parts, key=lambda p: abs(p.volume) if p.is_watertight else p.area * 1e-3)
+        # Compare like units. An open main body can dwarf a watertight fragment.
+        if all(p.is_watertight for p in parts):
+            m = max(parts, key=lambda p: abs(p.volume))
+        else:
+            m = max(parts, key=lambda p: p.area)
     if not m.is_watertight:
         trimesh.repair.fill_holes(m)
     if not m.is_watertight:
@@ -720,7 +730,7 @@ def make(photos: list[Path], folder: Path, style_name: str = "chibi", who: str =
     if not photos:
         raise FigureProblem("no photos, run stone find or stone image first")
     photos, want = screen(list(photos), who, folder, say)
-    key = _digest(*photos, style_name, who, seed, extra,
+    key = _digest(*photos, style_name, who, seed, extra, want, os.environ.get("STONE_STYLE_REFS", "1"),
                   prompt(style_name, who, extra, (want or {}).get("glasses"),
                          heavy=bool((want or {}).get("heavy"))))
     folder = folder / key
@@ -752,20 +762,20 @@ def make(photos: list[Path], folder: Path, style_name: str = "chibi", who: str =
     mesh = folder / "lift.glb"
     fig = folder / "figure.stl"
     grid = folder / "lift-octree.txt"  # a lift on a coarser grid is lifted again
-    if mesh.exists() and (grid.read_text().strip() if grid.exists() else "256") != lift_octree():
-        mesh.unlink()
-        for f in (fig, folder / "body.stl", folder / "graft.json"):
+    done = folder / "graft.json"
+    body = folder / "body.stl"
+    head_on = who == "person" and style_name in GRAFT_STYLES and os.environ.get("STONE_HEAD_GRAFT", "1") != "0"
+    if not mesh.exists() or not grid.exists() or grid.read_text().strip() != lift_octree():
+        # Clear the marker first so an interruption also invalidates the head on retry.
+        for f in (grid, mesh, body, fig, done, folder / "head.glb", folder / "head.stl",
+                  folder / "body.json", folder / "head.json"):
             f.unlink(missing_ok=True)
-    if not mesh.exists():
         say("Lifting the render to 3D (Hunyuan3D-2mini, about 5 minutes)...")
         lift(render, mesh, seed)
-        grid.write_text(lift_octree() + "\n")
-    done = folder / "graft.json"  # what the head graft did, so a build does not try it again
-    head_on = (who == "person" and style_name in GRAFT_STYLES and os.environ.get("STONE_HEAD_GRAFT", "1") != "0")
-    if fig.exists() and head_on and not done.exists():
-        fig.unlink()  # made before the head graft: graft it now
-    if not fig.exists():
-        body = folder / "body.stl"
+        _landed(grid, lambda tmp: tmp.write_text(lift_octree() + "\n"))
+    if not fig.exists() or not done.exists() or json.loads(done.read_text()).get("enabled") != head_on:
+        done.unlink(missing_ok=True)
+        fig.unlink(missing_ok=True)
         if not body.exists():
             repair(mesh, body)
         res = {"used": False, "why": "off"}
@@ -784,9 +794,8 @@ def make(photos: list[Path], folder: Path, style_name: str = "chibi", who: str =
             if not res["used"]:
                 say(f"The figure keeps its own head ({res['why']}).")
         if not fig.exists():
-            shutil.copyfile(body, fig)
-        if head_on:
-            done.write_text(json.dumps(res, indent=1) + "\n")
+            _landed(fig, lambda tmp: shutil.copyfile(body, tmp))
+        _landed(done, lambda tmp: tmp.write_text(json.dumps(dict(res, enabled=head_on), indent=1) + "\n"))
     latest = folder.parent / "latest.txt"
     latest.write_text(str(fig) + "\n")
     return fig

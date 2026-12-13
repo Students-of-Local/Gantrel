@@ -253,6 +253,8 @@ def suggest_full(r: rc.Recipe, request: str) -> tuple[dict, list[str]]:
             v = float(raw) * UNITS.get((u or last).lower(), 1.0)
             if _fits(p, v):
                 out[p.name] = int(v) if p.type == "int" or v.is_integer() else round(v, 2)
+            else:
+                asks.append(f"{p.name} ({v:g} mm outside {p.range_text()})")
         taken.update(i for i, n in enumerate(nums) if n[2] < m.end() and n[3] > m.start())
     for i, (v, kind, s, e) in enumerate(nums):
         if i in taken:
@@ -310,14 +312,16 @@ def suggest_full(r: rc.Recipe, request: str) -> tuple[dict, list[str]]:
     for score, _, i, name, v in sorted(cands, reverse=True):
         if i in used_n or name in used_p:
             continue
-        used_n.add(i)
-        used_p.add(name)
         p = r.param(name)
         add = float(getattr(p, "fit_add", 0) or 0)
         s_, e_ = nums[i][2], nums[i][3]
         at = _words(request[max(0, s_ - 20):s_])[-2:] + _words(request[e_:e_ + 25])[:1]
         if add and _stem(name.split("_")[0]) not in at:
             v = float(v) + add  # "5 mm cables": the slot gets the recipe's clearance on top
+        if not _fits(p, v):
+            continue
+        used_n.add(i)
+        used_p.add(name)
         out[name] = int(v) if float(v).is_integer() else round(float(v), 2)
         # "16 mm square": the same size for the matching _w and _h pair
         s0, e0 = nums[i][2], nums[i][3]

@@ -17,7 +17,7 @@ Writes build/fail.mp4, fail_sheet.png and fail.json.
 
 from __future__ import annotations
 
-import json
+import shutil
 import math
 import subprocess
 import time
@@ -121,13 +121,16 @@ def inputs(tp, material: str = "PLA", clean: float = 1.0, enclosed: bool = True,
     from scipy import ndimage
 
     F = timelapse.gcode.FEATURES
+    if not all(np.isfinite(a).all() for a in (tp.p0, tp.p1, tp.width, tp.layer_z)):
+        raise ValueError("playback needs finite toolpath coordinates and widths")
     ext, skirt = tp.extruding() & (tp.layer >= 0), moves_of(tp, "skirt")
     sup = moves_of(tp, "support", "support interface")
     z = np.asarray(tp.layer_z, float)
     thick = float(np.median(np.diff(z))) if len(z) > 1 else float(z[0]) if len(z) else 0.2  # the first layer may differ
     masks = lambda of, z, **kw: failsim.inputs_from_segments(  # noqa: E731  # every move sizes the grid, some are drawn
         tp.p0[ext, :2], tp.p1[ext, :2], tp.width[ext], np.where(of, tp.layer, -1)[ext], z, **kw)
-    inp = masks(ext & ~skirt & ~moves_of(tp, "prime tower"), z, layer_t=layer_times(tp), layer=thick, clean=clean, supports=bool(sup.any()), enclosed=enclosed)
+    inp = masks(ext & ~skirt & ~moves_of(tp, "prime tower"), z, layer_t=layer_times(tp), layer=thick, clean=clean, supports=bool(sup.any()),
+                local_supports=True, enclosed=enclosed)
     inp = replace(inp, **settings(tp, material, enclosed, heat, prof))
     part, whose = ext & tp.part(), printers.short_name(prof or printers.get("creality_k2"))
     fed, took = (tp.p1 - tp.p0)[part, 3] * math.pi * (tp.fil_mm / 2) ** 2, np.maximum(tp.t1 - tp.t0, 1e-9)[part]
@@ -147,6 +150,7 @@ def inputs(tp, material: str = "PLA", clean: float = 1.0, enclosed: bool = True,
         sel, mk = infill & (tp.layer == i), inp.masks[i]
         a, d = tp.p0[sel, :2], tp.p1[sel, :2] - tp.p0[sel, :2]
         n = int(np.ceil(np.linalg.norm(d, axis=1).max() / inp.cell)) + 1
+        failsim._budget(mk.shape, len(z), (n + 1) * len(a), len(a))
         at = ((a + d * np.linspace(0, 1, n + 1)[:, None, None]).reshape(-1, 2) - inp.origin) // inp.cell
         near = np.zeros(mk.shape, bool)
         near[at[:, 1].astype(int), at[:, 0].astype(int)] = True
@@ -255,6 +259,21 @@ class Story:
             skirt[skirt] &= ~((tp.layer[skirt] == 0) & inp.brim[self.px(tp.p1[skirt, :3])])
         self.prints = tp.extruding() & (tp.layer >= 0)
         self.ext = self.prints & ~skirt & ~moves_of(tp, "prime tower")
+        if self.kind == "detach" and (feet := fail.numbers.get("footprints")):
+            masks = next(ms for ids, _, ms in failsim.body_windows(inp.masks) if ids == feet)
+            self.inp = replace(inp, masks=masks)
+            rows, cols = self.px((tp.p0 + tp.p1) / 2)
+            held = inp.masks[self.L] & ~masks[self.L]
+            for i in range(len(inp.masks)):
+                moves = self.ext & (tp.layer == i)
+                if i > self.L:
+                    held = inp.masks[i] & (_dist(held, self.cell) <= self.rch)
+                    stable = held[rows[moves], cols[moves]]
+                    for end in (tp.p0, tp.p1):
+                        stable &= held[self.px(end[moves])]
+                    self.ext[moves] = ~stable
+                else:
+                    self.ext[moves] = masks[i][rows[moves], cols[moves]]
         self.links: list[tuple] = []  # (from layer, A, B, width): fallen strands, for good
         self.rod, self.live = None, {}  # the strand on the nozzle, and where it was when each layer ended
         self.blob, self.blobs, self.left = 0.0, {}, 0.0  # mm3 on the nozzle, by layer; s of printing left out
@@ -537,7 +556,12 @@ class Story:
         tp, T, (h, w) = self.tp, self.mats[-1], self.field.shape
         lo = np.minimum(0.0, self.origin)
         hi = np.maximum(self.bed, np.add(self.origin, (w * self.cell, h * self.cell)))
-        self.origin, self.field = tuple(lo), np.zeros(tuple(np.ceil((hi - lo) / self.cell).astype(int)[::-1] + 1))
+        span = (hi - lo) / self.cell
+        if not np.isfinite(span).all():
+            raise ValueError("playback needs a finite bed and toolpath extent")
+        shape = tuple(math.ceil(d) + 1 for d in span[::-1])
+        failsim._budget(shape, len(self.inp.masks))
+        self.origin, self.field = tuple(lo), np.zeros(shape)
         on = self.prints & (tp.layer <= self.L)
         self.lay(np.flatnonzero(on & self.ext), T)
         self.lay(np.flatnonzero(on & ~self.ext))
@@ -754,7 +778,12 @@ def cmd(args, job, prof, out):
         note.append(failsim.note(f"{mat.lower()}.set"))
     heat = file == mat or bool(own) and not file  # the file's is for this plastic
     clean = failsim.fact("contamination") if args.plate == "dirty" else 1.0
-    inp = inputs(tp, mat, clean, prof.get("enclosed", True), heat, prof)
+    try:
+        inp = inputs(tp, mat, clean, prof.get("enclosed", True), heat, prof)
+    except ValueError as exc:
+        out.fix(str(exc))
+        out.next = "Use a smaller print or a coarser toolpath."
+        return out
     if args.live:
         inp = live(inp, prof)
     fails = failsim.predict(inp)
@@ -806,26 +835,27 @@ def cmd(args, job, prof, out):
         return out
     dest = timelapse.out_dir(args, job, f)
     rgb = timelapse.color(job)[1]
-    scene, frs, extra, first, st = plan(tp, inp, fail, rgb, prof["build_volume_mm"][:2])
     label = "MODEL, not a recording" + (": what-if" if what_if else "") + f": {WHAT[fail.kind]}"
     mp4, png, js = dest / "fail.mp4", dest / "fail_sheet.png", dest / "fail.json"
+    stage = None
     try:
+        stage = timelapse.staging(dest, js.stem)
+        scene, frs, extra, first, st = plan(tp, inp, fail, rgb, prof["build_volume_mm"][:2])
         cam = timelapse.camera(job, prof)
         size = (timelapse.SIZE[0], int(round(timelapse.SIZE[0] / timelapse.aspect(cam.get("aspect")) / 2)) * 2)
-        files = timelapse.render(scene, frs, prof, cam, dest / "fail", rgb, args.night, size, extras=lambda k, fr: extra[k],
+        files = timelapse.render(scene, frs, prof, cam, stage / "frames", rgb, args.night, size, extras=lambda k, fr: extra[k],
                                  log=job.log if job.exists() else None)
         for p in files[first:]:
             caption(p, label)
-        secs = timelapse.video(files, mp4, args.seconds)
+        secs = timelapse.video(files, stage / "output" / mp4.name, args.seconds)
         pick = list(range(max(0, first - 2), first)) + sorted(set(np.linspace(first, len(files) - 1, 7).round().astype(int).tolist()))
-        timelapse.sheet(files, frs, png, pick=pick)
+        timelapse.sheet(files, frs, stage / "output" / png.name, pick=pick)
     except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as e:
         out.fix(f"no video: {timelapse.why(e)}")
         out.next = done if not what_if else "none, the what-if is above"
+        if stage:
+            shutil.rmtree(stage, ignore_errors=True)
         return out
-    finally:
-        for x in (dest / "fail").glob("*.npz"):
-            x.unlink()
     data = {"model_not_recording": True, "mode": mode, "what_if": what_if, "kind": fail.kind, "taxonomy": fail.taxonomy,
             "filament": filament(tp, fail.time or 0.0, inp.material.density),
             "what": WHAT[fail.kind], "layer": fail.layer, "layer_number": (fail.layer or 0) + 1, "z_mm": fail.z,
@@ -836,7 +866,8 @@ def cmd(args, job, prof, out):
             "first_failure_frame": str(files[first].relative_to(dest)),
             "frames": [{"t_s": round(fr["t_s"], 2), "layer": fr["layer"], "z_mm": fr["z_mm"], "failing": k >= first,
                         "frame": str(p.relative_to(dest))} for k, (fr, p) in enumerate(zip(frs, files))]}
-    js.write_text(json.dumps(data, indent=1, default=float))
+    if not timelapse.publish(stage, js, data, out):
+        return out
     out.add(f"Video: {mp4} ({len(files)} frames, {secs:.1f} s; from layer {(fail.layer or 0) + 1} on: the model, closer in, "
             "only the nozzle drawn)")
     if st.links:

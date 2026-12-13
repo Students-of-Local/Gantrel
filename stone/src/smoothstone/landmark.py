@@ -42,11 +42,11 @@ parse_length = length
 
 
 def _section(rings):
-    """Keep surveyed coordinates, clean repeats, and give holes opposite winding."""
+    """Keep surveyed coordinates. Nested rings cut holes and disjoint wings remain solid."""
     import manifold3d as m3
 
     contours = []
-    for i, ring in enumerate(rings or []):
+    for ring in rings or []:
         p = np.asarray(ring, float)
         if p.ndim != 2 or p.shape[1] != 2 or not np.isfinite(p).all():
             continue
@@ -59,10 +59,8 @@ def _section(rings):
         area = float(np.sum(p[:, 0] * np.roll(p[:, 1], -1) - p[:, 1] * np.roll(p[:, 0], -1))) / 2
         if abs(area) < 1e-8:
             continue
-        if (area > 0) != (i == 0):
-            p = p[::-1]
         contours.append(p)
-    return m3.CrossSection(contours)
+    return m3.CrossSection(contours, m3.FillRule.EvenOdd)
 
 
 def _union(solids):
@@ -133,6 +131,18 @@ LEAST_SHARE, SPLIT_SHARE = .4, .6  # of its plan that a map must draw, and that 
 THIN = .025  # half the width, against the side of a square as large as the plan, of a strip that joins nothing
 
 
+def _elevations(tags):
+    h = length(tags.get("height") or tags.get("building:height"))
+    levels = _levels(tags.get("building:levels"))
+    lo = length(tags.get("min_height"))
+    if lo is None:
+        ml = _levels(tags.get("building:min_level"))
+        lo = ml * 4 if ml else 0
+    if h is None and levels:
+        h = max(lo + 4, levels * 4)
+    return h, lo
+
+
 def resolve_parts(parts, refs):
     """Resolve dimensions conservatively and return public records plus sections."""
     prepared = []
@@ -141,14 +151,7 @@ def resolve_parts(parts, refs):
         if cs.is_empty() or cs.area() < .001:
             continue
         tags = part.get("tags", {})
-        h = length(tags.get("height") or tags.get("building:height"))
-        levels = _levels(tags.get("building:levels"))
-        lo = length(tags.get("min_height"))
-        if lo is None:
-            ml = _levels(tags.get("building:min_level"))
-            lo = ml * 4 if ml else 0
-        if h is None and levels:
-            h = max(lo + 4, levels * 4)
+        h, lo = _elevations(tags)
         prepared.append((part, cs, h, lo))
     known = [h for _, _, h, lo in prepared if h is not None and h > lo]
     if not known:
@@ -185,8 +188,9 @@ def resolve_parts(parts, refs):
         raw_h = length(t.get("height") or t.get("building:height"))
         reason = twin_reason = None
         hsource = source
+        levels = _levels(t.get("building:levels")) if raw_h is None else None
         if raw_h is None:
-            if _levels(t.get("building:levels")):
+            if levels:
                 reason = "building:levels multiplied by 4 metres per level"
             elif i == candidate:
                 h = real
@@ -235,6 +239,8 @@ def resolve_parts(parts, refs):
                "roof_height": _fact(rh, source, rreason is not None, rreason or ("flat roof" if not rh else None)),
                "roof_shape": roof, "spire": bool(roof in ("pyramidal", "onion") and rh > math.sqrt(cs.area())),
                "source": source, "tags": dict(t), "footprint": part.get("footprint", [])}
+        if levels:
+            rec["height"]["levels"] = levels
         records.append(rec)
         sections.append(cs)
     return records, sections
@@ -458,10 +464,9 @@ def _scale(sections, records, target, reach=0.):
     mode = target["mode"]
     if mode == "fit":
         # 0.98 matches the shared fitting allowance, including the plinth.
-        bx, by = sorted(target["bed"][:2])
-        ex, ey = sorted(ext)
-        width, height = by * .98 - .04 - reach, target["bed"][2] * .98 - 2
-        scale = min((bx * .98 - .04) / ex, width / ey, height / high)
+        # The STL retains the map axes. Its oriented bounding rectangle may not fit that way.
+        available = np.array(target["bed"][:2]) * .98 - .04 - reach
+        scale = min(*(available / (np.ptp(points, axis=0) + .02)), (target["bed"][2] * .98 - 2) / high)
     else:
         mm = target["mm"]
         vertical, horizontal = (mm - 2) / high, (mm - .04 - reach) / max(ext)
@@ -562,11 +567,14 @@ def _anchor(man, notes):
         raise LandmarkProblem("mapped geometry contains no printable solids; review refs/landmark.json.")
     pieces.sort(key=lambda c: c.bounding_box()[2])
     base = pieces[0]
+    slices_left = 100_000
     for piece in pieces[1:]:
         box = piece.bounding_box()
         bottom, height = box[2], box[5] - box[2]
         if not all(math.isfinite(v) for v in box) or height <= 0:
             raise LandmarkProblem("a mapped part has invalid bounds; review refs/landmark.json.")
+        if bottom > 10_000:
+            raise LandmarkProblem("mapped elevation exceeds the print support search range")
         if bottom <= 2.02:
             base = _union([base, piece])
             continue
@@ -579,7 +587,11 @@ def _anchor(man, notes):
         if foot is None:
             raise LandmarkProblem("an elevated mapped part has no usable bottom section; review refs/landmark.json.")
         landing, room = None, None
-        for z in np.arange(bottom - .04, .5, -.5):
+        for step in range(math.ceil((bottom - .54) * 2)):
+            slices_left -= 1
+            if slices_left < 0:
+                raise LandmarkProblem("mapped elevation search exceeds the slice budget")
+            z = bottom - .04 - step * .5
             overlap = foot ^ base.slice(float(z))
             if not overlap.is_empty() and overlap.area() > .2:
                 landing, room = float(z), overlap
@@ -665,6 +677,7 @@ def generate(name: str, job_root: Path, bed, size=None, detail=None, *, ref_pack
     save()
     extra, extra_sections, openings = landmark_parts.read(pack, refs)
     replace = pack.get("parts", {}).get("replace", "none")
+    protected = []
     if replace == "all":
         data = {"outline": [], "parts": [], "source": pack["parts"]["source"], "tags": {}, "linked_towers": []}
     else:
@@ -674,6 +687,7 @@ def generate(name: str, job_root: Path, bed, size=None, detail=None, *, ref_pack
             if set(replace) - mapped:
                 raise LandmarkProblem(f"Reference parts: the map has no part {min(set(replace) - mapped)} to replace.")
             for key in ("parts", "linked_towers"):
+                protected.extend(_section(p["footprint"]) for p in data[key] if p["id"] in replace)
                 data[key] = [p for p in data[key] if p["id"] not in replace]
     refs.update(geometry_source=data.get("source"), outline=data.get("outline", []),
                 mapped_parts=data.get("parts", []))
@@ -684,6 +698,8 @@ def generate(name: str, job_root: Path, bed, size=None, detail=None, *, ref_pack
         width, length_ = sorted(spans)
         refs["reference_dimensions_m"] = {"length": float(length_), "width": float(width), "source": data["source"]}
     records, sections = resolve_parts(data.get("parts", []), refs)
+    if protected and data["parts"] and not records:
+        raise LandmarkProblem("no usable heights for the remaining mapped parts after replacement")
     refs["parts"] = records
     refs["parts_schema"] = {"id": "OSM or generated identifier", "type": "way, relation or reference", "height": "{metres, source, guessed, reason?}",
                             "min_height": "{metres, source, guessed, reason?}", "roof_height": "{metres, source, guessed, reason?}",
@@ -692,7 +708,7 @@ def generate(name: str, job_root: Path, bed, size=None, detail=None, *, ref_pack
                             "tags": "all source tags", "footprint": "outer ring then holes, local east/north metres"}
     save()
     refs["feature_sources"].extend(source for _, _, source, *_ in openings)
-    measured = [cs for p, cs in zip(records, sections) if not p["height"]["guessed"] or "building:levels" in p["tags"]]
+    measured = [cs for p, cs in zip(records, sections) if not p["height"]["guessed"] or "levels" in p["height"]]
     mapped = m3.CrossSection.batch_boolean(sections, m3.OpType.Add)
     sourced = m3.CrossSection.batch_boolean(measured, m3.OpType.Add)
     coverage = (sourced ^ outline).area() / outline.area() if outline.area() > 0 else sourced.area() / max(mapped.area(), .001)
@@ -736,7 +752,8 @@ def generate(name: str, job_root: Path, bed, size=None, detail=None, *, ref_pack
     if records and not landmark_refs.load_pack(name, label=refs.get("label")) and not outline.is_empty():
         from .landmark_massing import infer_massing
 
-        records, sections, westward, changes = infer_massing(records, sections, outline, data, refs, target, keys)
+        records, sections, westward, changes = infer_massing(
+            records, sections, outline, data, refs, target, keys, protected=protected)
     records, sections, corrections = landmark_architecture.reconcile(records, sections, refs, pack, keys)
     changes.extend(corrections)
     records, sections = [*records, *extra], [*sections, *extra_sections]
@@ -772,7 +789,15 @@ def generate(name: str, job_root: Path, bed, size=None, detail=None, *, ref_pack
     ground = landmark_parts.plinth(pack, refs)
     if ground is not None and is_lattice:
         raise LandmarkProblem("Reference plinth: a lattice tower has its own base. Leave plinth out.")
-    scale = _scale([outline] if is_lattice and not outline.is_empty() else sections, records, target, reach)
+    if is_lattice:
+        if not refs.get("height") or outline.is_empty():
+            raise LandmarkProblem("a lattice requires a sourced summit height and a mapped outline")
+        summit = {"height": {"metres": refs["height"]}}
+        scale = _scale([outline, *extra_sections], [summit, *extra], target, reach)
+        if "height_comparison" in refs:
+            refs["height_comparison"].update(chosen_m=refs["height"], reason="The lattice uses the sourced summit.")
+    else:
+        scale = _scale(sections, records, target, reach)
     if ground is not None:  # the fixed-size piers stand on it, not past it
         scale = min(scale, _scale([*sections, ground], records, target))
     notes = ["Dimensions use local east/north metres, uniformly scaled to millimetres.",
@@ -893,6 +918,8 @@ def generate(name: str, job_root: Path, bed, size=None, detail=None, *, ref_pack
     if len(modelprint.to_manifold(mesh).decompose()) != 1:
         raise LandmarkProblem("mapped parts remain disconnected after print support repair; review refs/landmark.json.")
     mesh.apply_translation([0, 0, -mesh.bounds[0, 2]])
+    if target["mode"] == "fit" and np.any(mesh.extents > np.asarray(target["bed"])):
+        raise LandmarkProblem("landmark details extend beyond the printer bed, request a smaller size")
     md = root / "model"
     md.mkdir(parents=True, exist_ok=True)
     stl = md / "generated.stl"

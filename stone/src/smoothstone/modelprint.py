@@ -9,7 +9,10 @@ orientation that still fits the bed. A part with no flat face is laid on its fla
 
 from __future__ import annotations
 
+import hashlib
 import math
+import tempfile
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -393,16 +396,13 @@ def split(man, plan: dict, log: list[str]) -> list[Part]:
     for m, cell in cells:
         # one part per cell: a cut through several towers leaves them as pieces of one part, each
         # standing on its own cut face (the islands check finds any that does not)
-        keep = []
+        # An inward shell is a cavity. Keep the solid intact when removing tiny islands.
         for c in m.decompose():
-            if c.volume() < CRUMB:
+            if 0 < c.volume() < CRUMB:
+                m = m - c
                 crumbs += 1
-            else:
-                keep.append(c)
-        if keep:
-            import manifold3d as m3
-
-            parts.append(Part(m3.Manifold.compose(keep) if len(keep) > 1 else keep[0], cell, bodies=len(keep)))
+        if not m.is_empty():
+            parts.append(Part(m, cell, bodies=sum(c.volume() > 0 for c in m.decompose())))
     if crumbs:
         log.append(f"Left out {crumbs} crumbs under {CRUMB:g} mm3 that the cuts left.")
     parts.sort(key=lambda p: p.cell)
@@ -509,6 +509,11 @@ def joints(parts: list[Part], cuts: dict[int, list[float]], log: list[str]) -> l
     return out
 
 
+def _peg_cuts(joints):
+    counts = Counter(2 * d - PIN_SHORT for j in joints for _, _, d in j.pins)
+    return ", ".join(f"{count} at {length:g} mm" for length, count in sorted(counts.items()))
+
+
 def joint_line(j: Joint) -> str:
     where = f"cut at {'xyz'[j.axis]} {j.pos:.1f} mm"
     if j.kind == "pin":
@@ -517,7 +522,7 @@ def joint_line(j: Joint) -> str:
                 f"{PIN_HOLE:.1f} mm holes {deep} mm deep each side.")
     if j.kind == "peg":
         return (f"Parts {j.a} and {j.b} ({where}): {len(j.pins)} hole{'s' if len(j.pins) > 1 else ''} for a 1.75 mm "
-                f"filament peg ({PEG_HOLE:g} mm, {j.pins[0][2]:.0f} mm deep each side): too small for a printed pin.")
+                f"filament peg ({PEG_HOLE:g} mm holes), cut {_peg_cuts([j])}: too small for a printed pin.")
     return f"Parts {j.a} and {j.b} ({where}): {j.area:.0f} mm2 to glue, too small for a pin; line them up by eye."
 
 
@@ -720,7 +725,7 @@ def found_checks(path: str, bed, bodies: int = 1) -> dict:
     rep = slicer.slice_mesh(mesh, bed=tuple(bed))
     done: Future = Future()
     done.set_result(rep)
-    recipe = SimpleNamespace(max_bodies=bodies, max_overhang=1.0, skip={"bed_edge": "a found model's part"},
+    recipe = SimpleNamespace(name="found_model", max_bodies=bodies, max_overhang=1.0, skip={"bed_edge": "a found model's part"},
                              min_wall=0.0, supports=True, dims=None)
     res = check._check_rest(mesh, out, done, recipe, None, tuple(bed), None, bodies, 1.0)
     man = to_manifold(mesh)
@@ -832,7 +837,106 @@ def label_layout(png: Path, labels: list[tuple[str, tuple]]) -> None:
 def make(root: Path, request: str, bed_default, progress=None) -> dict:
     """Fit the job's found model to the printer. Returns {"ok", "lines", "fix", "parts", "files", ...}
     and writes the parts, the pins, build/model/parts.json, build/views.png and build/layout.png."""
-    import json
+    from .job import write_json
+
+    root = root.resolve()
+    bd = root / "build" / "model"
+    bd.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=bd) as tmp:
+        stage = Path(tmp) / "candidate"
+        stage.mkdir()
+        result = _fit(root, stage, request, bed_default, progress)
+        data = result["data"]
+        if result["ok"]:
+            _publish(root, stage, data)
+        else:
+            # Keep failed geometry available for inspection without changing the checked build.
+            failed = bd / ("failed-" + Path(tmp).name)
+            stage.rename(failed)
+            for item in _meshes(data):
+                item["file"] = str(failed / Path(item["file"]).name)
+            for key in ("views", "layout"):
+                if data[key]:
+                    data[key] = str(failed / Path(data[key]).name)
+            write_json(failed / "parts.json", data)
+            result["lines"] = [line.replace(str(bd / "parts.json"), str(failed / "parts.json"))
+                               for line in result["lines"]]
+        return dict(result, files=[p["file"] for p in data["parts"]],
+                    pins=data["pins"]["file"] if data["pins"] else None,
+                    views=Path(data["views"]) if data["views"] else None,
+                    layout=Path(data["layout"]) if data["layout"] else None)
+
+
+def _meshes(data):
+    return data["parts"] + ([data["pins"]] if data.get("pins") else [])
+
+
+def _digest(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def _publish(root, stage, data):
+    """Replace verified outputs only. Commit the manifest last, rolling back on a failed swap."""
+    from .job import _lock, read_json, write_json
+
+    manifest = root / "build" / "model" / "parts.json"
+    pending = {}
+    for item in _meshes(data):
+        src = Path(item["file"])
+        dst = root / src.name
+        pending[dst] = src
+        item.update(file=str(dst), sha256=_digest(src))
+    for key in ("views", "layout"):
+        if data[key]:
+            src = Path(data[key])
+            dst = root / "build" / src.name
+            pending[dst] = src
+            data[key] = str(dst)
+            data[key + "_sha256"] = _digest(src)
+    with _lock(manifest):
+        previous = read_json(manifest, {"parts": []}, strict=True)
+        owned = set()
+        for item in _meshes(previous):
+            dst = Path(item["file"])
+            if (dst.parent == root and dst.suffix == ".stl" and not dst.is_symlink()
+                    and dst.is_file() and item.get("sha256") == _digest(dst)):
+                owned.add(dst)
+        for key in ("views", "layout"):
+            dst = root / "build" / f"{key}.png"
+            if (dst in pending and previous.get(key) == str(dst) and not dst.is_symlink()
+                    and dst.is_file() and previous.get(key + "_sha256") == _digest(dst)):
+                owned.add(dst)
+        for dst in pending:
+            if dst.is_symlink() or (dst.exists() and (
+                    not dst.is_file() or dst not in owned)):
+                raise FileExistsError(f"refusing to replace an unverified file: {dst}")
+        backups, placed = {}, []
+        try:
+            for dst in owned | pending.keys():
+                if dst.exists():
+                    backup = stage / ("previous-" + dst.name)
+                    dst.replace(backup)
+                    backups[dst] = backup
+            for dst, src in pending.items():
+                src.replace(dst)
+                placed.append(dst)
+            write_json(manifest, data)
+        except BaseException:
+            try:
+                for dst in placed:
+                    if dst not in backups:
+                        dst.unlink(missing_ok=True)
+                for dst, backup in backups.items():
+                    backup.replace(dst)
+            except BaseException:
+                # Keep unrecovered originals outside TemporaryDirectory cleanup.
+                stage.rename(manifest.parent / ("recovery-" + stage.parent.name))
+                raise
+            raise
+
+
+def _fit(root, stage, request, bed_default, progress):
     import multiprocessing as mp
     from concurrent.futures import ProcessPoolExecutor
 
@@ -873,16 +977,13 @@ def make(root: Path, request: str, bed_default, progress=None) -> dict:
         # and the islands check still fails any that starts in the air
         parts, js = [Part(man, (0, 0, 0), 1, bodies=len(man.decompose()))], []
     bd = root / "build" / "model"
-    bd.mkdir(parents=True, exist_ok=True)
     name = models.slug(info.get("subject") or info.get("name") or "model")
-    for old in [*root.glob(f"{name}*.stl"), *root.glob("*_part*.stl"), *root.glob("*_pins.stl")]:
-        old.unlink(missing_ok=True)
     files, assembled, records = [], [], []
     for p in parts:
         tm = to_trimesh(p.man)
         assembled.append(tm.copy())
         flat, T, why = lay_flat(tm, bed)
-        f = root / (f"{name}.stl" if len(parts) == 1 else f"{name}_part{p.number}.stl")
+        f = stage / (f"{name}.stl" if len(parts) == 1 else f"{name}_part{p.number}.stl")
         written, shift, broken = export(flat, f)
         M = np.eye(4)
         M[:3, 3] = shift
@@ -900,7 +1001,7 @@ def make(root: Path, request: str, bed_default, progress=None) -> dict:
     pin_lengths = [2 * d - PIN_SHORT for j in js if j.kind == "pin" for _, _, d in j.pins]
     pins_file = None
     if pin_lengths:
-        pins_file = root / f"{name}_pins.stl"
+        pins_file = stage / f"{name}_pins.stl"
         pm = to_trimesh(pins_mesh(pin_lengths, bed))
         pm.export(str(pins_file))
     say(f"checking {len(files)} part{'s' if len(files) > 1 else ''}")
@@ -961,10 +1062,10 @@ def make(root: Path, request: str, bed_default, progress=None) -> dict:
         g, h = estimate(trimesh.load(str(pins_file), force="mesh"))
         grams, hours = grams + g, hours + h
     say("drawing the views")
-    views = render(assembled, [CLAY] * len(assembled), root / "build" / "views.png")
+    views = render(assembled, [CLAY] * len(assembled), stage / "views.png")
     laid = layout([trimesh.load(str(f), force="mesh", process=False) for f in files])
     cols = [PALETTE[i % len(PALETTE)] for i in range(len(laid))]
-    lay_png = render(laid, cols, root / "build" / "layout.png") if len(laid) > 1 or generated else None
+    lay_png = render(laid, cols, stage / "layout.png") if len(laid) > 1 or generated else None
     if lay_png:
         label_layout(lay_png, [(f"part {r['number']}", c) for r, c in zip(records, cols)])
     size = np.ptp(np.concatenate([m.bounds for m in assembled]), axis=0)
@@ -975,7 +1076,6 @@ def make(root: Path, request: str, bed_default, progress=None) -> dict:
                         "pins": [list(map(float, q)) for q in j.pins], "area": round(j.area, 1)} for j in js],
             "thin": [t_.__dict__ for t_ in thin], "grams": round(grams, 1), "hours": round(hours, 2), "passed": ok,
             "views": str(views) if views else None, "layout": str(lay_png) if lay_png else None}
-    (bd / "parts.json").write_text(json.dumps(data, indent=1))
     lines += log + thin_lines(thin, H, step)
     if js:
         kinds = {k: [j for j in js if j.kind == k] for k in ("pin", "peg", "glue")}
@@ -983,7 +1083,7 @@ def make(root: Path, request: str, bed_default, progress=None) -> dict:
         if kinds["pin"]:
             bits.append(f"{len(kinds['pin'])} with square pins")
         if kinds["peg"]:
-            bits.append(f"{len(kinds['peg'])} with 1.75 mm filament pegs ({pegs} pegs, cut {2 * PEG_DEPTH - 0.5:g} mm long)")
+            bits.append(f"{len(kinds['peg'])} with 1.75 mm filament pegs ({pegs} pegs, cut {_peg_cuts(kinds['peg'])})")
         if kinds["glue"]:
             bits.append(f"{len(kinds['glue'])} to glue only")
         lines.append(f"Joints: {len(js)}, " + ", ".join(bits) + f"; each listed in {bd / 'parts.json'}")
@@ -993,6 +1093,6 @@ def make(root: Path, request: str, bed_default, progress=None) -> dict:
     n = len(records)
     lines.append(f"Total: {n} part{'s' if n > 1 else ''}{' and the pins' if pins_file else ''}, about {grams:.0f} g "
                  f"of PLA and {hours:.1f} h (15% infill, two walls, 0.2 mm layers; your slicer's figure is exact)")
-    return {"ok": ok, "lines": lines, "fixes": fixes, "files": [str(f) for f in files],
+    return {"ok": ok, "lines": lines, "fixes": fixes,
             "broken": [r["number"] for r in records if r["saves_broken"]],
-            "pins": str(pins_file) if pins_file else None, "views": views, "layout": lay_png, "data": data}
+            "data": data}

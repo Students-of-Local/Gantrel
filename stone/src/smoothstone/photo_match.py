@@ -4,13 +4,14 @@ Optional: it needs the vision extra (`uv sync --extra vision`: open_clip, MIT, a
 model weights in the Hugging Face cache (`uv run python -m smoothstone.photo_match --fetch`, about 600 MB,
 once). Without either, stone doctor runs on the words and --looks and says the image match is off.
 STONE_IMAGE_MATCH=off turns it off (the tests do). The gallery's embeddings are cached in
-$XDG_CACHE_HOME/smoothstone, keyed by the model and labels.jsonl.
+$XDG_CACHE_HOME/smoothstone, keyed by the model, labels and image contents.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import sys
@@ -69,7 +70,10 @@ def embed(paths: list[Path]):
                     batch.append(prep(ImageOps.exif_transpose(im).convert("RGB")))  # as save_photo turns the query
             batch = torch.stack(batch)
             e = model.encode_image(batch)
-            out.append(e / e.norm(dim=-1, keepdim=True))
+            norms = e.norm(dim=-1, keepdim=True)
+            if not torch.isfinite(norms).all() or (norms == 0).any():
+                raise ValueError("Invalid image embedding")
+            out.append(e / norms)
     return torch.cat(out).numpy()
 
 
@@ -82,28 +86,52 @@ def group(file: str) -> str:
     return re.sub(r"-\d+$", "", file.rsplit(".", 1)[0])
 
 
-def gallery():
+def gallery(width=None):
     """The gallery's labels and embeddings, cached on disk."""
     import numpy as np
 
     rows = labels()
-    key = hashlib.sha1((MODEL + TAG + (GALLERY / "labels.jsonl").read_text()).encode()).hexdigest()[:12]
-    cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "smoothstone" / f"gallery-{key}.npy"
-    if cache.exists():
-        return rows, np.load(cache)
-    emb = embed([GALLERY / r["file"] for r in rows])
+    if not rows:
+        raise ValueError("Empty photo gallery")
+    paths = [GALLERY / row["file"] for row in rows]
+    digest = hashlib.sha256(json.dumps([MODEL, TAG, rows], sort_keys=True).encode())
+    for path in paths:
+        digest.update(hashlib.sha256(path.read_bytes()).digest())
+    root = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    cache = root / "smoothstone" / f"gallery-{digest.hexdigest()}.npy"
+
+    def valid(matrix):
+        return (isinstance(matrix, np.ndarray) and matrix.ndim == 2 and matrix.shape[0] == len(rows)
+                and matrix.shape[1] > 0 and matrix.dtype.kind == "f" and np.isfinite(matrix).all()
+                and (width is None or matrix.shape[1] == width)
+                and np.allclose(np.linalg.norm(matrix, axis=1), 1, atol=.002))
+
+    try:
+        cached = np.load(cache, allow_pickle=False)
+        if valid(cached):
+            return rows, cached
+    except (OSError, ValueError, EOFError):
+        pass
+    emb = embed(paths)
+    if not valid(emb):
+        raise ValueError("Invalid gallery embeddings")
     cache.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.NamedTemporaryFile(dir=cache.parent, suffix=".npy", delete=False) as tmp:
-        np.save(tmp, emb)
-    os.replace(tmp.name, cache)  # whole or not at all: an interrupted write never leaves a broken cache
+    tmp = tempfile.NamedTemporaryFile(dir=cache.parent, suffix=".npy", delete=False)
+    try:
+        with tmp:
+            np.save(tmp, emb, allow_pickle=False)
+        os.replace(tmp.name, cache)
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
     return rows, emb
 
 
 def neighbors(photo: Path, n: int = 40, skip: set[str] = frozenset()) -> list[tuple[str, str, float]]:
     """The n most similar gallery photos as (file, failure, cosine), leaving out the files in skip and
     every frame of their prints."""
-    rows, emb = gallery()
-    sims = emb @ embed([photo])[0]
+    query = embed([photo])[0]
+    rows, emb = gallery(len(query))
+    sims = emb @ query
     groups = {group(f) for f in skip}
     order = sorted(range(len(rows)), key=lambda i: -sims[i])
     return [(rows[i]["file"], rows[i]["failure"], round(float(sims[i]), 4)) for i in order
@@ -112,8 +140,8 @@ def neighbors(photo: Path, n: int = 40, skip: set[str] = frozenset()) -> list[tu
 
 def votes(near: list[tuple[str, str, float]], k: int) -> dict[str, float]:
     """Each failure's share of the k nearest photos, weighted by similarity ("healthy" counts, for no id)."""
-    top = near[:k]
-    total = sum(s for _, _, s in top) or 1.0
+    top = [item for item in near[:max(k, 0)] if math.isfinite(item[2]) and item[2] > 0]
+    total = sum(s for _, _, s in top)
     out: dict[str, float] = {}
     for _, fid, s in top:
         out[fid] = out.get(fid, 0.0) + s / total

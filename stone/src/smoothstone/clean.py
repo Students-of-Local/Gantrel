@@ -44,6 +44,10 @@ def for_slicer(mesh, tolerance: float = 0.01):
     import manifold3d as m3
     import trimesh
 
+    whole = float(mesh.volume)
+    if not np.isfinite(whole) or whole <= 0:
+        raise ValueError("input volume must be finite and positive")
+
     def rebuild(v, f):
         g = m3.Mesh(vert_properties=np.asarray(v, dtype=np.float32), tri_verts=np.asarray(f, dtype=np.uint32))
         g.merge()
@@ -53,13 +57,17 @@ def for_slicer(mesh, tolerance: float = 0.01):
         if tolerance:
             man = man.simplify(tolerance)
         parts = man.decompose()
-        if len(parts) > 1:
-            man = m3.Manifold.compose([c for c in parts if c.volume() >= SLIVER] or parts)
+        # Inward shells bound cavities and have negative signed volume.
+        kept = [c for c in parts if abs(c.volume()) >= SLIVER]
+        if 0 < len(kept) < len(parts):
+            # A boolean union can fill nested voids. Join the index buffers only.
+            shells = [c.to_mesh() for c in kept]
+            return trimesh.util.append_faces([o.vert_properties[:, :3] for o in shells],
+                                             [o.tri_verts for o in shells])
         o = man.to_mesh()
         return np.asarray(o.vert_properties[:, :3], dtype=np.float64), np.asarray(o.tri_verts, dtype=np.int64)
 
     v, f = rebuild(mesh.vertices, mesh.faces)
-    whole = trimesh.Trimesh(v, f, process=False).volume
     # manifold3d keeps a sliver it cannot collapse now and then; a light quadric pass removes it
     for reduction in (0.02, 0.05, 0.1):
         if not problems(slicer_view(v, f)):
@@ -70,7 +78,7 @@ def for_slicer(mesh, tolerance: float = 0.01):
     if left:  # never hand a slicer a part it will complain about
         raise ValueError("still " + " and ".join(left) + " after three repair passes")
     out = trimesh.Trimesh(v, f, process=False)
-    if abs(out.volume - whole) > KEPT * abs(whole):  # on a mesh of few faces the pass takes off a corner
+    if not np.isfinite(out.volume) or abs(out.volume - whole) > KEPT * whole:
         raise ValueError(f"the repair would change its volume by {out.volume / whole - 1:.1%}")
     return out
 

@@ -22,8 +22,10 @@ root = pr - 1.25 * module_mm;
 inner = max(hub_d / 2, bore / 2 + 2);
 r_fit = (root - inner - 4) / 2;                      // fits between hub and rim
 hole_c = inner + 2 + r_fit;
-hole_r = min(r_fit, hole_c * sin(180 / max(holes, 1)) - 2.5);  // leaves spokes at least 5 mm wide
+hole_r = holes < 2 ? r_fit : min(r_fit, hole_c * sin(180 / holes) - 2.5);  // leaves spokes at least 5 mm wide
 
+assert(hub_d == 0 || hub_d > bore, "hub must be wider than the bore");
+assert(hub_d <= 2 * root, "hub must fit inside the root circle");
 assert(bore < root * 2 - 4, "bore is too big for this gear");
 
 // the chamfer insets every tooth flank at the bed too: a first layer that flares binds the mesh

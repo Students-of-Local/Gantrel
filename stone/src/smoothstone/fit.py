@@ -18,7 +18,7 @@ import datetime
 import json
 import math
 import re
-import shutil
+import tempfile
 import tomllib
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -196,8 +196,8 @@ def _inside(p: np.ndarray, seg: np.ndarray) -> bool:
 def _levels(coord: np.ndarray, lo: float, hi: float) -> list[tuple[float, float, float]]:
     """Cut heights with the slab each one stands for: midway between vertex heights, so each cut
     crosses whole sides of a prism, or evenly spaced when there are too many."""
-    zs = np.unique(np.round(coord, 4))
-    zs = zs[(zs >= lo - 1e-6) & (zs <= hi + 1e-6)]
+    zs = lo + np.unique(np.round(coord - lo, 4))
+    zs = np.r_[lo, zs[(zs > lo + 1e-4) & (zs < hi - 1e-4)], hi]
     if len(zs) < 2:
         return []
     if len(zs) - 1 > MAX_LEVELS:
@@ -224,7 +224,8 @@ def find_features(mesh, axes=("z", "x", "y")) -> list[Feature]:
             mask = (zmin < z) & (zmax > z)
             if not mask.any():
                 continue
-            seg, keys = slicer._segments(tris[mask], z, faces[mask], big)
+            slab = tris[mask]
+            seg, keys = slicer._segments(slab, z, faces[mask], big)
             if not len(seg):
                 continue
             lab = _components(keys)
@@ -254,17 +255,23 @@ def find_features(mesh, axes=("z", "x", "y")) -> list[Feature]:
                     continue
                 if kind == "peg" and 2 * r >= 0.8 * span:
                     continue  # the part's own round outline
+                # A round midpoint can be a cone. The cross product gives each
+                # facet's exact slope over the slab, including between samples.
+                a, b, c = slab[idx].transpose(1, 0, 2)
+                normal = np.cross(b - a, c - a)
+                tapered = np.any(abs(normal[:, 2]) > 1e-6 * np.hypot(normal[:, 0], normal[:, 1]))
                 for ln in lines:
-                    if (ln["kind"] == kind and abs(ln["d"] - 2 * r) <= SAME_D
+                    if (not tapered and not ln["tapered"] and ln["hi"] == za and ln["kind"] == kind and ln["shape"] == shape
+                            and ln["n"] == n and abs(ln["d"] - 2 * r) <= SAME_D
                             and math.hypot(ln["cx"] - cx, ln["cy"] - cy) <= SAME_AXIS):
-                        ln["lo"], ln["hi"] = min(ln["lo"], za), max(ln["hi"], zb)
+                        ln["hi"] = zb
                         ln["w"] += zb - za
                         break
                 else:
                     lines.append({"kind": kind, "cx": cx, "cy": cy, "d": 2 * r, "n": n, "lo": za, "hi": zb, "w": zb - za,
-                                  "shape": shape})
+                                  "shape": shape, "tapered": tapered})
         for ln in lines:
-            if ln["w"] < MIN_DEPTH:
+            if ln["tapered"] or ln["w"] < MIN_DEPTH:  # keep tapers only as evidence of a bed flare
                 continue
             f = Feature(ln["kind"], axis, (round(ln["cx"], 3), round(ln["cy"], 3)), ln["d"], ln["n"], ln["lo"], ln["hi"],
                         shape=ln["shape"])
@@ -282,7 +289,7 @@ def _merge(feats: list[Feature]) -> list[Feature]:
     for f in sorted(feats, key=lambda f: (f.axis != "z", f.kind, -f.d)):
         for g in out:
             if (g.kind == f.kind and g.axis == f.axis and g.n == f.n and g.shape == f.shape and abs(g.d - f.d) <= SAME_D
-                    and abs(g.depth - f.depth) <= 0.05 and g.at_bed == f.at_bed):
+                    and abs(g.lo - f.lo) <= 0.05 and abs(g.depth - f.depth) <= 0.05 and g.at_bed == f.at_bed):
                 g.count += 1
                 break
         else:
@@ -626,7 +633,7 @@ def report(job, path: Path | None = None) -> tuple[list[str], list[Line], dict]:
         params = built.get("params") or (r.merged(plan.get("params") or {}) if r else {})
         request = job.request()
     mesh = load_mesh(path)
-    feats = find_features(mesh, axes=("z",) if len(mesh.faces) > 400_000 else ("z", "x", "y"))
+    feats = find_features(mesh)
     pr = printer(job.root if job.exists() else None)
     material = reftool.material_for(request, r, params).material if r else "PLA"
     s, s_cite = shrink(material)
@@ -703,10 +710,11 @@ def cmd_check(items: list[str], job, Out):
     head, lines, info = report(job, path)
     out.add(*head)
     if not lines:
-        out.add("No round holes, pegs or fit settings found: nothing here has to fit another part.")
-    for i, ln in enumerate(lines[:12], 1):
+        out.add("No cylindrical fits or fit settings found. Check tapered and irregular features separately.")
+    limit = 12 if path is None else len(lines)
+    for i, ln in enumerate(lines[:limit], 1):
         out.add(f"{i} {ln.text}")
-    if len(lines) > 12:
+    if len(lines) > limit:
         out.add(f"({len(lines) - 12} more in fit.json)")
     if job.exists() and path is None:
         from .job import write_json
@@ -734,7 +742,12 @@ COUPON_REQUEST = "A fit test coupon: a peg and holes from 0.0 to 0.5 mm per side
 
 
 def coupon_dir(job) -> Path:
-    return job.root / "fit-coupon" if job.exists() else job.root
+    if not job.exists():
+        return job.root
+    name = job.status().get("coupon_dir")
+    if isinstance(name, str) and re.fullmatch(r"fit-coupon-[a-z0-9_]+", name):
+        return job.root / name
+    return job.root / "fit-coupon"
 
 
 def cmd_coupon(job, Out):
@@ -743,11 +756,16 @@ def cmd_coupon(job, Out):
     from .job import Job
 
     out = Out()
-    d = coupon_dir(job)
-    if d != job.root and d.exists():
-        shutil.rmtree(d)
+    nested = job.exists()
+    # Publish the new location only after both commands succeed. Never reuse a
+    # directory that might hold the person's edits or calibration notes.
+    d = Path(tempfile.mkdtemp(prefix="fit-coupon-", dir=job.root)) if nested else job.root
     cj = Job(d)
-    cj.create(COUPON_REQUEST, force=True)
+    try:
+        cj.create(COUPON_REQUEST)
+    except FileExistsError:
+        out.fix(f"choose an empty job directory for the coupon; {d} already contains files")
+        return out
     for argv in (["set", "fit_coupon"], ["build"]):
         text, code = cli.run(["--job", str(d), *argv])
         if code:
@@ -756,8 +774,11 @@ def cmd_coupon(job, Out):
             out.next = "stone fit coupon"
             return out
     stl = d / "fit_coupon.stl"
-    host = job if job.exists() else cj
-    p = coupon_params(host)
+    if not stl.is_file():
+        out.fix(f"the build did not produce {stl}")
+        return out
+    host = job if nested else cj
+    p = coupon_params(cj)
     out.add(f"Coupon: {stl}",
             f"One peg on a {num(p['square'], 0)} mm square, holes labeled 0 to {p['steps'] - 1}: "
             f"label x {p['step']:g} mm of room per side. All print checks pass.",
@@ -766,7 +787,7 @@ def cmd_coupon(job, Out):
                 f"slides into by hand? If you have calipers, also measure the square across the middle and the "
                 f"big {num(p['ref_d'], 0)} mm hole, in mm.")
     # the person's answer goes to calibrate only while this exact question is the one waiting
-    host.update(ask_then="stone fit calibrate", ask_then_q=out.next)
+    host.update(ask_then="stone fit calibrate", ask_then_q=out.next, coupon_dir=d.name if nested else None)
     out.result = "coupon built"
     return out
 
@@ -777,7 +798,7 @@ def coupon_params(job) -> dict:
 
     r = rc.load("fit_coupon")
     params = r.defaults() if r else {"peg_d": 6, "steps": 6, "step": 0.1, "square": 20, "ref_d": 10, "quality": 96}
-    bases = [job.root / "fit-coupon"]
+    bases = [coupon_dir(job)]
     if (job.plan() or {}).get("recipe") == "fit_coupon":
         bases.append(job.root)  # the coupon is the job itself
     for base in bases:
@@ -801,7 +822,10 @@ def defers(text: str) -> bool:
 
 def parse_calibration(items: list[str], steps: int, step: float) -> dict:
     """slide=0.2 square=20.12 hole=9.78, or the person's words ("the 2 hole slides, square 20.12")."""
-    text = " ".join(items).lower().replace(",", " ")
+    text = " ".join(items).lower()
+    if re.search(r",\s*[+.-]?\d", text):
+        return {}  # Ambiguous decimal or list. Never save a truncated reading.
+    text = re.sub(r",(?=\s|(?:slide|square|hole|material)\s*=|$)", " ", text)
     number = r"(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?"
     got: dict = {}
     # Parse assignments as whole tokens. Do not reinterpret a malformed field
@@ -836,6 +860,15 @@ def parse_calibration(items: list[str], steps: int, step: float) -> dict:
             got[key] = float(m[1])
             text = text[:m.start()] + " " + text[m.end():]
 
+    # The caliper readings are gone. A remaining number must be one
+    # unambiguous success, not a failed attempt or a choice of labels.
+    readings = re.findall(number, text)
+    if len(readings) + ("slide" in got) > 1:
+        return {}
+    if (readings or "slide" in got) and re.search(
+            r"n['’]t\b|\b(?:doesnt|didnt|wont|cant|isnt|wouldnt|couldnt|not|never|no|none|cannot|"
+            r"tight|stuck|jammed|fails?|failed|unsure|maybe)\b", text):
+        return {}
     labels = re.findall(r"\blabel\s*([\d.]+)", text)
     if labels:
         label = labels[0]

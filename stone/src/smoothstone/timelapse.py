@@ -24,12 +24,13 @@ import shlex
 import shutil
 import subprocess
 import time
+import tempfile
 import zlib
 from pathlib import Path
 
 import numpy as np
 
-from . import config, failsim, gcode, printers, refs
+from . import cad, config, failsim, gcode, modelprint, printers, refs
 
 BLENDER = ("blender", "/opt/homebrew/bin/blender", "/Applications/Blender.app/Contents/MacOS/Blender")
 FPS = 30  # frames a second in the video (assumption: a common phone and printer video rate)
@@ -212,9 +213,9 @@ def render(tp: gcode.Toolpath, frs: list[dict], prof: dict, cam: dict, out: Path
     b = blender()
     if not b:
         raise RuntimeError("Blender not found; install it or set STONE_BLENDER")
+    if any(p.is_symlink() for p in (out, *out.parents)) or (out.exists() and any(out.iterdir())):
+        raise ValueError("render needs an empty local frame directory")
     out.mkdir(parents=True, exist_ok=True)
-    for f in out.glob("f_*.png"):
-        f.unlink()
     scene = out / "scene.npz"
     write_scene(tp, scene, prof["build_volume_mm"], rgb)
     parked = (cam.get("timelapse_mode") or "fixed") != "fixed"
@@ -376,7 +377,17 @@ def toolpath_from(args, job, prof):
         return tp, what, f
     from . import supports, toolpaths
 
-    f = Path(args.file).expanduser().resolve() if args.file else job.build_dir / "part.stl"
+    if args.file:
+        f = Path(args.file).expanduser().resolve()
+    else:
+        parts = cad.parts(job)
+        if len(parts) != 1:
+            raise ValueError("name one built STL" if parts else "no built part yet, build first")
+        f = parts[0][0]
+        if not job.plan():
+            entry = cad.read_json(job.build_dir / "model" / "parts.json")["parts"][0]
+            if f.is_symlink() or entry.get("sha256") != modelprint._digest(f):
+                raise ValueError("fitted part changed, rebuild the model")
     mesh = supports.load(f)
     sup, on = None, args.supports == "on"
     if args.supports != "off":
@@ -479,8 +490,8 @@ def start(args, job, prof, out):
         out.next = again(args, file=None, **{"--supports": None})
         return None
     if not args.gcode:
-        f = Path(args.file).expanduser().resolve() if args.file else job.build_dir / "part.stl"
-        if not f.is_file():
+        f = Path(args.file).expanduser().resolve() if args.file else job.build_dir
+        if not (f.is_file() if args.file else f.is_dir()):
             out.fix(f"no file at {f}" if args.file else "no built part yet; build first, or name an STL or --gcode file")
             out.next = "stone build" if not args.file else again(args, file="<file.stl>")
             return None
@@ -494,7 +505,7 @@ def start(args, job, prof, out):
         return None
     try:
         return toolpath_from(args, job, prof)
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, cad.Failed) as e:
         out.fix(str(e))
         out.next = "ask the person for another file: " + again(args) if args.file or args.gcode else "stone build"
         return None
@@ -504,6 +515,40 @@ def why(e: Exception) -> str:
     """What stopped a video, with what the program said."""
     said = (e.stderr or b"").decode(errors="replace")[-200:] if isinstance(e, subprocess.CalledProcessError) else ""
     return f"{e} {said}".rstrip()
+
+
+def staging(dest, stem):
+    if any(p.is_symlink() for p in (dest / stem, dest, *dest.parents)):
+        raise ValueError("unsafe video directory")
+    dest.mkdir(parents=True, exist_ok=True)
+    stage = Path(tempfile.mkdtemp(dir=dest, prefix=stem + "-"))
+    (stage / "output").mkdir()
+    return stage
+
+
+def publish(stage, js, data, out):
+    from . import find, job
+
+    files = stage / "output"
+    try:
+        for path in (stage / "frames").glob("*.npz"):
+            path.unlink()
+        with job._lock(js):
+            targets = [js.parent / name for name in (js.stem + ".mp4", js.stem + "_sheet.png", js.name)]
+            if any(p.is_symlink() for p in targets):
+                raise ValueError("unsafe video output")
+            old = job.read_json(js, {}, strict=True)
+            owned = {p for p in targets if p.exists()}
+            if owned and (not isinstance(old, dict) or not isinstance(old.get("outputs"), dict) or any(
+                    old["outputs"].get(p.name) != modelprint._digest(p) for p in owned if p != js)):
+                raise ValueError("unverified video output")
+            data["outputs"] = {p.name: modelprint._digest(files / p.name) for p in targets[:-1]}
+            (files / js.name).write_text(json.dumps(data, indent=1, default=float))
+            find._publish(js.parent, files, owned, js.name)
+        return True
+    except (OSError, ValueError, find.FindProblem) as e:
+        out.fix(f"no video: {e}")
+        return False
 
 
 def cmd(args, job, out):
@@ -541,27 +586,29 @@ def cmd(args, job, out):
     frs = frames(tp, args.mode, args.seconds)
     mp4, png, js = dest / "timelapse.mp4", dest / "timelapse_sheet.png", dest / "timelapse.json"
     t_render = time.time()
+    stage = None
     try:
+        stage = staging(dest, js.stem)
         cam = camera(job, prof)
         size = (SIZE[0], int(round(SIZE[0] / aspect(cam.get("aspect")) / 2)) * 2)
-        files = render(tp, frs, prof, cam, dest / "timelapse", rgb, args.night, size, log=job.log if job.exists() else None)
+        files = render(tp, frs, prof, cam, stage / "frames", rgb, args.night, size, log=job.log if job.exists() else None)
         render_s = time.time() - t_render
-        secs = video(files, mp4, args.seconds or (SECONDS if args.mode == "realtime" else None))
-        sheet(files, frs, png)
+        secs = video(files, stage / "output" / mp4.name, args.seconds or (SECONDS if args.mode == "realtime" else None))
+        sheet(files, frs, stage / "output" / png.name)
     except (RuntimeError, ValueError, OSError, subprocess.SubprocessError) as e:
         out.add(*head)
         out.fix(f"no video: {why(e)}")
         out.next = "none, the print time is above"
+        if stage:
+            shutil.rmtree(stage, ignore_errors=True)
         return out
-    finally:
-        for x in (dest / "timelapse").glob("*.npz"):
-            x.unlink()
     data = {"source": what, "input": str(f), "printer": prof.get("id"), "printer_assumed": bool(prof.get("assumed")),
             "mode": args.mode, "night": args.night, "color": cname, "print_s": round(total, 1), "slicer_estimate_s": tp.estimate_s,
             "layers": len(tp.layer_z), "video_s": round(secs, 2), "render_s": round(render_s, 1), "size_px": list(size),
             "camera": cam, "frames": [{"t_s": round(fr["t_s"], 2), "layer": fr["layer"], "z_mm": fr["z_mm"],
                                        "frame": str(p.relative_to(dest))} for fr, p in zip(frs, files)]}
-    js.write_text(json.dumps(data, indent=1))
+    if not publish(stage, js, data, out):
+        return out
     pname = prof.get("name") or prof.get("id")
     out.add(head[0], f"Printer: {pname}{' (none set; stone printer set <id>)' if prof.get('assumed') else ''}; camera "
             + (f"from {cam['from']}" if cam.get("from") else cam.get("assumption") or "pose from the profile"))

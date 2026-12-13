@@ -17,6 +17,8 @@ from, and while that job is the current one (use_job) every function here sees i
 from __future__ import annotations
 
 import json
+import math
+from contextvars import ContextVar
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -36,18 +38,17 @@ def _shipped() -> dict[str, dict]:
 
 # The job whose own products (job/products/<slug>.json, written by stone product add) count as part
 # of the catalog while it is the current one. stone sets it for every command (cli.run).
-JOB: Path | None = None
+_JOB: ContextVar[Path | None] = ContextVar("catalog_job", default=None)
 
 
 def use_job(root: Path | None) -> None:
     """Make root the current job, so its products are in the catalog; None leaves only the shipped ones."""
-    global JOB
-    JOB = Path(root) if root is not None else None
+    _JOB.set(Path(root) if root is not None else None)
 
 
 def job_products(root: Path | None = None) -> dict[str, dict]:
     """slug -> product record, the products the person gave this job (none for no job)."""
-    root = root if root is not None else JOB
+    root = root if root is not None else _JOB.get()
     out = {}
     if root is None:
         return out
@@ -359,16 +360,24 @@ def snap_arms(p: dict) -> list[list]:
             lo, hi = (x0, x1) if face in ("+y", "-y") else (y0, y1)
             lo, hi = lo + ARM_W / 2 + CATCH_MARGIN, hi - ARM_W / 2 - CATCH_MARGIN
             L = face_len(face, b)
+            mirrored = face in ("+y", "-x")
+            # Only positions representable in the exported hundredths of a mm can fit.
+            left, right = (L - hi, L - lo) if mirrored else (lo, hi)
+            first = math.ceil(left * 100 - 1e-8)
+            last = math.floor(right * 100 + 1e-8)
+            if first > last:
+                continue
             n = max(1, int((hi - lo) * 4))
             for i in range(n + 1):
-                t = lo + (hi - lo) * i / n  # x along a y wall, y along an x wall
-                u = {"-y": t, "+y": w - t, "+x": t, "-x": d - t}[face]
+                index = n - i if mirrored else i
+                u = (first + round((last - first) * index / n)) / 100
+                t = L - u if mirrored else u
                 if 0 <= u <= L:
                     room = _free(face, p, u)
                     inside = min(t - lo, hi - t) + CATCH_MARGIN  # how far the catch keeps inside the surface
                     score = min(room, inside)
                     if room >= 0 and (best is None or score > best[0] + 1e-9):
-                        best = (score, [face, round(u, 2), round(gap, 4), top])
+                        best = (score, [face, u, round(gap, 4), top])
         if best:
             out.append(best[1])
     return out

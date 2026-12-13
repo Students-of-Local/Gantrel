@@ -3,8 +3,8 @@ line that says which step is running, how long it has taken and how long it took
 
 Pictures use the Kitty graphics protocol (Ghostty, Kitty), the iTerm2 inline image protocol
 (iTerm2, WezTerm) or sixel (foot, Windows Terminal). STONE_IMAGES=kitty, iterm, sixel or off
-overrides the guess. Nothing here runs when
-stdout is not a terminal, so a model reading stone's output never gets escape codes.
+overrides the guess. Pipes receive no graphics unless a protocol is explicitly requested
+to capture its output.
 """
 from __future__ import annotations
 
@@ -76,6 +76,7 @@ def protocol(env=None, tty=None, ask=None) -> str | None:
     want = env.get("STONE_IMAGES", "").lower()
     if want in ("off", "0", "no", "none"):
         return None
+    # Honor deliberate captures through a pipe. Only auto-detection requires a terminal.
     if want in ("kitty", "iterm", "sixel"):
         return want
     if not (sys.stdout.isatty() if tty is None else tty):
