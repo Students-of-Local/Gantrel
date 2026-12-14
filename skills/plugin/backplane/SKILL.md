@@ -82,7 +82,7 @@ fictional USD example to start. All money is in millionths (180000 means $0.18).
 {"as_of":"2026-12-14","currency":"USD","batches":[25,100],"budget_each":1000000,
  "max_days":10,"shipping":{"X":4000000},"fixed":7000000,"per_board":120000,
  "fitted":["U1"],"groups":[{"refs":["U1"],"footprint":"DBV5","spares":2,
- "limits":{"current_mA":["min",400],"height_mm":["max",1.2]},
+ "limits":{"current_mA":["min",400,"mA"],"height_mm":["max",1.2,"mm"]},
  "offers":{"a":{"mpn":"Demo A","supplier":"X","datasheet":"drawing A, p2",
  "quote":"sample Q1","quoted":"2026-12-10","valid_until":"2026-12-31",
  "currency":"USD","footprint":"DBV5","pinout":true,"electrical":true,
@@ -91,18 +91,22 @@ fictional USD example to start. All money is in millionths (180000 means $0.18).
 ```
 
 Add offers inside each group. Use the worst reading for each named limit in its
-stated units. Mark unverified reviews false and withhold offers missing evidence.
-Use dated distributor quotes, delivered days and all-units price breaks from one
-piece. Count spares once per group per batch. Include tooling and setup in fixed
-cost, PCB, assembly and test in per-board cost. State taxes, duty, scrap, rework
-and other exclusions. Requote when any charge depends on the basket.
+declared unit. Convert before entry. Mark unverified reviews false and withhold
+offers missing evidence.
+Use dated distributor quotes, delivered days and all-units price breaks starting
+at the first quoted quantity. Zero MOQ means no minimum. Count spares once per
+group per batch. Include tooling and setup in fixed cost, PCB, assembly and test
+in per-board cost. State taxes, duty, scrap, rework and other exclusions.
+Requote when any charge depends on the basket.
 
 For 25 boards, buying 50 costs $5 versus $5.40 for 30. With shipping and build
 charges that is $19, or $0.76 each. Read `lines` for order quantities and extra
 pieces beyond requested spares. Report exclusions and the cost and delivery tradeoffs
 in `front`, including ties. The search uses one offer per group with flat freight
 per supplier and parallel deliveries. It covers supplied options only. Compare
-up to 32 separate batches, each limited to 100000 group selections across carts.
+up to 32 batches. The largest cart count times groups times batches must stay
+at or below 100,000. Use at most 5,000 fitted references and 50,000 positions
+counted across offers and batches in a file up to 2 MB.
 Exit 1 means a batch has no eligible basket. Check `over_budget` for the cheapest
 otherwise eligible cart. Exit 2 means invalid input. Recheck availability, lifecycle,
 quote terms, electrical tests and enclosure fit before release. This local calculator

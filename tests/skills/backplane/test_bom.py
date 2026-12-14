@@ -92,16 +92,45 @@ def test_malformed(tmp_path, job, change):
 def test_incomplete_or_ambiguous(tmp_path, job):
     run(tmp_path, dict(job, fitted=["U1", "J1"]), 2)
     run(tmp_path, dict(job, fitted=["U1", "U1"]), 2)
-    run(tmp_path, '{"a":1,"a":2}', 2)
+    run(tmp_path, '{"budget_each":0,' + json.dumps(job)[1:], 2)
     offers = job["groups"][0]["offers"]
     offers["b"] = copy.deepcopy(offers["a"])
     run(tmp_path, job, 2)
     offers["b"]["mpn"] = "Demo B"
     job.update(fitted=[], groups=[])
-    template = dict(refs=[], footprint="DBV5", limits={"current_mA": ["min", 400],
-                    "height_mm": ["max", 1.2]}, spares=0, offers=offers)
+    template = dict(refs=[], footprint="DBV5", limits={"current_mA": ["min", 400, "mA"],
+                    "height_mm": ["max", 1.2, "mm"]}, spares=0, offers=offers)
     for i in range(16):
         job["fitted"].append(f"U{i}")
         job["groups"].append(dict(template, refs=[f"U{i}"], offers={
             k+str(i): dict(v, mpn=k+str(i)) for k, v in offers.items()}))
+    run(tmp_path, job, 2)
+
+def test_require_units_and_quote_from_first_available_tier(tmp_path, job):
+    group = job["groups"][0]
+    group["limits"]["current_mA"] = ["min", 400]
+    run(tmp_path, job, 2)
+    group["limits"]["current_mA"].append("mA")
+    offer = group["offers"]["a"]
+    offer.update(moq=0, tiers=[[1, 100000]])
+    assert run(tmp_path, job)[0]["lines"]["a"]["order"] == 30
+    offer.update(moq=41, tiers=[[41, 100000]])
+    assert run(tmp_path, job)[0]["lines"]["a"]["order"] == 50
+    offer.update(moq=0, tiers=[[55, 100000]])
+    assert run(tmp_path, job)[0]["lines"]["a"]["order"] == 60
+
+
+def test_tie_output_budget_across_batches(tmp_path, job):
+    job["batches"] = list(range(1, 33))
+    job["budget_each"] = 100000000
+    group = job["groups"][0]
+    job["fitted"].append("U2")
+    first = group["offers"]["a"]
+    for key, ref in [("a", "U1"), ("b", "U2")]:
+        other = dict(group, refs=[ref], offers={
+            key + "Ω" * 30 + str(i): dict(first, mpn=key + str(i)) for i in range(41)})
+        if ref == "U1":
+            job["groups"][0] = other
+        else:
+            job["groups"].append(other)
     run(tmp_path, job, 2)

@@ -15,7 +15,7 @@ def require(ok, reason):
 
 
 def text(value):
-    require(isinstance(value, str) and 0 < len(value) <= 512 and value.isprintable() and value == value.strip(),
+    require(isinstance(value, str) and 0 < len(value) <= 256 and value.isprintable() and value == value.strip(),
             "expected nonblank text")
     return value
 
@@ -82,7 +82,8 @@ def screen(job, group, offer):
     limits = mapping(group["limits"])
     require(mapping(offer["worst"]).keys() == limits.keys(), "missing or extra measurements")
     for key, rule in limits.items():
-        direction, bound = array(rule)
+        direction, bound, unit = array(rule)
+        text(unit)
         require(direction in ("min", "max"), "expected min or max")
         actual, bound = reading(offer["worst"][key]), reading(bound)
         if (direction == "min" and actual < bound) or (direction == "max" and actual > bound):
@@ -92,13 +93,12 @@ def screen(job, group, offer):
 
 def line(offer, fitted, spares):
     pack, stock = count(offer["multiple"], 1), count(offer["stock"])
-    need = max(fitted + spares, count(offer["moq"], 1))
+    need = max(fitted + spares, count(offer["moq"]))
     tiers = []
     for tier in array(offer["tiers"]):
         threshold, price = array(tier)
         count(threshold, 1)
-        require(threshold > tiers[-1][0] if tiers else threshold == 1,
-                "tiers must increase from 1")
+        require(not tiers or threshold > tiers[-1][0], "tiers must increase")
         tiers.append((threshold, count(price)))
     # Within a flat price tier only its smallest legal order can improve cost.
     options = []
@@ -129,7 +129,7 @@ def batch(job, size):
                                ("supplier", "mpn", "days", "quote", "datasheet")})
         choices.append(eligible)
 
-    require(prod(map(len, choices)) * len(choices) <= 100000, "too many combinations")
+    require(prod(map(len, choices)) * len(choices) * len(job["batches"]) <= 100000, "too many combinations")
     build = job["fixed"] + size * job["per_board"]
     baskets = []
     for ids in product(*choices):
