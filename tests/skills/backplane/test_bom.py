@@ -92,6 +92,8 @@ def test_malformed(tmp_path, job, change):
 def test_incomplete_or_ambiguous(tmp_path, job):
     run(tmp_path, dict(job, fitted=["U1", "J1"]), 2)
     run(tmp_path, dict(job, fitted=["U1", "U1"]), 2)
+    other = dict(job["groups"][0], refs=["ſ1"])
+    run(tmp_path, dict(job, fitted=["S1"], groups=[other]), 2)
     run(tmp_path, '{"budget_each":0,' + json.dumps(job)[1:], 2)
     offers = job["groups"][0]["offers"]
     offers["b"] = copy.deepcopy(offers["a"])
@@ -114,6 +116,8 @@ def test_require_units_and_quote_from_first_available_tier(tmp_path, job):
     offer = group["offers"]["a"]
     offer.update(moq=0, tiers=[[1, 100000]])
     assert run(tmp_path, job)[0]["lines"]["a"]["order"] == 30
+    offer.update(moq=41)
+    assert run(tmp_path, job)[0]["lines"]["a"]["order"] == 50
     offer.update(moq=41, tiers=[[41, 100000]])
     assert run(tmp_path, job)[0]["lines"]["a"]["order"] == 50
     offer.update(moq=0, tiers=[[55, 100000]])

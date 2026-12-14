@@ -161,12 +161,13 @@ def compare(job):
     unique((key.casefold(), None) for key in job["shipping"])
     sizes = [count(n, 1) for n in array(job["batches"])]
     require(len(sizes) == len(set(sizes)) <= 32, "use up to 32 distinct lot sizes")
-    fitted = unique((text(r).casefold(), None) for r in array(job["fitted"]))
+    fitted = unique((text(r), None) for r in array(job["fitted"]))
+    unique((r.casefold(), None) for r in fitted)
     require(len(fitted) <= 5000, "too many fitted references")
     refs, labels, parts, pools = [], set(), {}, set()
     for i, group in enumerate(array(job["groups"])):
         schema(group, "refs footprint limits spares offers")
-        refs.extend(text(r).casefold() for r in array(group["refs"]))
+        refs.extend(text(r) for r in array(group["refs"]))
         text(group["footprint"])
         count(group["spares"])
         for name, offer in mapping(group["offers"]).items():
