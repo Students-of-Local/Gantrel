@@ -42,12 +42,14 @@ def test_rotated_bottom_offset_and_measured_stack(run):
     assert top["max_mm"][2] == pytest.approx(13.4)
     assert "boss_1" not in top["gaps_mm"]
     tall = evaluate(run, parts={"J1": BOX, "H1": TOP | {"size_mm": [4, 4, 6.8]}})
+    assert not tall["ok"]
     assert tall["fit"]["parts"][1]["conflicts"] == ["rim"]
 
 
 def test_diagonal_wall_and_boss(run):
     rotated = BOARD.replace("110 60 90", "102 60 45")
     r = evaluate(run, rotated, offset_mm=[0, 0])
+    assert not r["ok"]
     p = r["fit"]["parts"][0]
     radius = math.sqrt(8)
     assert p["min_mm"] == pytest.approx([4.9 - radius, 22.9 - radius, 3.4])
@@ -55,6 +57,7 @@ def test_diagonal_wall_and_boss(run):
     assert p["gaps_mm"]["left"] == pytest.approx(2.5 - radius)
     assert p["conflicts"] == ["left"]
     r = evaluate(run, BOARD.replace("110 60 90", "130 70 0"), offset_mm=[0, 0])
+    assert not r["ok"]
     assert r["fit"]["parts"][0]["conflicts"] == ["boss_1"]
 
 
@@ -118,3 +121,24 @@ def test_reports_both_boss_ids_after_skipping_an_outside_hole(run):
     part = evaluate(run, board, parts)["fit"]["parts"][0]
     assert part["conflicts"] == ["boss_2", "boss_3"]
     assert part["gaps_mm"]["boss_2"] == -4.2 and part["gaps_mm"]["boss_3"] == -1.2
+
+@pytest.mark.parametrize("suffix", ["(at 111 60 90)", '(layer "F.Cu")'])
+def test_ambiguous_placement_and_extra_root(run, suffix):
+    assert not evaluate(run, BOARD.replace("(at 110 60 90)", "(at 110 60 90)" + suffix))["ok"]
+    assert not evaluate(run, BOARD + BOARD)["ok"]
+
+
+def test_strict_board_encoding_and_bounded_report(run, monkeypatch):
+    from gantrel_backplane import cli, envelopes
+
+    evaluate(run)
+    dest = run.work / "design.json"
+    before = dest.read_bytes()
+    board = run.work / "board.kicad_pcb"
+    board.write_bytes(board.read_bytes().replace(b"Switch", b"\xff"))
+    args = ["enclosure", "board.kicad_pcb", "--envelopes", "boxes.json", "--out", "design.json"]
+    assert run(*args)[0] == 1 and dest.read_bytes() == before
+    board.write_text(BOARD)
+    monkeypatch.chdir(run.work)
+    monkeypatch.setattr(envelopes, "MAX_BOSS_GAPS", 0)
+    assert cli.main(args) == 1 and dest.read_bytes() == before

@@ -13,6 +13,7 @@ from gantrel_parts.pcb import _child, _children, _flt, _fp_ref_and_value
 from .project import MAX_TEXT_BYTES
 
 CONTACT_MM = 1e-6
+MAX_BOSS_GAPS = 100_000
 
 
 def _unique(pairs):
@@ -36,6 +37,8 @@ def _placements(pcb):
     placements = {}
     for fp in _children(pcb, "footprint") + _children(pcb, "module"):
         ref, _ = _fp_ref_and_value(fp)
+        if any(len(_children(fp, key)) != 1 for key in ("at", "layer")):
+            raise ValueError(f"{ref}: expected one position and one layer")
         at, layer = _child(fp, "at"), _child(fp, "layer")
         if not ref.strip() or ref in placements or "?" in ref:
             raise ValueError(f"missing, unannotated or duplicate PCB reference: {ref!r}")
@@ -101,6 +104,9 @@ def check_fit(
     z = wall + round(standoff, 3)
     missing = sorted(placements.keys() - specs.keys())
     unknown = sorted(specs.keys() - placements.keys())
+    bottom_count = sum(p[3] == "B.Cu" for p in placements.values())
+    if bottom_count * len(boss_names) > MAX_BOSS_GAPS:
+        raise ValueError(f"fit report would exceed {MAX_BOSS_GAPS} underside boss gaps")
     parts = []
     for ref, placement in placements.items():
         if ref not in specs:

@@ -56,11 +56,11 @@ _CLOCKED_HEAD_RE = re.compile(r"\balways(?:_ff)?\s*@\s*\(([^)]*)\)")
 _EDGE_RE = re.compile(r"\b(?:posedge|negedge)\b")
 
 
-def _read_limited(path: Path, max_bytes: int) -> str:
+def _read_limited(path: Path, max_bytes: int, *, errors: str = "replace") -> str:
     st = path.stat()
     if st.st_size > max_bytes:
         raise ValueError(f"{path.name} exceeds {max_bytes // (1024 * 1024)} MB size limit")
-    return path.read_text(encoding="utf-8", errors="replace")
+    return path.read_text(encoding="utf-8", errors=errors)
 
 
 def _contained(root: Path, path: Path) -> bool:
@@ -111,8 +111,10 @@ def parse_kicad_pcb(path: Path) -> dict[str, Any]:
     return _measure_board(path, _read_board(path))[0]
 
 
-def _read_board(path: Path) -> list:
-    trees = _parse_sexpr(_read_limited(path, MAX_PCB_BYTES))
+def _read_board(path: Path, *, strict: bool = False) -> list:
+    trees = _parse_sexpr(_read_limited(path, MAX_PCB_BYTES, errors="strict" if strict else "replace"))
+    if strict and len(trees) != 1:
+        raise ValueError("expected exactly one PCB root")
     pcb = next((t for t in trees if isinstance(t, list) and t and t[0] == "kicad_pcb"), None)
     if pcb is None:
         raise ValueError(f"{path.name} is not a KiCad PCB file (missing kicad_pcb root)")
@@ -643,7 +645,7 @@ def build_enclosure_design(
         raise ValueError("wall_mm must be at least 1.2 mm for printable enclosure walls")
     if boss_height_mm < 1.0:
         raise ValueError("boss_height_mm must be at least 1.0 mm for printable standoffs")
-    pcb = _read_board(pcb_path)
+    pcb = _read_board(pcb_path, strict=envelopes is not None)
     board, datum = _measure_board(pcb_path, pcb)
     if not board["edge_cuts_closed"] or board["width_mm"] <= 0 or board["height_mm"] <= 0:
         raise ValueError(f"{pcb_path.name} has no closed Edge.Cuts outline to size an enclosure")
