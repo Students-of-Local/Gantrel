@@ -384,6 +384,9 @@ def cmd_enclosure(args) -> int:
     from . import project
 
     src = Path(args.path)
+    if args.envelopes is not None and (not src.is_file() or src.suffix != ".kicad_pcb"):
+        emit({"ok": False, "error": "--envelopes requires one explicit .kicad_pcb file"})
+        return 1
     if src.is_dir():
         pcbs = project.files_under(src, "*.kicad_pcb")
         if not pcbs:
@@ -397,13 +400,21 @@ def cmd_enclosure(args) -> int:
         return 1
 
     try:
+        if args.envelopes and args.out and Path(args.out).exists() and any(
+            Path(args.out).samefile(source) for source in (pcb_path, args.envelopes)
+        ):
+            raise ValueError("design output must differ from the board and envelope inputs")
         built = project.build_enclosure_design(
             pcb_path,
             clearance_mm=args.clearance,
             wall_mm=args.wall,
             height_mm=args.height,
             boss_height_mm=args.boss_height,
+            envelopes=Path(args.envelopes) if args.envelopes is not None else None,
         )
+        if not built["summary"]["ok"]:
+            emit(built["summary"])
+            return 1
         if args.out:
             out_path = _write_safe_json(args.out, built["design"])
             built["summary"]["design_path"] = str(out_path)
@@ -626,6 +637,7 @@ def make_parser() -> argparse.ArgumentParser:
     enc.add_argument("--wall", type=float, default=2.4, help="enclosure wall thickness in mm (default 2.4)")
     enc.add_argument("--height", type=float, default=14.0, help="outer enclosure height in mm (default 14.0)")
     enc.add_argument("--boss-height", type=float, default=3.0, help="mounting standoff height in mm (default 3.0)")
+    enc.add_argument("--envelopes", help="check sourced per-reference keepout boxes before writing")
     enc.add_argument("--out", default="solid-job/design.json", help="output design JSON inside working folder")
     g = sub.add_parser("gate", help="verify a Backplane/KiCad hardware checkpoint JSON before Gerber/STEP release")
     g.add_argument("checkpoint", help="path to hardware checkpoint JSON report")
