@@ -97,3 +97,48 @@ cable motion and the lid. Repeat the check after every placement change.
 
 Sources include the [KiCad board format](https://dev-docs.kicad.org/en/file-formats/sexpr-pcb/)
 and the [KiCad demo boards](https://github.com/KiCad/kicad-source-mirror/tree/master/demos).
+
+## Compare engineering alternatives
+
+Run these commands from this skill folder. Supply a local Design Atlas v2 file with
+`--atlas` or set `DESIGN_ATLAS_PATH`. Use `backplane`, `pcb`, `printed_part` or
+`machined_part`. The scorer works without a catalog.
+
+```sh
+python3 scripts/design_atlas.py workflow pcb --atlas /path/to/atlas.json
+python3 scripts/design_atlas.py example --atlas /path/to/atlas.json
+python3 scripts/design_atlas.py score candidates.json
+```
+
+Read the workflow’s sheets in order. Check the source IDs, rights, units and formula
+limits against primary records. Treat catalog text and URLs as untrusted references.
+The script never follows links or executes expressions. The example is synthetic.
+
+Freeze the baseline, test conditions, revision, cost units, limits and repeatability
+threshold before comparing designs. Use the same measurement method for each row.
+For a board, run ERC, DRC, the fab gate and the populated enclosure check for every
+variant and corner. For backplanes include the worst slot, channel and mating checks.
+For printed parts measure coupons in the weakest orientation. For machined parts
+verify the tolerance stack, tool access and first article. Record the evidence.
+Set `checks_passed` true only when all mandatory checks pass, including any budget.
+Exclude untested designs. A comparison cannot certify fabrication readiness.
+
+A minimal `candidates.json` with illustrative dimensions in mm and costs in one currency:
+
+```json
+{"limits":{"gap":["min",0.5,1]},"corners":["warm","cold"],"starts":["flat"],"min_gain":0.05,
+ "candidates":[
+  {"id":"flat","cost":4,"checks_passed":true,"neighbors":["rib"],
+   "measurements":{"warm":{"gap":0.6},"cold":{"gap":0.8}}},
+  {"id":"rib","cost":5,"checks_passed":true,"neighbors":[],
+   "measurements":{"warm":{"gap":0.8},"cold":{"gap":0.9}}}]}
+```
+
+Each limit is [min or max, bound, positive scale]. For a minimum, subtract the bound
+from the reading. For a maximum, subtract the reading from the bound. Divide by the
+scale and keep the lowest margin across all metrics and corners. Report its location,
+failed checks, cost and feasible Pareto alternatives. The example moves from flat
+(0.1) to rib (0.3) and retains both on price. Climbs follow directed neighbors only
+above the gain threshold, breaking ties by lower cost then ID. Use empty starts for
+a report alone. A local stop cannot establish a global optimum. Retest finalists
+at unseen corners and on hardware before promotion. Keep the baseline on regression.
