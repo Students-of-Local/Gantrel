@@ -753,6 +753,8 @@ def build_enclosure_design(
         from .envelopes import check_fit
 
         summary = result["summary"]
-        summary["fit"] = check_fit(pcb, datum, summary, envelopes, clearance_mm, wall_mm, boss_height_mm)
+        summary["fit"] = check_fit(
+            pcb, datum, summary, boss_names, envelopes, clearance_mm, wall_mm, boss_height_mm
+        )
         summary["ok"] = summary["fit"]["ok"]
     return result

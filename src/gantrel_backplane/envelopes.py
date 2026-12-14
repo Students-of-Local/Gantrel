@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import math
+import os
+import stat
 from pathlib import Path
 
 from gantrel_parts.pcb import _child, _children, _flt, _fp_ref_and_value
 
-from .project import MAX_TEXT_BYTES, _read_limited
+from .project import MAX_TEXT_BYTES
 
 CONTACT_MM = 1e-6
 
@@ -74,9 +76,16 @@ def _boss_gap(lo, hi, boss):
 
 
 def check_fit(
-    pcb: list, datum: tuple[float, float], summary: dict, path: Path, gap: float, wall: float, standoff: float
+    pcb: list, datum: tuple[float, float], summary: dict, boss_names: list[str], path: Path, gap: float, wall: float, standoff: float
 ) -> dict:
-    specs = json.loads(_read_limited(path, MAX_TEXT_BYTES), object_pairs_hook=_unique)
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    with os.fdopen(os.open(path, flags), "rb") as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ValueError("envelope input must be a regular file")
+        raw = stream.read(MAX_TEXT_BYTES + 1)
+    if len(raw) > MAX_TEXT_BYTES:
+        raise ValueError("envelope input exceeds 1 MiB")
+    specs = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique)
     if not isinstance(specs, dict):
         raise ValueError("envelopes must be an object keyed by PCB reference")
     placements = _placements(pcb)
@@ -100,9 +109,11 @@ def check_fit(
         margins = {"left": lo[0] - wall, "right": width - wall - hi[0],
                    "front": lo[1] - wall, "back": depth - wall - hi[1],
                    "floor": lo[2] - wall, "rim": rim - hi[2]}
-        if placement[3] == "B.Cu" and summary["bosses"]:
-            distance, i = min((_boss_gap(lo, hi, b), i) for i, b in enumerate(summary["bosses"], 1))
-            margins[f"boss_{i}"] = distance
+        if placement[3] == "B.Cu":
+            for name, boss in zip(boss_names, summary["bosses"], strict=True):
+                margins[name.lower()] = _boss_gap(lo, hi, boss)
+        # Include roundoff at contact, even after a translation from a large board datum.
+        margins = {name: round(value, 10) for name, value in margins.items()}
         parts.append({"ref": ref, "side": placement[3], "source": specs[ref]["source"],
                       "min_mm": lo, "max_mm": hi, "gaps_mm": margins,
                       "conflicts": [key for key, value in margins.items() if value <= CONTACT_MM]})

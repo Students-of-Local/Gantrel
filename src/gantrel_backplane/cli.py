@@ -400,8 +400,8 @@ def cmd_enclosure(args) -> int:
         return 1
 
     try:
-        if args.envelopes and args.out and Path(args.out).resolve() in (
-            pcb_path.resolve(), Path(args.envelopes).resolve()
+        if args.envelopes and args.out and Path(args.out).exists() and any(
+            Path(args.out).samefile(source) for source in (pcb_path, args.envelopes)
         ):
             raise ValueError("design output must differ from the board and envelope inputs")
         built = project.build_enclosure_design(

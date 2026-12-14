@@ -2,6 +2,7 @@
 
 import json
 import math
+import os
 
 import pytest
 
@@ -57,7 +58,7 @@ def test_diagonal_wall_and_boss(run):
     assert r["fit"]["parts"][0]["conflicts"] == ["boss_1"]
 
 
-@pytest.mark.parametrize("height,ok", [(2.99999, True), (3, False), (3.00001, False)])
+@pytest.mark.parametrize("height,ok", [(2.9999989, True), (2.999999, False), (2.9999991, False), (3, False), (3.00001, False)])
 def test_floor_contact(run, height, ok):
     assert evaluate(run, size_mm=[6, 2, height])["ok"] is ok
 
@@ -86,3 +87,34 @@ def test_protect_inputs_and_submicron_rim(run):
     parts = {"J1": BOX, "H1": TOP | {"size_mm": [4, 4, 6.5999]}}
     report = evaluate(run, BOARD.replace("thickness 2", "thickness 2.0002"), parts)
     assert report["fit"]["parts"][1]["conflicts"] == ["rim"]
+
+def test_coverage_is_required_in_both_directions(run):
+    for spec in ({"J1": BOX}, {"J1": BOX, "H1": TOP, "Z1": BOX}):
+        assert not evaluate(run, parts=spec)["ok"]
+
+
+def test_nontext_and_aliases_never_replace_inputs(run):
+    assert evaluate(run)["ok"]
+    boxes = run.work / "boxes.json"
+    os.link(boxes, run.work / "alias.json")
+    for alias in ("alias.json", "BOXES.JSON"):
+        if (run.work / alias).exists():
+            assert run("enclosure", "board.kicad_pcb", "--envelopes", "boxes.json", "--out", alias)[0] == 1
+    before = (run.work / "design.json").read_bytes()
+    boxes.write_bytes(boxes.read_bytes().replace(b"test drawing", b"\xff"))
+    assert run("enclosure", "board.kicad_pcb", "--envelopes", "boxes.json", "--out", "design.json")[0] == 1
+    if hasattr(os, "mkfifo"):
+        os.mkfifo(run.work / "pipe")
+        assert run("enclosure", "board.kicad_pcb", "--envelopes", "pipe", "--out", "design.json")[0] == 1
+    assert (run.work / "design.json").read_bytes() == before
+
+
+def test_reports_both_boss_ids_after_skipping_an_outside_hole(run):
+    hole = BOARD[BOARD.index('(footprint "MountingHole"'):-1]
+    board = BOARD[:-1] + hole.replace("H1", "H2").replace("130 70", "109 60") + hole.replace(
+        "H1", "H3").replace("130 70", "114 60") + ")"
+    board = board.replace("130 70", "150 70")
+    parts = {"J1": BOX | {"size_mm": [10, 4, 2], "offset_mm": [0, 0]}, "H1": TOP, "H2": TOP, "H3": TOP}
+    part = evaluate(run, board, parts)["fit"]["parts"][0]
+    assert part["conflicts"] == ["boss_2", "boss_3"]
+    assert part["gaps_mm"]["boss_2"] == -4.2 and part["gaps_mm"]["boss_3"] == -1.2
