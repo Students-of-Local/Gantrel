@@ -70,6 +70,9 @@ and orderable suffix to the datasheet, land pattern, pad functions, orientation,
 mating geometry and installed height. Check tolerance, bias, thermal derating,
 startup and faults across operating corners. For a regulator include dropout,
 stability capacitors, heat and any extra parts. A package match alone proves little.
+For supported modules run `gantrel-parts compat DEV:PORT DEV:PORT --json` and
+`gantrel-parts product check product.json --json`. Resolve wiring, address and power
+conflicts. Include required cables, adapters and mounting hardware in fitted demand.
 Keep a separate BOM for alternatives that change the circuit or assembly process.
 
 Run `python3 scripts/bom.py quotes.json` from this skill. Use the fitted references
