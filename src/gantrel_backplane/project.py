@@ -108,11 +108,19 @@ def _pad_drill_mm(pad: list[Any]) -> float | None:
 
 def parse_kicad_pcb(path: Path) -> dict[str, Any]:
     """Extract board dimensions, layers, mounting holes, and fab DFM metrics from a .kicad_pcb."""
+    return _measure_board(path, _read_board(path))[0]
+
+
+def _read_board(path: Path) -> list:
     trees = _parse_sexpr(_read_limited(path, MAX_PCB_BYTES))
     pcb = next((t for t in trees if isinstance(t, list) and t and t[0] == "kicad_pcb"), None)
     if pcb is None:
         raise ValueError(f"{path.name} is not a KiCad PCB file (missing kicad_pcb root)")
 
+    return pcb
+
+
+def _measure_board(path: Path, pcb: list) -> tuple[dict[str, Any], tuple[float, float]]:
     thickness_mm = 1.6
     gen = _child(pcb, "general")
     if gen:
@@ -303,7 +311,7 @@ def parse_kicad_pcb(path: Path) -> dict[str, Any]:
         "min_annular_ring_mm": min_ring,
         "dfm_ok": len(fixes) == 0,
         "fixes": fixes,
-    }
+    }, (min_x, max_y)
 
 
 # ---------------------------------------------------------------- .fab.json validation
@@ -620,6 +628,7 @@ def build_enclosure_design(
     height_mm: float = 14.0,
     boss_height_mm: float = 3.0,
     max_plate_mm: float = 220.0,
+    envelopes: Path | None = None,
 ) -> dict[str, Any]:
     """Generate a single-body SolidCraft design.json for a printable enclosure matching a .kicad_pcb."""
     clearance_mm = _finite_param("clearance_mm", clearance_mm)
@@ -634,7 +643,8 @@ def build_enclosure_design(
         raise ValueError("wall_mm must be at least 1.2 mm for printable enclosure walls")
     if boss_height_mm < 1.0:
         raise ValueError("boss_height_mm must be at least 1.0 mm for printable standoffs")
-    board = parse_kicad_pcb(pcb_path)
+    pcb = _read_board(pcb_path)
+    board, datum = _measure_board(pcb_path, pcb)
     if not board["edge_cuts_closed"] or board["width_mm"] <= 0 or board["height_mm"] <= 0:
         raise ValueError(f"{pcb_path.name} has no closed Edge.Cuts outline to size an enclosure")
 
@@ -726,7 +736,7 @@ def build_enclosure_design(
         f"Board clearance: +{clearance_mm} mm per side (+{2 * clearance_mm} mm total)",
         f"Wall thickness: {wall_mm} mm; mounting boss height: {boss_height_mm} mm ({len(bosses)} holes, right-handed CAD +Y up)",
     ]
-    return {
+    result = {
         "design": {"sources": sources, "commands": commands},
         "summary": {
             "ok": True,
@@ -738,3 +748,11 @@ def build_enclosure_design(
             "bosses": bosses,
         },
     }
+
+    if envelopes is not None:
+        from .envelopes import check_fit
+
+        summary = result["summary"]
+        summary["fit"] = check_fit(pcb, datum, summary, envelopes, clearance_mm, wall_mm, boss_height_mm)
+        summary["ok"] = summary["fit"]["ok"]
+    return result

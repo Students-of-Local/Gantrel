@@ -58,3 +58,33 @@ without the person's explicit confirmation.
   IPC.
 - Never place a fab or parts order, spend money, or run an installer script.
 - Never start or resume a 3D print without the person's explicit confirmation.
+
+## Check the populated board before cutting a case
+
+Use one annotated board with an explicit thickness. Run the command first with an empty JSON
+object in `boxes.json`. Read `fit.missing` for the reference list. Measure the installed parts
+from their seating planes, including plugs, fastener heads and the clearance you need.
+Use one box per reference. This example uses fictional dimensions for a test fixture.
+
+```json
+{"J1":{"size_mm":[6,2,2],"offset_mm":[3,4],"source":"test drawing rev 2"}}
+```
+
+```sh
+gantrel-backplane enclosure board.kicad_pcb --envelopes boxes.json --out solid-job/design.json > fit.json
+```
+
+`size_mm` gives local X, Y and outward height. `offset_mm` locates the center from the footprint
+anchor in CAD axes (right, up). The check mirrors local Y on B.Cu, then turns both faces
+counterclockwise by the footprint angle. Use the actual drawing revision and page as `source`.
+The report uses the tray's outside lower corner as zero, in mm with Z up. Negative gaps mean
+overlap. A missing or extra reference, malformed input or a gap at or below 0.000001 mm stops
+the write. Never build a prior design after a failed run.
+
+Open `fit.parts` to find the limiting wall, floor, rim or underside boss. A connector at the
+wall may need a real panel cutout. A rotated box can overstate its footprint. Check the STEP
+assembly before changing the case. The boxes omit opposite-face leads, part-to-part tests,
+cable motion and the lid. Repeat the check after every placement change.
+
+Sources include the [KiCad board format](https://dev-docs.kicad.org/en/file-formats/sexpr-pcb/)
+and the [KiCad demo boards](https://github.com/KiCad/kicad-source-mirror/tree/master/demos).
