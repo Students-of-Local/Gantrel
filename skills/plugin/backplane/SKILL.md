@@ -1,6 +1,6 @@
 ---
 name: backplane
-description: Inspect Backplane, KiCad PCB, RTL/silicon, and embedded firmware hardware projects, verify .fab.json manufacturing specs, and generate matching printable enclosures for SolidCraft and Gantrel Studio. Use when working on electronics, PCBs, schematics, ASIC/FPGA RTL, hardware-software co-design, fab readiness, or when the person says /backplane.
+description: Inspect Backplane, KiCad PCB, RTL/silicon, and embedded firmware hardware projects, verify .fab.json manufacturing specs, and generate matching printable enclosures for SolidCraft and Gantrel Studio. Use for component selection, BOM costs, substitutes, electronics, PCBs, schematics, ASIC/FPGA RTL, hardware-software co-design, fab readiness, or when the person says /backplane.
 ---
 
 # backplane
@@ -30,6 +30,7 @@ without the person's explicit confirmation.
    verify the exact datasheet pinout, absolute maximum ratings, footprint land pattern, and
    mechanical drawing from primary sources (or Backplane's built-in `pcbparts` MCP and vendor docs),
    and cite each source in your notes or design `sources`.
+   For component selection, substitutes or costs, [price the build](#choose-components-and-price-a-build) before layout.
 3. **Edit schematics and boards transactionally in Backplane (v0.17+).**
    - Prefer Backplane's single-call `kicad_edit {path, ops, message, save}` over multi-turn
      `kicad_ipc` edits: it auto-locks, runs all board or schematic ops in one commit, refills
@@ -60,6 +61,52 @@ without the person's explicit confirmation.
   IPC.
 - Never place a fab or parts order, spend money, or run an installer script.
 - Never start or resume a 3D print without the person's explicit confirmation.
+
+## Choose components and price a build
+
+Before placement, list each function, its load and interfaces, and its failure modes.
+Compare the incumbent with an independent alternate. Match the exact manufacturer
+and orderable suffix to the datasheet, land pattern, pad functions, orientation,
+mating geometry and installed height. Check tolerance, bias, thermal derating,
+startup and faults across operating corners. For a regulator include dropout,
+stability capacitors, heat and any extra parts. A package match alone proves little.
+Keep a separate BOM for alternatives that change the circuit or assembly process.
+
+Run `python3 scripts/bom.py quotes.json` from this skill. Use the fitted references
+from the checked KiCad variant. Reconcile do-not-populate and mechanical items
+separately. Group positions only if they can use the same part. Use a unique offer
+ID per supplier and part, and a consistent supplier ID for freight. Copy this
+fictional USD example to start. All money is in millionths (180000 means $0.18).
+
+```json
+{"as_of":"2026-12-14","currency":"USD","batches":[25,100],"budget_each":1000000,
+ "max_days":10,"shipping":{"X":4000000},"fixed":7000000,"per_board":120000,
+ "fitted":["U1"],"groups":[{"refs":["U1"],"footprint":"DBV5","spares":2,
+ "limits":{"current_mA":["min",400],"height_mm":["max",1.2]},
+ "offers":{"a":{"mpn":"Demo A","supplier":"X","datasheet":"drawing A, p2",
+ "quote":"sample Q1","quoted":"2026-12-10","valid_until":"2026-12-31",
+ "currency":"USD","footprint":"DBV5","pinout":true,"electrical":true,
+ "mechanical":true,"active":true,"worst":{"current_mA":500,"height_mm":1.2},
+ "stock":200,"days":5,"moq":20,"multiple":10,"tiers":[[1,180000],[50,100000]]}}}]}
+```
+
+Add offers inside each group. Use the worst reading for each named limit in its
+stated units. Mark unverified reviews false and withhold offers missing evidence.
+Use dated distributor quotes, delivered days and all-units price breaks from one
+piece. Count spares once per group per batch. Include tooling and setup in fixed
+cost, PCB, assembly and test in per-board cost. State taxes, duty, scrap, rework
+and other exclusions. Requote when any charge depends on the basket.
+
+For 25 boards, buying 50 costs $5 versus $5.40 for 30. With shipping and build
+charges that is $19, or $0.76 each. Read `lines` for order quantities and extra
+pieces beyond requested spares. Report exclusions and the cost and delivery tradeoffs
+in `front`, including ties. The search uses one offer per group with flat freight
+per supplier and parallel deliveries. It covers supplied options only. Compare
+up to 32 separate batches, each limited to 100000 group selections across carts.
+Exit 1 means a batch has no eligible basket. Check `over_budget` for the cheapest
+otherwise eligible cart. Exit 2 means invalid input. Recheck availability, lifecycle,
+quote terms, electrical tests and enclosure fit before release. This local calculator
+cannot verify sources, certify compatibility or place orders.
 
 ## Check the populated board before cutting a case
 
