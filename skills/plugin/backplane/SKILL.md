@@ -142,3 +142,7 @@ failed checks, cost and feasible Pareto alternatives. The example moves from fla
 above the gain threshold, breaking ties by lower cost then ID. Use empty starts for
 a report alone. A local stop cannot establish a global optimum. Retest finalists
 at unseen corners and on hardware before promotion. Keep the baseline on regression.
+
+Use finite measurements with decimal exponents from -4096 through 308. The scorer
+compares exact ratios and rounds margins to floating point for display. Read the
+failure list even if a very small negative margin displays as zero.

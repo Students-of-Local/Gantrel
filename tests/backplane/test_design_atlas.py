@@ -18,7 +18,7 @@ def run(tmp_path, data, *args, bad=False):
     p = subprocess.run(cmd, cwd=tmp_path, capture_output=True, text=True,
                        env=dict(os.environ, DESIGN_ATLAS_PATH=str(path)))
     if bad:
-        assert p.returncode == 2 and not p.stdout and "Traceback" not in p.stderr, p
+        assert p.returncode == 2 and not p.stdout and "Traceback" not in p.stderr and "\x1b" not in p.stderr, p
     else:
         assert p.returncode == 0, p.stderr
         return json.loads(p.stdout)
@@ -44,6 +44,9 @@ def test_cost_ties_gates_and_disconnected_better_design(tmp_path, table):
     assert r["climbs"] == [["base", "b"]]
     assert r["scores"]["rub"]["failures"] == [["hot", "gap"]]
     assert r["scores"]["veto"]["failures"] == [["all", "checks_passed"]]
+    assert r["scores"]["far"]["limiting_corner"] == "cold"
+    table["candidates"][3]["neighbors"] = ["far"]
+    assert run(tmp_path, table)["climbs"] == [["base", "b", "far"]]
     table["min_gain"] = 0.2
     assert run(tmp_path, table)["climbs"] == [["base"]]
     table["candidates"][0]["measurements"]["cold"]["warp"] = 3
@@ -132,3 +135,14 @@ def test_negative_slack_below_float_resolution(tmp_path, table):
     report = run(tmp_path, table)
     assert "base" not in report["pareto_ids"]
     assert report["scores"]["base"]["failures"] == [["hot", "gap"]]
+
+
+def test_small_scale_and_safe_diagnostics(tmp_path, table):
+    table["limits"]["gap"] = ["min", 0, 1]
+    for row in table["candidates"]:
+        for readings in row["measurements"].values():
+            readings["gap"] = 0.125
+    data = json.dumps(table).replace('["min", 0, 1]', '["min", 0, 1e-325]').replace("0.125", "2e-325")
+    assert run(tmp_path, data)["scores"]["base"]["margin"] == 1
+    table["candidates"].append(part("\x1b[2J", 1, -1))
+    run(tmp_path, table, bad=True)

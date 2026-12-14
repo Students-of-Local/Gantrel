@@ -70,7 +70,7 @@ def number(value):
     finite(value)
     # Bound the exponent before constructing a rational from untrusted decimal input.
     if isinstance(value, Decimal):
-        require(not value or value.adjusted() >= -324, "Reading outside numeric range")
+        require(not value or value.adjusted() >= -4096, "Reading outside numeric range")
         if not value:
             return Fraction(0)
     return Fraction(str(value))
@@ -170,7 +170,7 @@ def main():
                       else score(atlas["engineering"]["example"]["table"]))
         print(json.dumps(result, indent=2, allow_nan=False))
     except (OSError, ValueError, TypeError, KeyError, ArithmeticError, RecursionError) as exc:
-        parser.error(str(exc))
+        parser.error(ascii(str(exc))[1:-1])
 
 
 if __name__ == "__main__":
