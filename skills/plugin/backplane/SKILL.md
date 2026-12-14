@@ -41,9 +41,11 @@ without the person's explicit confirmation.
 4. **Verify fab readiness and checkpoint gates.** Run `gantrel-backplane fab-check <project_dir>`
    (`backplane_fab_check`) and `gantrel-backplane gate <checkpoint.json>` (`backplane_gate`). Report
    every failed rule plainly. Never place an order automatically.
-5. **Co-design the matching enclosure (when requested).** Run:
+5. **Co-design the matching enclosure when requested.** For populated boards, start with
+   [the component check](#check-the-populated-board-before-cutting-a-case). Build only after
+   a successful check in a fresh job. For bare boards only, use
    `gantrel-backplane enclosure <project_dir> --clearance 0.5 --wall 2.4 --height 14 --out solid-job/design.json`
-   (or MCP tool `backplane_enclosure`). Build and inspect with Backplane's native SolidCraft MCP
+   (or MCP tool `backplane_enclosure`). For either path, build and inspect with Backplane's native SolidCraft MCP
    (`solidcraft_batch`, `solidcraft_look`, `solidcraft_summary`, `solidcraft_checkpoint`) or `/solid`
    (`gantrel-solid build --job ./solid-job` and `gantrel-solid measure solid-job/build/part.step`),
    open it in `/studio` (`gantrel-studio --job ./solid-job --detach`), and hand off to `/plan` and
@@ -70,9 +72,16 @@ Use one box per reference. This example uses fictional dimensions for a test fix
 {"J1":{"size_mm":[6,2,2],"offset_mm":[3,4],"source":"test drawing rev 2"}}
 ```
 
+Run in the board directory. The first run with an empty map inventories missing references.
+Use a new job name throughout for each retry. If the directory exists, stop and choose another.
+
 ```sh
-gantrel-backplane enclosure board.kicad_pcb --envelopes boxes.json --out solid-job/design.json > fit.json
+mkdir -m 700 solid-job &&
+  gantrel-backplane enclosure board.kicad_pcb --envelopes boxes.json --out solid-job/design.json > solid-job/fit.json
 ```
+
+Read `solid-job/fit.json` even on a fit conflict. Build only the new `solid-job/design.json`
+after a successful exit. Keep the report with the job for the visual study.
 
 `size_mm` gives local X, Y and outward height. `offset_mm` locates the center from the footprint
 anchor in CAD axes (right, up). The check mirrors local Y on B.Cu, then turns both faces
