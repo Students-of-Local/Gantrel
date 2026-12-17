@@ -59,6 +59,12 @@ Verify mechanical assemblies and structural components with deterministic stack-
 - **Safety factor (governs on hoop stress):** `safety_factor = Sy / hoop_stress_mpa`.
 - `verdict = "PASS"` if `r / t >= 10` AND `safety_factor >= 2.0`, else `"FAIL"`.
 
+### 5. Technical Data Packages (TDP), ISO Fasteners, and Translation Checks
+
+- **Complete release package (`MIL-STD-31000B`):** Deliver a coordinated package, not an orphan mesh: authoritative 3D CAD + 2D drawing (`ASME Y14.1/Y14.2/Y14.5/Y14.41/Y14.100` with explicit datums and tolerances) + BOM/parts list + material/finish specs + revision metadata.
+- **Normative metric fit & fastener tables:** Cite exact standard tables rather than ad-hoc clearances: `ISO 286-1/2` (hole/shaft tolerance classes and limit deviations), `ISO 273` (fine/medium/coarse metric clearance holes), `ISO 4762` (metric socket head cap screw geometry), and `ISO 898-1` (carbon/alloy steel bolt property classes).
+- **CAD translation verification (NIST validation discipline):** After any STEP/IGES/3MF translation, verify volume, bounding box, and critical mating datums against the source parametric model before releasing to fabrication.
+
 ## Sources
 
 - Shigley's *Mechanical Engineering Design* (bolted-joint torque, beam bending, thin-walled cylinders) and ASME Y14.5 / Machinery's Handbook (1D worst-case & RSS tolerance stack-up, thread engagement, edge/pitch minimums).

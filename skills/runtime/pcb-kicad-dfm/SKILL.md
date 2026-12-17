@@ -67,6 +67,10 @@ After a context reset, run `gantrel-check /absolute/review` with the saved job p
   - BOTH ERC (schematic) and DRC (PCB) must pass with zero unresolved errors (`require_zero_erc_drc = true`), zero unrouted open links (`open_links == 0`), filled copper zones (`copper_zones_filled = true`), and power input nets require `PWR_FLAG` or explicit power drivers (`require_power_driver = true`).
   - Run `gantrel-backplane gate checkpoint.json` to verify ERC, DRC, open links, copper zone fill, optional `.fab.json` shop minimums, and 3D enclosure clearance mechanically before generating Gerbers.
   - Cross-check pinouts and absolute max ratings against official datasheets (`verify_datasheets = true`) and verify BOM MPN matches exact PCB footprint (`verify_bom_footprint = true`).
+- **Reproducible open-hardware packaging & workmanship (`IPC-A-610`, `NASA-STD-8739.1B/4A`):**
+  - Separate `hardware/`, `gateware/`, `firmware/`, and `software/` at the top level so each layer keeps its own license and toolchain, and lock board revision with gateware bitstream / boot ROM revision.
+  - Bundle custom `.pretty` footprints (plus footprint generator scripts for multi-pin variants) and a rendered schematic PDF with every Gerber release so builders can open and assemble without missing libraries.
+  - Prove high-current or wear-sensitive PCB interfaces empirically (e.g., 100+ mating cycles plus a rated-current 15-minute thermal soak for PCB-edge connectors) before declaring production-ready; reference `IPC-A-610` for assembly acceptability and `NASA-STD-8739.1B` / `8739.4A` for flight/high-reliability workmanship.
 
 ## Sources
 
