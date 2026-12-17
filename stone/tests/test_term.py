@@ -1,4 +1,4 @@
-"""Donovan, 2026-11-20: "it needs to be able to render the photos live in ghostty as well, and also
+"""Note (2026-11-20): "it needs to be able to render the photos live in ghostty as well, and also
 progress live and well". stone go draws the pictures in the terminal and keeps a live status line."""
 import base64
 import io

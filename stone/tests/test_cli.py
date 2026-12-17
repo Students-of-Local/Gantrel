@@ -639,7 +639,7 @@ def test_a_phone_the_case_does_not_know_is_still_asked_about(jobenv, recipes_roo
 
 
 def test_a_package_missing_from_stones_install_asks_the_person_instead_of_a_reset(jobenv, openscad, monkeypatch):
-    """Donovan's Sam Altman figure on the Mac, 2026-11-20: the OFF to STL step raised
+    """Sample figure run on the Mac, 2026-11-20: the OFF to STL step raised
     ModuleNotFoundError (fast_simplification) and the FIX said to return to defaults, which
     fails the same way. A missing package is the computer's setup: ask the person to reinstall."""
     from smoothstone import clean

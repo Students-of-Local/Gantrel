@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Parametric print-ready recipes driven by a small-model-friendly CLI"
 license = "MIT"
 license-files = ["LICENSE"]
-authors = [{ name = "Donovan Baney" }]
+authors = [{ name = "Students of Local contributors" }]
 requires-python = ">=3.11"
 dependencies = [
     "numpy>=1.26",

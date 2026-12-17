@@ -1,7 +1,7 @@
 [project]
-name = "gantrel-printer"
+name = "dunstan"
 version = "0.1.0"
-description = "Gantrel printer and camera CLI: one safe interface to Klipper, OctoPrint, PrusaLink, Bambu Lab LAN and Creality printers"
+description = "Dunstan (Physical & Hardware) CLI: hardware/Backplane/KiCad/RTL, parametric CAD, Studio, and safe printer control (formerly Gantrel)"
 readme = "docs/PRINTERS.md"
 license = "MIT"
 requires-python = ">=3.11"
@@ -21,6 +21,16 @@ dependencies = [
 ]
 
 [project.scripts]
+dunstan-check = "gantrel_printer.plan.review_loop:main"
+dunstan-pcb = "gantrel_printer.plan.pcb_verify:main"
+dunstan-printer = "gantrel_printer.cli:main"
+dunstan-studio = "gantrel_studio.cli:main"
+dunstan-mcp = "gantrel_mcp.server:main"
+dunstan-solid = "gantrel_solid.cli:main"
+dunstan-forma = "gantrel_forma.cli:main"
+dunstan-backplane = "gantrel_backplane.cli:main"
+dunstan-parts = "gantrel_parts.cli:main"
+# Backwards-compatible aliases from Gantrel
 gantrel-check = "gantrel_printer.plan.review_loop:main"
 gantrel-pcb = "gantrel_printer.plan.pcb_verify:main"
 gantrel-printer = "gantrel_printer.cli:main"

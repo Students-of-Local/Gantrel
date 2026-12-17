@@ -254,7 +254,7 @@ def test_a_neck_that_slopes_on_into_the_head_with_no_step_is_skipped_only_where_
 
 
 def test_a_ledge_above_a_wall_of_its_own_color_is_not_the_edge_climbing_onto_it():
-    """r3 (Donovan, 2026-11-18, black shoes under blue pants): a wrinkle of the trousers 1 mm over
+    """r3 (2026-11-18, black shoes under blue pants): a wrinkle of the trousers 1 mm over
     the shoe faces up and is blue, with blue trouser wall between it and the shoe's edge. The ledge
     check failed it, so the shoes fell back to white. Only a ledge the edge runs onto is a fault."""
     m = _lathe([(0, 0), (4.6, 0), (4.6, 11.2), (4.0, 11.2), (4.0, 16), (0, 16)])
@@ -702,7 +702,7 @@ def test_part_names_of_a_block_figure():
 
 
 def test_a_shoe_wider_than_its_leg_gets_its_own_line_and_zone():
-    """f3 (Donovan, 2026-11-18): "Make his pants blue too!", then black shoes. The sculpt's shoes
+    """f3 (2026-11-18): "Make his pants blue too!", then black shoes. The sculpt's shoes
     and pants were one color region, so the blue pants ran down over the shoes. Each leg needs a
     line at its shoe's top and a shoes zone under it, on that leg alone."""
     m = block_figure(shoes=True)
@@ -1115,7 +1115,7 @@ def test_the_hair_ends_on_a_smooth_line_fitted_to_the_picture_and_leaves_its_blo
     P = mesh.vertices[np.unique(mesh.face_adjacency_edges[cross])]
     off = np.abs(P[:, 2] - _hair_true(np.arctan2(P[:, 1], P[:, 0])))
     phi = np.degrees(np.abs(np.angle(np.exp(1j * (np.arctan2(P[:, 1], P[:, 0]) + np.pi / 2)))))
-    # the picture sets the line only at the face (Donovan: the photo sets forehead and temples);
+    # the picture sets the line only at the face (the photo sets forehead and temples);
     # round the rest it goes over the ears and down to the nape
     face = phi < parts.HAIR_FRONT
     assert face.any()

@@ -1,15 +1,15 @@
-id = "gantrel"
-name = "Gantrel"
-version = "0.7.0"
-description = "Gantrel for Local Studio: design printable parts, look up KiCad 3D components, inspect Backplane/KiCad/RTL hardware projects and fab specs, build matching enclosures in SolidCraft, inspect live in Gantrel Studio, and slice, upload and watch prints safely"
+id = "dunstan"
+name = "Dunstan"
+version = "0.8.0"
+description = "Dunstan (Physical & Hardware) for Local Studio: design printable parts, look up KiCad 3D components, inspect Backplane/KiCad/RTL hardware projects and fab specs, build matching enclosures in SolidCraft, inspect live in Dunstan Studio, and slice, upload and watch prints safely"
 skills = "skills/plugin"
 capabilities = ["mcp-server", "ask-user"]
 
 [mcp]
-command = "bin/gantrel-mcp"
+command = "bin/dunstan-mcp"
 
 [[commands]]
-name = "gantrel"
+name = "dunstan"
 description = "Make a printable part"
 skill = "smoothstone"
 

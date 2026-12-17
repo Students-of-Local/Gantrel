@@ -31,11 +31,11 @@ The held-out sets stay sealed outside the repo until the skill is frozen, so no 
 
 ## Slicer check (print-ready export)
 
-The exported STL slices with a pinned PrusaSlicer or OrcaSlicer command line (run as a separate program, AGPL, never linked), a fixed 0.4 mm nozzle PLA profile, supports off: exit 0, no warnings about empty layers, non-manifold or floating parts, and the G-code's printed volume within 5% of the mesh volume times the profile's infill model. Stays geometry evidence, not a physical print; a K2 test print of three parts is the last step, with Donovan's yes for the printer.
+The exported STL slices with a pinned PrusaSlicer or OrcaSlicer command line (run as a separate program, AGPL, never linked), a fixed 0.4 mm nozzle PLA profile, supports off: exit 0, no warnings about empty layers, non-manifold or floating parts, and the G-code's printed volume within 5% of the mesh volume times the profile's infill model. Stays geometry evidence, not a physical print; a K2 test print of three parts is the last step, with explicit operator confirmation for the printer.
 
 ## Rival check (shared with the rival study)
 
-One fixed part set of 12 parts (functional and decorative, two off-catalog) is made by Gantrel at each tier and by each rival that can be run without an account or money (a frontier model writing OpenSCAD directly, a frontier model writing CadQuery, open-source text-to-CAD tools). Scored on: slices cleanly, dimensions within 0.3 mm or 1% of the request, `stone check` style geometry checks, and looks by a blind pairwise judge on renders from a fixed camera. Account-only rivals (Zoo, Adam, Meshy, Tripo, Bambu MakerLab) are compared from their published outputs, docs and prices, marked not measured hands-on unless Donovan approves accounts.
+One fixed part set of 12 parts (functional and decorative, two off-catalog) is made by Gantrel at each tier and by each rival that can be run without an account or money (a frontier model writing OpenSCAD directly, a frontier model writing CadQuery, open-source text-to-CAD tools). Scored on: slices cleanly, dimensions within 0.3 mm or 1% of the request, `stone check` style geometry checks, and looks by a blind pairwise judge on renders from a fixed camera. Account-only rivals (Zoo, Adam, Meshy, Tripo, Bambu MakerLab) are compared from their published outputs, docs and prices, marked not measured hands-on unless maintainers approve accounts.
 
 Gantrel wins if, at tier L, it passes the slicer and dimension checks on more parts than every measured rival and wins the blind looks comparison on at least 8 of 12 parts against the best of them. Where it does not, the study says so.
 

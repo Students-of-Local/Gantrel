@@ -797,7 +797,7 @@ def test_a_style_check_cut_off_while_copying_leaves_no_picture_under_the_final_n
 
 
 def test_the_figure_seed_follows_the_eval_run_seed_unless_one_is_set(jobenv, monkeypatch, tmp_path):
-    """Donovan, 2026-11-19: the held-out bar ran each case on 2 seeds, but the figure always used
+    """Note (2026-11-19): the held-out bar ran each case on 2 seeds, but the figure always used
     seed 7, so both seeds painted one figure. The eval harness sets STONE_FIGURE_SEED to the run's
     seed; a seed set with stone set still wins."""
     monkeypatch.setenv("STONE_RECIPES", str(REPO / "recipes"))
@@ -1126,7 +1126,7 @@ def test_a_look_between_two_identical_failures_still_counts_them_in_a_row(jobenv
 
 
 def test_a_figure_build_says_each_long_step_on_the_terminal_as_it_starts(jobenv, monkeypatch, capsys):
-    """Donovan, 2026-11-20, a Sam Altman figure on the Mac: stone build printed nothing for minutes
+    """Note (2026-11-20), a Sam Altman figure on the Mac: stone build printed nothing for minutes
     while it described, styled and lifted, so it looked hung. Each step's line reaches the terminal
     as it starts, on stderr, and stdout still ends with NEXT."""
     monkeypatch.setenv("STONE_RECIPES", str(REPO / "recipes"))
@@ -1145,7 +1145,7 @@ def test_a_figure_build_says_each_long_step_on_the_terminal_as_it_starts(jobenv,
 
 
 def test_find_asks_which_person_when_two_well_known_people_share_the_name(jobenv, monkeypatch):
-    """Donovan, 2026-11-20: "For figures it needs to ensure the figure referenced is the correct one they want"."""
+    """Note (2026-11-20): "For figures it needs to ensure the figure referenced is the correct one they want"."""
     monkeypatch.setenv("STONE_RECIPES", str(REPO / "recipes"))
     from smoothstone import find as findtool
     asked = []
@@ -1278,7 +1278,7 @@ def _armed_mm(tmp_path, height=70.0):
 
 
 def test_the_islands_check_finds_hanging_fingertips(tmp_path):
-    """Donovan, 2026-11-20: "This needs to be utter and total perfection designed to be printed".
+    """Note (2026-11-20): "This needs to be utter and total perfection designed to be printed".
     Every lifted figure had fingertips that start in mid-air and stone said nothing about it."""
     from smoothstone import check, recipes
 
@@ -1373,7 +1373,7 @@ def test_a_fringe_strand_is_cut_back_not_propped_on_the_face(tmp_path):
 def test_a_hand_no_strut_can_reach_keeps_its_fingers(tmp_path):
     """A tip missed for a reason other than the face (here too far from anything below) was cut
     back up to TRIM_FACE like a fringe strand over the face, so a small hand hanging from an arm
-    lost its fingers (baney-review of #52, first-F1). Only what the face alone keeps a strut from
+    lost its fingers (code review of #52, first-F1). Only what the face alone keeps a strut from
     is cut; the hand stays and goes to the slicer."""
     from smoothstone import printable
 
@@ -1500,7 +1500,7 @@ def _slab_above(m, z):
 def test_a_head_crop_wider_than_the_render_is_white_past_its_edges(tmp_path, monkeypatch):
     """A face box over 256 px wide makes the head square wider than a 768 px render, and PIL fills
     the part past the render's edge with black, bars the lift takes for part of the head
-    (baney-review of #52, first-F4). The square is white wherever the render does not reach."""
+    (code review of #52, first-F4). The square is white wherever the render does not reach."""
     from PIL import Image
 
     im = Image.new("RGB", (768, 1024), "white")

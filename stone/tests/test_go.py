@@ -17,7 +17,7 @@ def _go(capsys, *argv):
 
 
 def test_one_command_takes_a_request_to_a_ready_part(jobenv, openscad, monkeypatch, capsys):
-    """Donovan, 2026-11-20: trying a figure took four commands and a silent wait. One command does it."""
+    """Note (2026-11-20): trying a figure took four commands and a silent wait. One command does it."""
     monkeypatch.setenv("STONE_RECIPES", str(REPO / "recipes"))
     code, lines = _go(capsys, "go", "A guard for a 120 mm PC fan, 3 mm thick.")
     text = "\n".join(lines)
@@ -48,7 +48,7 @@ def test_it_stops_with_a_plain_question_and_goes_on_after_the_answer(jobenv, ope
 
 
 def test_a_bare_set_takes_the_values_the_request_names(jobenv, monkeypatch):
-    """Donovan and the Mac run, 2026-11-20: "stone set figure" after a request with "SAM" on the
+    """macOS verification run (2026-11-20): "stone set figure" after a request with "SAM" on the
     base left the name empty. A bare set on a new plan takes what stone show offers."""
     monkeypatch.setenv("STONE_RECIPES", str(REPO / "recipes"))
     cli.run(["new", 'A mini figure of Sam Altman, 90 mm tall, with "SAM" on the base'])

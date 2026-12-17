@@ -183,7 +183,7 @@ Not in the drawings, so assumed or derived (each marked in devices.json):
 - Air: no plateau corner radius (the margin rounds it); left button heights assumed at mid-thickness 2.82; the 2.71 port height does not say which face, so the slots cover both; the corner's tangent ends at 19.36 are derived.
 - 17 Pro and Pro Max: the 1.88 lens glass label reads from the back plate on one sheet and from the plateau on the other. The case uses only the plateau height.
 
-Stone flow in a temp job: new "A case for my iPhone 17 Pro with DONOVAN on the back", recipes (phone_case first), show (phone=iphone_17_pro text=DONOVAN, nothing left over), set, build: 10 PASS, Part ready.
+Stone flow in a temp job: new "A case for my iPhone 17 Pro with ACME on the back", recipes (phone_case first), show (phone=iphone_17_pro text=ACME, nothing left over), set, build: 10 PASS, Part ready.
 
 ## 2026-11-18 asking for sizes, change requests, grommet (LFM3-1.7B, card S)
 

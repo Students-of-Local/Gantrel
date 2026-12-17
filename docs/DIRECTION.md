@@ -2,7 +2,7 @@
 
 The owner's standing direction for Gantrel. Every plan, skill and pull request is checked against it.
 
-Donovan Baney, 2026-11-22, in his words:
+Maintainer direction (2026-11-22):
 
 > REMEMBER smoothstone and GANTREL are to be to better and they need to integrate very well and easily with things such as Creality CLI and other openstandards for connecting to 3D printers, and later other types of engineering devices, as gantrel is also for product design I want to be able to design my products in it, of course I will be using larger models, but over time we will "distill" through skills so lesser models can learn how to do said things too, and generalize widely and when I mean small I mean
 >
@@ -28,7 +28,7 @@ And in the next message:
 
 ### 2. Product design
 
-- Gantrel is for product design as well as printing. Donovan designs his own products in it.
+- Gantrel is for product design as well as printing. Maintainers and users design real products in it.
 - Product work starts on larger models. Output is parametric source (build123d or CadQuery) plus the files a maker or manufacturer needs, with units and tolerances checked, not assumed.
 
 ### 3. Distill through skills to small models
@@ -40,8 +40,8 @@ And in the next message:
 ### 4. An MCP server for Grok Bot
 
 - Gantrel has an MCP server so Grok Bot, and any assistant that speaks MCP (claude.ai, ChatGPT, grok.com), can act through it: make or change a part, slice it, check a printer and its camera. The printer safety rules hold over MCP too: no tool starts or resumes a print on its own. `print_start` and `print_resume` only ask, on a Local Studio card the person must click, and refuse outside Local Studio; every attempt is logged ([MCP.md](MCP.md)).
-- Reaching it from away from home follows Local Studio's tunnel rule ([local-studio docs/tunnel.md](https://github.com/baney75/local-studio/blob/main/docs/tunnel.md)): hosted tunnels are waitlist-only, because running them costs money and Donovan will either charge for them or negotiate with the provider. Anyone on the dev channel can use their own tunnel today (their own Cloudflare account or Tailscale).
-- A server reached through a tunnel needs auth on every path and the public-tools consent ([local-studio#13](https://github.com/baney75/local-studio/issues/13)).
+- Reaching it from away from home follows Local Studio's tunnel rule ([local-studio docs/tunnel.md](https://github.com/Students-of-Local/local-studio/blob/main/docs/tunnel.md)): hosted tunnels are waitlist-only, because running them costs money and hosted relay infrastructure requires dedicated billing or agreements. Anyone on the dev channel can use their own tunnel today (their own Cloudflare account or Tailscale).
+- A server reached through a tunnel needs auth on every path and the public-tools consent ([local-studio#13](https://github.com/Students-of-Local/local-studio/issues/13)).
 
 ### 5. A high standard
 
