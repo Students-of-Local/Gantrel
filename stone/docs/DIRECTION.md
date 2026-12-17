@@ -2,7 +2,7 @@
 
 The owner's standing direction for smoothstone. Every recipe, eval and pull request is checked against it.
 
-Donovan Baney, 2026-11-22, in his words:
+Maintainer direction (2026-11-22):
 
 > REMEMBER smoothstone and GANTREL are to be to better and they need to integrate very well and easily with things such as Creality CLI and other openstandards for connecting to 3D printers, and later other types of engineering devices, as gantrel is also for product design I want to be able to design my products in it, of course I will be using larger models, but over time we will "distill" through skills so lesser models can learn how to do said things too, and generalize widely and when I mean small I mean
 >
@@ -36,8 +36,8 @@ And in the next message:
 ### 4. An MCP server for Grok Bot
 
 - `stone` is reachable over MCP so Grok Bot, and any assistant that speaks MCP, can make a part with it, directly or through Gantrel's server.
-- Reaching it from away from home follows Local Studio's tunnel rule ([local-studio docs/tunnel.md](https://github.com/baney75/local-studio/blob/main/docs/tunnel.md)): there is no hosted tunnel and no waitlist (Donovan, 2026-11-24). Everyone sets up a tunnel on their own free Cloudflare account and domain, and `local-studio tunnel byo` walks them through it; Tailscale stays the option without a domain. This replaces the earlier waitlist rule quoted above.
-- A server reached through a tunnel needs auth on every path and the public-tools consent ([local-studio#13](https://github.com/baney75/local-studio/issues/13)).
+- Reaching it from away from home follows Local Studio's tunnel rule ([local-studio docs/tunnel.md](https://github.com/Students-of-Local/local-studio/blob/main/docs/tunnel.md)): there is no hosted tunnel and no waitlist (2026-11-24). Everyone sets up a tunnel on their own free Cloudflare account and domain, and `local-studio tunnel byo` walks them through it; Tailscale stays the option without a domain. This replaces the earlier waitlist rule quoted above.
+- A server reached through a tunnel needs auth on every path and the public-tools consent ([local-studio#13](https://github.com/Students-of-Local/local-studio/issues/13)).
 
 ### 5. A high standard
 

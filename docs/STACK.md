@@ -5,7 +5,7 @@ Most of this is planned. three.js is in use now, in Gantrel Studio, and SolidCra
 | Build | Part | License | How Gantrel uses it |
 |---|---|---|---|
 | 1 | [t3code](https://github.com/pingdotgg/t3code) | MIT | Forked for the desktop app, projects, threads and provider layer. Upstream isn't taking big features, so Gantrel keeps a fork and rebases. |
-| 1 | [Local Studio](https://github.com/baney75/local-studio) | MIT | A native local-LLM workspace (GTK4 and libadwaita on Linux, SwiftUI on macOS) on the Eukhe core. Gantrel ships first as its plugin, and Gantrel Studio opens in its browser panel. |
+| 1 | [Local Studio](https://github.com/Students-of-Local/local-studio) | MIT | A native local-LLM workspace (GTK4 and libadwaita on Linux, SwiftUI on macOS) on the Eukhe core. Gantrel ships first as its plugin, and Gantrel Studio opens in its browser panel. |
 | 1 | [Backplane](https://github.com/BackplaneWorks/Backplane) | MIT | In use: `gantrel-backplane` manages the pinned v0.17.1 `backplane-hub` and `backplane` binaries as separate processes ([BACKPLANE.md](BACKPLANE.md)) for agentic hardware workflows (KiCad `kicad_edit` board/schematic co-design, SolidCraft MCP, `.fab.json` specs, checkpoint gates, rendering). Its KiCad fork keeps KiCad's license (GPL-3.0) and is never linked or bundled. |
 | 2 | [build123d](https://github.com/gumyr/build123d), [CadQuery](https://github.com/CadQuery/cadquery) | Apache-2.0 | The CAD libraries the model writes code for. |
 | 2 | OpenCascade (OCP wheels) | LGPL-2.1 | Used unmodified as a library. |

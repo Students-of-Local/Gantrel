@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <title>Dunstan</title>
+  <path fill="#1E293B" fill-rule="evenodd" d="M 10 14 H 54 V 28 L 44 36 V 50 H 20 V 36 L 10 28 Z M 22 22 V 28 H 42 V 22 Z"/>
+  <rect x="14" y="46" width="36" height="8" fill="#B45309"/>
+</svg>

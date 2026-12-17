@@ -5,7 +5,7 @@
 Docs and code here are coauthored. Credit everyone who worked on a change, including AI agents, with Co-authored-by lines in the commit:
 
 ```
-Co-authored-by: Donovan Baney <donovan@dbaney.com>
+Co-authored-by: Students of Local Maintainers <maintainers@users.noreply.github.com>
 Co-authored-by: Gil Rodrigues <work@gildrb.com>
 ```
 

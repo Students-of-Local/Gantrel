@@ -174,7 +174,7 @@ def test_case_passes_stone_checks(openscad, tmp_root, phone):
 
 
 @pytest.mark.parametrize("params", [
-    {"phone": "iphone_17_pro", "text": "DONOVAN"},
+    {"phone": "iphone_17_pro", "text": "ACME"},
     {"phone": "iphone_17_pro_max", "material": "tpu", "buttons": "cover"},
     {"phone": "iphone_air", "buttons": "cover"},
     {"phone": "iphone_17", "buttons": "cover"},
@@ -222,7 +222,7 @@ def test_every_number_has_a_source():
     ("17 pro case", {"phone": "iphone_17_pro"}),
     ("a case for the iphone air", {"phone": "iphone_air"}),
     ("TPU case for my iPhone 17", {"phone": "iphone_17", "material": "tpu"}),
-    ("A case for my iPhone 17 Pro with DONOVAN on the back", {"phone": "iphone_17_pro", "text": "DONOVAN"}),
+    ("A case for my iPhone 17 Pro with ACME on the back", {"phone": "iphone_17_pro", "text": "ACME"}),
 ])
 def test_requests_set_the_phone(request_text, want):
     got, left = match.suggest_full(recipe(), request_text)

@@ -4,7 +4,7 @@
 plan, slice, upload and watch prints on the person's paired printers, and ask the person to start
 one. It runs over stdio only. Source: `src/gantrel_mcp/`. Launcher: `bin/gantrel-mcp`.
 
-The owner's rule (Donovan, 2026-11-22): Gantrel must print to printers, and "this process needs to be
+Core safety rule (2026-11-22): Gantrel must print to printers, and "this process needs to be
 secure and reviewable". So a print starts only when the person clicks Start print on a card in Local
 Studio, and every attempt is written to a log the person can read.
 
@@ -124,7 +124,7 @@ only questions and only the person's click or typed text, in the app or on a pai
 one. A server the model puts in place of the socket gets no token and gives no answer to a plugin
 that checks the peer pid, which Gantrel does.
 
-Until Local Studio's per-session sandboxing ([local-studio#33](https://github.com/baney75/local-studio/issues/33))
+Until Local Studio's per-session sandboxing ([local-studio#33](https://github.com/Students-of-Local/local-studio/issues/33))
 lands, the model's bash runs as the same user as Local Studio and Gantrel. A model that attacks the
 system itself is outside this guarantee: one that drives the desktop app, pairs a device, kills or
 traces processes, reads the server's environment (`ps eww`) to take its ask token and raise questions
@@ -155,7 +155,7 @@ answer "not confirmed": those clients have no Local Studio card, so the person s
 printer's screen or web page, as the reply says.
 
 There is no HTTP transport. Reaching Gantrel from away from home waits on Local Studio's public-tools
-consent ([local-studio#13](https://github.com/baney75/local-studio/issues/13)) and the tunnel rule in
+consent ([local-studio#13](https://github.com/Students-of-Local/local-studio/issues/13)) and the tunnel rule in
 [DIRECTION.md](DIRECTION.md).
 
 ## Proof

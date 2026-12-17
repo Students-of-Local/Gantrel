@@ -35,7 +35,7 @@ def test_hooks_manifest_and_skill_sections() -> None:
     assert "PreToolUse" in cfg["hooks"]
     assert "PostToolUse" in cfg["hooks"]
     dumped = json.dumps(cfg)
-    assert "${CLAUDE_PLUGIN_ROOT:-.}/hooks/gantrel_hook.py" in dumped
+    assert "${CLAUDE_PLUGIN_ROOT:-.}/hooks/dunstan_hook.py" in dumped
     assert "Write|Edit|MultiEdit" in dumped
 
     text = SKILL_MD.read_text(encoding="utf-8")

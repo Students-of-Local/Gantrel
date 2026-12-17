@@ -110,7 +110,7 @@ others have copied it. So:
    changes the folder. `<user>` is the person's GitHub user name, from `gh api user --jq .login`.
    If `gh api repos/Students-of-Local/Gantrel --jq .permissions.push` prints `true`, they can push there:
    skip the fork line, clone `Students-of-Local/Gantrel` instead, and use `origin/main` for `upstream/main`
-   and `git fetch origin` for `git fetch upstream`. Never fork into `baney75`: a repo at that old name ends
+   and `git fetch origin` for `git fetch upstream`. Never fork into a personal legacy namespace: a repo at an old personal name ends
    GitHub's redirect from it.
 
        realpath <file>

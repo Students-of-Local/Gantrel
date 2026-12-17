@@ -1,21 +1,21 @@
-# Gantrel
+# Dunstan
 
 > A local-AI 3D design studio, starting with 3D printing, then product design. Status: planned, not released; check SUPPORTED.md before doing any step.
 
 Cloud providers are personal use only and live only in Fonsviva. Apps never hold provider keys. UntoCaesar client work and Corunis are blocked from cloud.
 
 ## Setup
-- [For agents: quickstart](https://github.com/Students-of-Local/Gantrel/blob/main/docs/agents.md): rules and order of steps
-- [Install](https://github.com/Students-of-Local/Gantrel/blob/main/docs/setup/install.md): steps, checks, expected output
-- [Connect to Fonsviva](https://github.com/Students-of-Local/Gantrel/blob/main/docs/setup/connect-fonsviva.md)
-- [Select models](https://github.com/Students-of-Local/Gantrel/blob/main/docs/setup/select-models.md)
-- [Add a cloud provider](https://github.com/Students-of-Local/Gantrel/blob/main/docs/setup/add-cloud-provider.md)
-- [Troubleshoot](https://github.com/Students-of-Local/Gantrel/blob/main/docs/setup/troubleshoot.md)
+- [For agents: quickstart](https://github.com/Students-of-Local/dunstan/blob/main/docs/agents.md): rules and order of steps
+- [Install](https://github.com/Students-of-Local/dunstan/blob/main/docs/setup/install.md): steps, checks, expected output
+- [Connect to Fonsviva](https://github.com/Students-of-Local/dunstan/blob/main/docs/setup/connect-fonsviva.md)
+- [Select models](https://github.com/Students-of-Local/dunstan/blob/main/docs/setup/select-models.md)
+- [Add a cloud provider](https://github.com/Students-of-Local/dunstan/blob/main/docs/setup/add-cloud-provider.md)
+- [Troubleshoot](https://github.com/Students-of-Local/dunstan/blob/main/docs/setup/troubleshoot.md)
 
 ## Project
-- [AGENTS.md](https://github.com/Students-of-Local/Gantrel/blob/main/AGENTS.md): rules for agents working on the code
-- [SUPPORTED.md](https://github.com/Students-of-Local/Gantrel/blob/main/SUPPORTED.md): what works today
-- [TESTING.md](https://github.com/Students-of-Local/Gantrel/blob/main/TESTING.md): how claims are proven
+- [AGENTS.md](https://github.com/Students-of-Local/dunstan/blob/main/AGENTS.md): rules for agents working on the code
+- [SUPPORTED.md](https://github.com/Students-of-Local/dunstan/blob/main/SUPPORTED.md): what works today
+- [TESTING.md](https://github.com/Students-of-Local/dunstan/blob/main/TESTING.md): how claims are proven
 
 ## Related
-- [Fonsviva](https://students-of-local.github.io/Fonsviva/llms.txt): the shared compute layer Gantrel runs on
+- [Fonsviva](https://students-of-local.github.io/Fonsviva/llms.txt): the shared compute layer Dunstan runs on

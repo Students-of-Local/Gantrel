@@ -159,7 +159,7 @@ def main():
     rdir = Path(a.out) / run_id
     job = rdir / "job"
     rdir.mkdir(parents=True)
-    # the figure's seed is the run's, so the seeds of a case are different figures (Donovan, 2026-11-19)
+    # the figure's seed is the run's, so the seeds of a case are different figures (2026-11-19)
     env = {**os.environ, "STONE_JOB": str(job), "STONE_TIER": a.card if a.card != "none" else "S",
            "STONE_FIGURE_SEED": str(a.seed)}
 

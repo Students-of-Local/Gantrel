@@ -142,7 +142,7 @@ def suggest_full(r: rc.Recipe, request: str) -> tuple[dict, list[str]]:
                       r"([A-Z0-9][A-Za-z0-9&-]{0,15})\b", request)
         if m and m.group(1).lower() not in STOP | {"it", "on", "my", "this", "that"}:
             quoted = [m.group(1)]
-    if not quoted:  # a case with DONOVAN on the back: a word in capitals placed on a face
+    if not quoted:  # a case with ACME on the back: a word in capitals placed on a face
         m = re.search(r"\bwith\s+([A-Z][A-Z0-9&-]{1,15})\s+(?:on|across)\s+(?:the\s+)?"
                       r"(?:back|front|lid|top|bottom|side)\b", request)
         if m:
