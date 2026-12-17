@@ -77,6 +77,7 @@ Produce code-compliant, buildable residential architectural plans and determinis
   - Continuous whole-house mechanical ventilation: compute `term1 = 0.01 * floor_area_sqft` and `term2 = 7.5 * (bedrooms + 1)`, then sum `ashrae_62_2_cfm = term1 + term2` (`0.01 * floor_area_sqft + 7.5 * (bedrooms + 1)`).
   - Spot local exhaust minimums: `kitchen_min_cfm = 100`, `bath_min_cfm = 50`.
   - Check ALL THREE limits (`continuous_cfm >= ashrae_62_2_cfm`, `kitchen_spot_cfm >= 100`, `bath_spot_cfm >= 50`): ANY single shortfall sets `verdict = "FAIL"`.
+- **Drawing set consistency & open BIM exchange (`US National CAD Standard v7`, `NBIMS v4`, `BIMForum LOD 2025`, `IFC 4.3`):** Keep plan, elevation, section, and detail sheets tied to one consistent scale and datum system, declare explicit Level of Development (`BIMForum LOD 2025`), and exchange open BIM geometry in ISO-standardized `IFC 4.3`.
 
 ## Sources
 
