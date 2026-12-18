@@ -34,13 +34,13 @@ Named after **St. Dunstan**, patron of blacksmiths, metalworkers, and precision 
 | Saint | Easy name | Owns |
 | --- | --- | --- |
 | **dunstan** (this pack) | Dunstan (Physical & Hardware) | Computers & hardware (RTL, FPGA, embedded boards), KiCad PCBs & Backplane, CAD/FreeCAD/OpenSCAD/SolidCraft, 3D printing, DFM, BOMs, enclosures, architecture, physical fabrication |
-| **kolbe** | Kolbe (Software & AI) | Firmware architecture, drivers, protocols, companion web/CLI apps, software engineering, web design, AI/ML, performance, reliability, security |
+| **kolbe** | Kolbe (Software & AI) | Firmware architecture, drivers, protocols, fully native desktop/mobile companion apps (`kolbe-native`, zero Electron/WebView wrappers), CLI tools, software engineering, web design, AI/ML, performance, reliability, security |
 | **hildegard** | Hildegard (Creative) | Pure creative works: Baku/Blender studio lookdev, product photography/film, posters, print, logos, audio, music, creative writing |
 | **ivo** | Ivo (Business & Law) | Suppliers, manufacturing RFQs, Incoterms, landed cost, business finance, contracts, US state law |
 | **aquinas** | Aquinas (Academic) | Academic research, citations, courses, Socratic study |
 | **albertus** | Albertus (Science) | Frontier chemistry, biology, physics, and mathematical/algorithmic discovery |
 
-- **Cross-hop `dunstan` <-> `kolbe` (hardware + firmware/software):** Dunstan owns schematics, PCB layout, pinouts, electrical margins, `.fab.json`, RTL timing, and mechanical enclosures; Kolbe owns firmware, drivers, protocols, companion apps, performance, reliability, and security.
+- **Cross-hop `dunstan` <-> `kolbe` (hardware + firmware/software):** Dunstan owns schematics, PCB layout, pinouts, electrical margins, `.fab.json`, RTL timing, and mechanical enclosures; Kolbe owns firmware, drivers, protocols, fully native desktop/mobile companion apps (`kolbe-native`, zero Electron/WebView wrappers) and CLI tools, performance, reliability, and security.
 - **Cross-hop `dunstan` <-> `hildegard` (CAD + product visualization):** Dunstan keeps KiCad/STEP/SolidCraft geometry authoritative; hand verified STEP/fit reports to Hildegard for Baku/Blender studio renders or launch film. Any dimension change goes back through Dunstan.
 - **Cross-hop `dunstan` <-> `ivo` (BOMs + manufacturing sourcing):** Dunstan validates electrical/mechanical specs and BOM quantities; Ivo handles supplier vetting, RFQs, Incoterms, tariffs, and contracts.
 
